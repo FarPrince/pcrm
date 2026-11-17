@@ -1,0 +1,237 @@
+# PCRM: personal CRM for the Galaxy S25+
+
+A sideloaded Android app plus a small web app for this computer. It stores who you were in
+contact with, when, and on which channel. Message text is never read or stored.
+
+| Folder | What it is |
+|---|---|
+| `android/` | The phone app (Kotlin, Jetpack Compose, Material 3 Expressive) |
+| `desktop/` | The computer side: `pcrm_desktop.py` and its page, no packages needed |
+| `spike/` | Throwaway test app that records how WhatsApp and Instagram notifications look on your phone, and checks which Gemini Nano models apps may use. The Nano check was run on the S25+ (only basic speech-to-text was available; the AI features were dropped) |
+| `docs/feasibility.md` | The study and the accepted suggestions |
+| `design/` | Sources of the mockup |
+
+## What has and has not been checked
+
+Checked on an Android 16 emulator (not on the S25+): contact, call and SMS import, tiers and queue
+rotation, Pending including birthdays, the log sheet, all four widgets, the widget setup screen,
+the app lock, the encrypted database, sync in both directions with the desktop app, and restoring
+everything from the sync folder after the app's data was wiped. The shrunk release build was installed
+over the debug build there and kept its data; its screens and widgets opened without errors.
+
+Not checked anywhere yet:
+
+- **WhatsApp and Instagram notifications.** The emulator has neither app. The listener in
+  `android/.../notif/NotifListener.kt` is a best guess until the spike is run on the phone.
+- **The WhatsApp and Instagram chat links** (`wa.me`, `ig.me`), for the same reason.
+- **Anything specific to Samsung One UI**: widget sizes on its home screen grid, contact photos,
+  and its "restricted settings" step for notification access.
+- **Syncthing itself.** Sync was tested by copying the folder between emulator and computer by hand.
+- **GitHub sync against a real repository.** The encryption, the phone's GitHub calls (against a stand-in
+  server) and the computer's git side (against a local repository) are covered by tests, and the phone
+  was seen reaching GitHub and rejecting a made-up token. No real upload has been done yet.
+- Export to JSON and CSV was not opened and inspected.
+- **Background import and reminders on the real phone.** On the emulator the "next time" line appeared
+  while a contact rang, the note prompt appeared after the call, and a birthday notice was posted.
+  Whether One UI's battery saving delays the background import, and how the ringing notice looks
+  over Samsung's call screen, is unknown. The morning summary and the Call button on a birthday
+  notice were not exercised.
+- **Tidying the GitHub repository** was tested against a local git repository, not GitHub itself.
+- The desktop page's autosave and keyboard shortcuts were not tried in a browser; the server side is tested.
+- **The calendar on the real phone.** You use Google Calendar, which keeps its events in the same phone
+  calendar store PCRM reads and writes, as on the emulator. Not yet seen: events PCRM adds appearing in
+  Google Calendar and on calendar.google.com, and guests of your own events being listed.
+
+## Install on the phone
+
+1. On the phone: Settings > About phone > Software information, tap **Build number** seven times,
+   then Settings > Developer options > **USB debugging** on.
+2. Plug the phone into this computer and tap **Allow** on the phone.
+3. Install:
+
+```bash
+~/Android/Sdk/platform-tools/adb install -r ~/Downloads/pcrm/android/app/build/outputs/apk/release/app-release.apk
+```
+
+4. Open PCRM, go to Settings (gear, top right), allow contacts, calls and SMS, and turn on
+   notification access. Samsung may first ask you to allow restricted settings for the app
+   (App info > the menu at top right) and to switch off Auto Blocker.
+
+To rebuild after code changes:
+
+```bash
+cd ~/Downloads/pcrm/android && ./gradlew assembleRelease
+```
+
+The release build is about 9.5 MB: R8 strips unused code and resources and it carries only the
+phone's arm64 library. The debug build (`assembleDebug`, about 50 MB) also runs on the x86_64
+emulator; `./gradlew assembleRelease -Pabi=x86_64` makes a release build for the emulator. Both are
+signed with this computer's debug key, so either installs over the other and keeps the app's data.
+If the release build misbehaves where the debug build does not, R8 removed something used by name;
+add a `-keep` line to `android/app/proguard-rules.pro`.
+
+## Sync with this computer
+
+Syncthing stays a separate app; PCRM only reads and writes files in one folder.
+
+1. Install **Syncthing-Fork** on the phone. On this computer Syncthing is already installed.
+2. In Syncthing, pair the two devices and share one folder. On this computer use `~/Sync/pcrm`
+   (the desktop app's default). On the phone it must be a folder of its own, for example
+   `Documents/pcrm`; Android does not let apps pick the top of storage or `Download` itself.
+3. In PCRM on the phone: Settings > Sync with your computer > **Choose**, and pick that folder.
+4. On this computer:
+
+```bash
+python3 ~/Downloads/pcrm/desktop/pcrm_desktop.py
+```
+
+It opens `http://127.0.0.1:8765/` and only answers on this computer. Use `--folder` for a different
+folder and `--port` for a different port.
+
+How it works: each device appends its changes to its own file (`changes-phone-xxxx.jsonl`,
+`changes-desktop.jsonl`) and reads the others. For each field the newest change wins. Two devices
+never write the same file, so Syncthing has nothing to conflict on. The folder is also a backup:
+a fresh install that is pointed at it gets tiers, notes and history back.
+
+The phone syncs when the app opens, about a second after any change, and when widgets refresh
+(roughly every half hour). The files in the Syncthing folder are plain text and not encrypted.
+
+## Sync through GitHub (optional, encrypted)
+
+This works without Syncthing and when the phone is away from home. It can run next to the folder
+sync or instead of it. Every change is encrypted with a passphrase before it leaves a device, so
+GitHub holds files it cannot read; file names show only the device name and the time.
+
+1. On github.com create a **private** repository (tick "Add a README").
+2. Create a fine-grained access token: Settings > Developer settings > Fine-grained tokens,
+   "Only select repositories" > that repository, permission **Contents: Read and write**.
+3. In PCRM on the phone: Settings > Sync through GitHub > **Set up**. Enter `owner/name`, the token and
+   a passphrase of your choosing. The token and the key are stored encrypted on the phone.
+4. On this computer (git must be able to clone the repository; the `gh` login here already allows it):
+
+```bash
+python3 ~/Downloads/pcrm/desktop/pcrm_desktop.py --github OWNER/NAME
+```
+
+It asks for the same passphrase once and keeps it in the desktop's password store if there is one
+(`--forget-passphrase` removes it). The computer fetches once a minute and after each edit.
+
+Worth knowing: a forgotten passphrase cannot be recovered (set up a new repository and both devices
+upload everything again). The passphrase cannot be changed for an existing repository. The app now
+has the internet permission, used only for this.
+
+Nothing is lost if the passphrase is forgotten or the repository is deleted: the phone keeps the full
+data in its own database, and the computer keeps its clone and its sync folder. GitHub is a relay.
+
+Each sync adds a small file. When there are more than 200, the computer replaces them with a single
+file holding the same data and drops the old git history, so the repository stays about the size of
+your data without any pruning by hand. This happens only while the desktop program runs with `--github`.
+
+What the desktop can change: tiers, a person's tier and own cadence, Instagram username, notes and
+"next time" (saved as you type), plans (make, Yes, No), logging contact or "I need to reply" (with Undo), Pending (done,
+snooze, dismiss) and account matching. Press `?` on the page for its keyboard shortcuts. Names, numbers,
+birthdays and dates come from the phone's contacts and are read-only there.
+
+## Widgets
+
+Long-press the home screen > Widgets > PCRM. All four resize.
+
+- **Reach out**: the first few people in the queues of the tiers you pick. Tap a person for the quick log sheet.
+- **Pending**: from a count up to a scrolling list with call and message buttons.
+- **Tier queue**: one tier; who is next and when you last spoke.
+- **Quick log**: one tap to record contact that happened outside the app.
+
+Reach out and Tier queue have a setup screen, reachable again from the widget's edit button.
+
+## Behaviour worth knowing
+
+- **What counts as contacting someone**: a connected outgoing call, a call from them that you answered,
+  a sent SMS, opening a WhatsApp or Instagram chat from PCRM (with Undo), or a manual log. It moves the
+  person to the end of their tier's queue and clears Call back and Text back.
+- **Queue position is derived** from the newest contact, so removing a logged entry puts the person back.
+- **RCS chats are invisible.** Android only lets apps read classic SMS, so messages sent as RCS
+  in Samsung or Google Messages do not appear. Log those by hand.
+- **App lock** is on by default and uses the phone's fingerprint, face or screen lock. It relocks
+  after a minute away. If the phone cannot show its unlock prompt at all, the app opens rather than
+  locking you out. The quick log sheet from widgets is not behind the lock.
+- **Birthdays and other dates** (anniversary, custom dates) come from the phone contact and appear in
+  Pending from three days before. If the contact has a year, the age or number of years is shown
+  ("Turns 32 tomorrow"). Add or change dates in the phone's Contacts app; PCRM has no editor for them.
+
+- **Calls and SMS are read in the background**: when the phone's call log or SMS store changes, about
+  once an hour, and when widgets refresh. Opening the app is no longer needed.
+- **"I need to reply"**: on a contact's page, in the log sheet (also from the Quick log widget) and on
+  the desktop. It lists the person under Text back until you next contact them. Use the "Next time"
+  field in the same sheet for a note; it shows on Pending rows and widgets.
+- **Reminders** (Settings > Reminders) are silent notifications and need the Notifications permission:
+  a note prompt after a call with someone in a tier, your "next time" line while they ring (needs the
+  Phone permission), birthdays and dates on the day for people in a tier, and an optional morning
+  summary, off by default. They show names and your own notes, never message text.
+- **Per person**: "Contact every" overrides the tier's cadence, and "Pause reminders" stops reach-out
+  reminders for a week, a month or three months.
+- **Someone new to a tier and never contacted** is due one cadence after joining, not immediately.
+- **Suggested tier**: in "Sort into tiers", each person shows how often you are in touch (calls and
+  messages either way, over the last year, once there are three such days) and the tier whose cadence is
+  closest gets a tick and comes first. Tiers without a cadence are never suggested.
+- **Matching accounts**: on Match accounts (phone and desktop) a WhatsApp or Instagram name is matched to
+  contacts by plain rules: "hana_sato", "sato.hana", "Hana Sato 🌸" and "hanasato92" find Hana Sato,
+  "hana.k" finds Hana Kim, "mcdonald.ann" finds Ann McDonald, and a bare first name (or one with a letter
+  or two added, "hanaaa") offers people with it, those in a tier first. "Samsung" does not suggest Sam.
+  Up to two suggestions are shown.
+- **Skip**, in "Sort into tiers", takes someone out of the sorting list and out of reach-out and date
+  reminders. They stay under People > Skipped.
+- **Your usual rhythm**: PCRM works out how often you actually talk to each person (the typical gap
+  between days with an outgoing contact or an answered call, over the last year, once there are at
+  least four such days). It shows on their page. Under "Contact every" you can choose "Our usual
+  rhythm", which reminds you a little after that gap (1.5×, at least 3 days) instead of the tier's cadence.
+- **Typing in the log sheet**: the person field also understands short phrases such as "called Hana
+  yesterday", "texted Sam 2 days ago", "need to reply to Mo" or "lunch with Hana friday 1pm". It offers
+  one button per matching person. A phrase about the future becomes a plan. It is simple word
+  matching on the phone, nothing is sent anywhere.
+- **Search** on People and on the desktop also looks in notes, "next time" and Instagram names, and
+  shows the line that matched.
+
+## Plans and the calendar
+
+On a contact's page: **Plan a call** or **Plan a hangout**, with a date and time. While a plan is open
+the person is held out of Reach out. After the planned time, Pending asks **Did it happen?** for two
+weeks: Yes logs the contact at the planned time, No closes it. A planned call closes itself if the
+call log shows a call with them around that time. Plans also sync to the desktop, where they can be
+made and answered too.
+
+With calendar access (Settings > Calendar), PCRM also:
+
+- adds each plan to the calendar you choose as "Call Hana" (30 min) or "Hang w/ Hana" (2 h), with a
+  15-minute reminder, and removes it if you cancel;
+- follows the event if you move it in the calendar, and cancels the plan if you delete the event
+  before it starts;
+- with "Pick up my own events" on (default), turns events from the last two days and next two weeks
+  into plans when it can tell who they are with: the title holds one contact's full name, or starts
+  with "Call", "Hang w/", "Lunch with" and the like plus a first name only one contact has, or the only
+  other guest is someone in a tier. "Not them" on the plan undoes a wrong guess. "Use an event already
+  in my calendar" links one by hand.
+
+This uses the phone's own calendar store (Google Calendar's events, through its sync on the
+phone); PCRM makes no network calls for it. It reads only event titles, times and guest emails.
+
+## Tests
+
+```bash
+cd ~/Downloads/pcrm/android && ./gradlew testDebugUnitTest
+```
+
+```bash
+cd ~/Downloads/pcrm/desktop && python3 test_desktop.py
+```
+
+## The emulator
+
+An Android 16 emulator was installed to test the app (about 7 GB in `~/Android/Sdk/emulator`,
+`~/Android/Sdk/system-images` and `~/.android/avd`). It crashes with its default graphics mode on
+this machine; this mode works:
+
+```bash
+~/Android/Sdk/emulator/emulator -avd pcrm -gpu swangle_indirect
+```
+
+To remove it and get the space back, delete those three folders.

@@ -1,0 +1,349 @@
+package dev.pcrm
+
+import android.app.Application
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.telephony.PhoneNumberUtils
+import android.telephony.TelephonyManager
+import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import dev.pcrm.data.CalendarEvent
+import dev.pcrm.data.Channel
+import dev.pcrm.data.Plan
+import dev.pcrm.data.PlanKind
+import dev.pcrm.data.QuickLog
+import dev.pcrm.data.QuickMode
+import dev.pcrm.data.Direction
+import dev.pcrm.notif.Reminders
+import dev.pcrm.data.Latest
+import dev.pcrm.data.PendingItem
+import dev.pcrm.data.MarkKey
+import dev.pcrm.data.PendingKind
+import dev.pcrm.data.Person
+import dev.pcrm.data.Repo
+import dev.pcrm.data.Source
+import dev.pcrm.data.Tier
+import dev.pcrm.data.UndoToken
+import dev.pcrm.data.exportCsv
+import dev.pcrm.data.exportJson
+import dev.pcrm.data.pendingItems
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+sealed interface Screen {
+    data object Home : Screen
+    data class Contact(val id: Long) : Screen
+    data object Match : Screen
+    data class TierEditor(val tierId: Long) : Screen
+    data object Assign : Screen
+    data object Settings : Screen
+}
+
+/**
+ * What the log sheet is open for. A null person means "pick someone first".
+ * [done] is a birthday or date reminder to clear once the contact has been logged; [toReply] opens the
+ * sheet on "I need to reply" instead of "I contacted them".
+ */
+data class LogTarget(val personId: Long?, val channel: Channel? = null, val done: PendingItem? = null, val toReply: Boolean = false)
+
+/** A short message at the bottom of the screen, with Undo when there is something to undo. */
+class Notice(val message: String, val undo: (() -> Unit)? = null)
+
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    val repo = Repo.get(app)
+    val dao = repo.dao
+
+    // Navigation and transient UI state
+    val stack = mutableStateListOf<Screen>(Screen.Home)
+    var tab by mutableIntStateOf(0)
+    var logTarget by mutableStateOf<LogTarget?>(null)
+    var resumeTick by mutableIntStateOf(0)
+    var importStatus by mutableStateOf("")
+    var notice by mutableStateOf<Notice?>(null)
+    val undo = repo.lastUndo
+    val syncStatus = repo.sync.status
+
+    private fun <T> Flow<T>.state(initial: T): StateFlow<T> =
+        stateIn(viewModelScope, SharingStarted.Eagerly, initial)
+
+    val people = dao.people().state(emptyList())
+    val tiers = dao.tiers().state(emptyList())
+    val phones = dao.phones().state(emptyList())
+    val accounts = dao.accounts().state(emptyList())
+    val recent = dao.recent(400).state(emptyList())
+
+    val now = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(60_000)
+        }
+    }.state(System.currentTimeMillis())
+
+    /** Newest call and message times per person. */
+    val latest = combine(dao.latest(), dao.lastTextChannels()) { rows, channels ->
+        val ch = channels.associate { it.personId to it.channel }
+        rows.associate { it.personId to Latest(it.personId, it.lastOut, it.lastAnsweredCall, it.lastMissed, it.lastTextIn, ch[it.personId]) }
+    }.state(emptyMap())
+
+    val plans = dao.plans().state(emptyList())
+
+    val pending: StateFlow<List<PendingItem>> =
+        combine(people, tiers, latest, combine(dao.marks(), plans) { m, p -> m to p }, now) { people, tiers, latest, (marks, plans), now ->
+            pendingItems(people, tiers.associateBy { it.id }, latest, marks.associateBy { MarkKey(it.personId, it.kind, it.ref) }, now, plans = plans)
+        }.state(emptyList())
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) { repo.ensureDefaultTiers() }
+    }
+
+    private val prefs = app.getSharedPreferences("pcrm", Context.MODE_PRIVATE)
+    var lockEnabled by mutableStateOf(prefs.getBoolean("lock", true))
+        private set
+    var exportStatus by mutableStateOf("")
+
+    fun setLock(on: Boolean) {
+        lockEnabled = on
+        prefs.edit().putBoolean("lock", on).apply()
+    }
+
+    /** Remembers the folder Syncthing shares and keeps the right to use it across restarts. */
+    fun setSyncFolder(uri: Uri?) {
+        val cr = getApplication<Application>().contentResolver
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        if (uri != null) runCatching { cr.takePersistableUriPermission(uri, flags) }
+        else cr.persistedUriPermissions.forEach { runCatching { cr.releasePersistableUriPermission(it.uri, flags) } }
+        repo.sync.setFolder(uri)
+        if (uri != null) syncNow()
+    }
+
+    var gitHubBusy by mutableStateOf(false)
+    var gitHubError by mutableStateOf<String?>(null)
+
+    /** Checks the details against GitHub (a few seconds) and turns that sync on if they work. */
+    fun setGitHub(repo: String, token: String, passphrase: String, done: () -> Unit) = viewModelScope.launch(Dispatchers.IO) {
+        gitHubBusy = true
+        gitHubError = null
+        gitHubError = this@AppViewModel.repo.sync.setGitHub(repo, token, passphrase)
+        gitHubBusy = false
+        if (gitHubError == null) done()
+    }
+
+    fun stopGitHub() = viewModelScope.launch(Dispatchers.IO) { repo.sync.clearGitHub() }
+
+    fun syncNow() = viewModelScope.launch(Dispatchers.IO) { repo.sync.run() }
+
+    fun export(uri: Uri, csv: Boolean) = viewModelScope.launch(Dispatchers.IO) {
+        exportStatus = runCatching {
+            val text = if (csv) dao.exportCsv() else dao.exportJson()
+            getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
+            "Export saved"
+        }.getOrElse { "Export failed: ${it.message}" }
+    }
+
+    fun open(s: Screen) {
+        stack.add(s)
+    }
+
+    fun back() {
+        if (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+
+    fun onResume() {
+        resumeTick++
+        refresh()
+    }
+
+    /** Reads new contacts, calls and SMS metadata from the phone. */
+    fun refresh() = viewModelScope.launch(Dispatchers.IO) {
+        val app = getApplication<Application>()
+        dev.pcrm.notif.ImportJob.schedule(app) // no-op if already set; needed after permissions are first granted
+        runCatching { repo.calendar.run() }
+        runCatching { repo.importAll().also { repo.endedCalls(System.currentTimeMillis()).forEach { c -> Reminders.afterCall(app, c.person) } } }
+            .onSuccess { repo.requestSync(); importStatus = "${it.contacts} contacts read; ${it.calls} new calls and ${it.sms} new SMS matched" }
+            .onFailure { importStatus = "Import failed: ${it.message}" }
+    }
+
+    fun logContact(
+        personId: Long, channel: Channel, at: Long = System.currentTimeMillis(), source: Source = Source.MANUAL,
+        direction: Direction = Direction.OUT, done: PendingItem? = null,
+    ) = viewModelScope.launch(Dispatchers.IO) {
+        repo.logContact(personId, channel, at, source, direction)
+        // A birthday or date reminder is cleared only now that the contact is really logged.
+        if (done != null) repo.dismiss(done.person.id, done.kind, done.ref, System.currentTimeMillis())
+    }
+
+    fun performUndo(token: UndoToken) = viewModelScope.launch(Dispatchers.IO) {
+        repo.undo(token)
+    }
+
+    fun deleteInteraction(id: Long) = viewModelScope.launch(Dispatchers.IO) { repo.deleteInteraction(id) }
+
+    fun clearUndo(token: UndoToken) {
+        undo.compareAndSet(token, null)
+    }
+
+    fun dismiss(item: PendingItem) = viewModelScope.launch(Dispatchers.IO) {
+        val before = repo.dismiss(item.person.id, item.kind, item.ref, System.currentTimeMillis())
+        notice = Notice("Dismissed: ${item.person.name}") { restore(before) }
+    }
+
+    fun snooze(item: PendingItem, until: Long) = viewModelScope.launch(Dispatchers.IO) {
+        val before = repo.snooze(item.person.id, item.kind, item.ref, until)
+        notice = Notice("Snoozed: ${item.person.name}") { restore(before) }
+    }
+
+    private fun restore(mark: dev.pcrm.data.PendingMark) {
+        viewModelScope.launch(Dispatchers.IO) { repo.restore(mark) }
+    }
+
+    // ---- Plans and the calendar ----
+
+    /** Re-read after calendar access or the chosen calendar changes. */
+    var calendarTick by mutableIntStateOf(0)
+
+    fun plan(person: Person, kind: PlanKind, at: Long) = viewModelScope.launch(Dispatchers.IO) {
+        val made = repo.plan(person.id, kind, at) ?: return@launch
+        notice = Notice(
+            "Planned: ${made.title}" + when {
+                made.eventId != null -> " · added to your calendar"
+                !repo.calendar.allowed() -> " · allow calendar access in Settings to add it there"
+                else -> ""
+            }
+        ) { closePlan(made, happened = false, quiet = true) }
+    }
+
+    /** "Did it happen?" Yes logs the contact (with its own Undo); No, or cancelling, can be undone here. */
+    fun closePlan(plan: Plan, happened: Boolean, quiet: Boolean = false) = viewModelScope.launch(Dispatchers.IO) {
+        repo.closePlan(plan.id, happened)
+        if (!happened && !quiet) notice = Notice(if (plan.endAt > System.currentTimeMillis()) "Cancelled: ${plan.title}" else "Not counted: ${plan.title}") {
+            viewModelScope.launch(Dispatchers.IO) { repo.reopenPlan(plan.id) }
+        }
+    }
+
+    fun linkEvent(person: Person, ev: CalendarEvent) = viewModelScope.launch(Dispatchers.IO) { repo.linkEvent(person.id, ev) }
+
+    fun calendarChanged() {
+        calendarTick++
+        dev.pcrm.notif.ImportJob.schedule(getApplication(), force = true) // start watching the calendar for changes
+        viewModelScope.launch(Dispatchers.IO) { runCatching { repo.calendar.run() } }
+    }
+
+    /** Carries out a typed phrase such as "called Hana yesterday" for the person chosen. */
+    fun quickLog(q: QuickLog, person: Person) {
+        when (q.mode) {
+            QuickMode.LOG -> logContact(person.id, q.channel, q.at)
+            QuickMode.REPLY -> logContact(person.id, q.channel, q.at, direction = Direction.IN)
+            QuickMode.PLAN -> plan(person, q.planKind, q.at)
+        }
+    }
+
+    /** Puts someone in a tier (or none). Joining a tier restarts the count for someone never contacted. */
+    fun setTier(person: Person, tierId: Long?, tierName: String? = null) {
+        edit(person.id) { it.copy(tierId = tierId, skipped = false, tieredAt = if (tierId != null) System.currentTimeMillis() else 0) }
+        if (tierName != null) notice = Notice("${person.name} → $tierName") {
+            edit(person.id) { it.copy(tierId = person.tierId, skipped = person.skipped, tieredAt = person.tieredAt) }
+        }
+    }
+
+    /** "Not someone I want to keep up with": out of the sorting list and of reminders. */
+    fun skip(person: Person, skipped: Boolean = true) {
+        edit(person.id) { it.copy(skipped = skipped, tierId = if (skipped) null else it.tierId) }
+        if (skipped) notice = Notice("Skipped ${person.name}") { edit(person.id) { it.copy(skipped = false, tierId = person.tierId) } }
+    }
+
+    /** Which of the app's notifications are on; see [Reminders]. */
+    val reminders = androidx.compose.runtime.mutableStateMapOf<String, Boolean>().apply {
+        Reminders.defaults.keys.forEach { put(it, Reminders.isOn(app, it)) }
+    }
+
+    fun setReminder(key: String, on: Boolean) {
+        reminders[key] = on
+        Reminders.set(getApplication(), key, on)
+    }
+
+    /** Edits run one at a time, so fast typing cannot save an older value after a newer one. */
+    private val edits = Dispatchers.IO.limitedParallelism(1)
+
+    /** Reads the stored row first so an edit made from stale UI state cannot overwrite newer fields. */
+    fun edit(personId: Long, change: (Person) -> Person) = viewModelScope.launch(edits) {
+        dao.personNow(personId)?.let { dao.update(change(it)) }
+    }
+
+    fun save(t: Tier) = viewModelScope.launch(edits) { dao.upsert(t) }
+
+    fun newTier() = viewModelScope.launch(Dispatchers.IO) {
+        val id = dao.upsert(Tier(name = "New tier", color = tiers.value.size % 5, sort = (tiers.value.maxOfOrNull { it.sort } ?: -1) + 1))
+        launch(Dispatchers.Main) { open(Screen.TierEditor(id)) }
+    }
+
+    fun delete(t: Tier) = viewModelScope.launch(Dispatchers.IO) {
+        dao.clearTier(t.id)
+        dao.delete(t)
+    }
+
+    fun link(accountId: Long, personId: Long?, igUsername: String? = null) =
+        viewModelScope.launch(Dispatchers.IO) { repo.linkAccount(accountId, personId, igUsername) }
+
+    fun flagAccount(accountId: Long, isGroup: Boolean, ignored: Boolean) =
+        viewModelScope.launch(Dispatchers.IO) { repo.setAccountFlags(accountId, isGroup, ignored) }
+
+    /**
+     * Opens the dialer, SMS app, WhatsApp chat or Instagram chat for a person.
+     * WhatsApp and Instagram cannot report what you send, so opening the chat is logged as contact
+     * (with Undo). Calls and SMS are not logged here; they are read from the phone's own logs.
+     */
+    fun contactVia(ctx: Context, person: Person, channel: Channel, number: String?) {
+        val uri = when (channel) {
+            Channel.CALL -> "tel:" + Uri.encode(number ?: return)
+            Channel.SMS -> "smsto:" + Uri.encode(number ?: return)
+            Channel.WHATSAPP -> "https://wa.me/" + international(ctx, number ?: return)
+            Channel.INSTAGRAM -> "https://ig.me/m/" + Uri.encode(person.igUsername ?: return)
+            else -> return
+        }
+        val action = when (channel) {
+            Channel.CALL -> Intent.ACTION_DIAL
+            Channel.SMS -> Intent.ACTION_SENDTO
+            else -> Intent.ACTION_VIEW
+        }
+        try {
+            ctx.startActivity(Intent(action, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(ctx, "No app found to open ${channel.label}", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (channel == Channel.CALL) Reminders.nextTime(ctx.applicationContext, person)
+        if (channel == Channel.WHATSAPP || channel == Channel.INSTAGRAM) {
+            logContact(person.id, channel, source = Source.TAP)
+        }
+    }
+
+    /** wa.me needs the country code; numbers saved in local format get the SIM's country added. */
+    private fun international(ctx: Context, number: String): String {
+        val tm = ctx.getSystemService(TelephonyManager::class.java)
+        val iso = (tm?.networkCountryIso?.takeIf { it.isNotEmpty() } ?: tm?.simCountryIso?.takeIf { it.isNotEmpty() }
+            ?: Locale.getDefault().country).uppercase(Locale.US)
+        val e164 = runCatching { PhoneNumberUtils.formatNumberToE164(number, iso) }.getOrNull()
+        return (e164 ?: number).filter { it.isDigit() }
+    }
+
+    fun tierOf(p: Person, tiers: List<Tier>): Tier? = tiers.firstOrNull { it.id == p.tierId }
+
+    @Suppress("unused")
+    val pendingKinds = PendingKind.entries
+}

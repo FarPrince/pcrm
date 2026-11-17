@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./m3.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Flex:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{theme}}" style="width: 412px; height: 892px; display: flex; flex-direction: column; position: relative; overflow: hidden">
+<div class="bar">
+<a class="ib" href="Main.dc.html" aria-label="Back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 12H5m6-6l-6 6 6 6"></path></svg></a>
+<h2 style="flex: 1">Settings</h2>
+</div>
+<div style="padding: 8px 16px 0; display: flex; flex-direction: column; gap: 14px">
+<section style="background: var(--pc); color: var(--onpc); border-radius: 28px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; gap: 12px">
+<svg aria-hidden="true" viewBox="0 0 24 24" style="width: 32px; height: 32px"><path d="M4 12a8 8 0 0 1 14-5l2-2v6h-6M20 12a8 8 0 0 1-14 5l-2 2v-6h6"></path></svg>
+<span style="flex: 1"><span style="display: block; font-size: 22px; font-weight: 700">Synced 4 min ago</span><span style="display: block; font-size: 13px">With your desktop over Syncthing · no cloud</span></span>
+</div>
+<div style="display: flex; gap: 8px">
+<button class="btn sm" style="flex: 1">Sync now</button>
+<button class="btn sm ton" style="flex: 1">Sync folder</button>
+</div>
+</section>
+<section>
+<h3 style="padding: 0 6px 8px">Permissions</h3>
+<div class="row f" style="min-height: 52px"><span class="t1" style="flex: 1">Contacts</span><span class="chip g">Granted</span></div>
+<div class="row" style="min-height: 52px"><span class="t1" style="flex: 1">Call log and SMS</span><span class="chip g">Granted</span></div>
+<div class="row l" style="min-height: 52px"><span style="flex: 1; min-width: 0"><span class="t1">Notification access</span><span class="t2">Needed for WhatsApp and Instagram</span></span><button class="btn sm" style="background: var(--e); color: var(--s)">Turn on</button></div>
+</section>
+<section>
+<h3 style="padding: 0 6px 8px">Sources</h3>
+<div class="row f" style="min-height: 52px"><span class="t1" style="flex: 1">WhatsApp notifications</span><button class="sw on" aria-pressed="true" aria-label="WhatsApp notifications"></button></div>
+<div class="row" style="min-height: 52px"><span class="t1" style="flex: 1">Instagram notifications</span><button class="sw on" aria-pressed="true" aria-label="Instagram notifications"></button></div>
+<a class="row l" href="Match.dc.html" style="min-height: 52px"><span class="t1" style="flex: 1">Match accounts</span><span class="chip t">3 waiting</span></a>
+</section>
+<section>
+<h3 style="padding: 0 6px 8px">Privacy and data</h3>
+<div class="row f" style="min-height: 52px"><span class="t1" style="flex: 1">Biometric lock</span><button class="sw on" aria-pressed="true" aria-label="Biometric lock"></button></div>
+<div class="row" style="min-height: 52px"><span style="flex: 1; min-width: 0"><span class="t1">Message text</span><span class="t2">Never stored. Only who, when and channel</span></span></div>
+<div class="row l" style="min-height: 52px"><span class="t1" style="flex: 1">Export</span><button class="btn sm ton">CSV</button><button class="btn sm ton">JSON</button></div>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":412,"height":892}}'>
+class Component extends DCLogic {
+renderVals() {
+return { theme: this.props.dark ? 'm3 dark' : 'm3' };
+}
+}
+</script>
+</body>
+</html>

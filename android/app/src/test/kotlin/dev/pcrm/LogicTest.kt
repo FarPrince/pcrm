@@ -1,0 +1,180 @@
+package dev.pcrm
+
+import dev.pcrm.data.Channel
+import dev.pcrm.data.DAY_MS
+import dev.pcrm.data.Latest
+import dev.pcrm.data.PendingKind
+import dev.pcrm.data.PendingMark
+import dev.pcrm.data.Person
+import dev.pcrm.data.Tier
+import dev.pcrm.data.daysLate
+import dev.pcrm.data.isOverdue
+import dev.pcrm.data.looksLikeNumber
+import dev.pcrm.data.numberSuffix
+import dev.pcrm.data.pendingItems
+import dev.pcrm.data.queueOrder
+import dev.pcrm.data.nameMatches
+import dev.pcrm.data.nameWords
+import dev.pcrm.data.suggestTier
+import dev.pcrm.data.touchGap
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LogicTest {
+    private val now = 1_000 * DAY_MS
+    private val weekly = Tier(id = 1, name = "Inner", cadenceDays = 7)
+    private fun person(id: Long, name: String, lastDaysAgo: Int?, tier: Long? = 1) = Person(
+        id = id, name = name, tierId = tier,
+        lastContactAt = lastDaysAgo?.let { now - it * DAY_MS },
+        queueStamp = lastDaysAgo?.let { now - it * DAY_MS } ?: 0,
+    )
+
+    @Test
+    fun suffixMatchesFormattedAndPlainNumbers() {
+        assertEquals(numberSuffix("+1 (555) 010-0188"), numberSuffix("5550100188"))
+        assertEquals("12345", numberSuffix("12345"))
+    }
+
+    @Test
+    fun numberDetection() {
+        assertTrue(looksLikeNumber("+1 555 010 0188"))
+        assertFalse(looksLikeNumber("Hana Sato"))
+        assertFalse(looksLikeNumber("Flat 12"))
+    }
+
+    @Test
+    fun queuePutsNeverContactedFirstThenOldest() {
+        val q = queueOrder(listOf(person(1, "Recent", 1), person(2, "Old", 20), person(3, "Never", null)))
+        assertEquals(listOf("Never", "Old", "Recent"), q.map { it.name })
+    }
+
+    @Test
+    fun contactingSomeoneMovesThemToTheEnd() {
+        val before = listOf(person(1, "A", 20), person(2, "B", 10), person(3, "C", 5))
+        val after = before.map { if (it.id == 1L) it.copy(queueStamp = now, lastContactAt = now) else it }
+        assertEquals(listOf("B", "C", "A"), queueOrder(after).map { it.name })
+    }
+
+    @Test
+    fun overdueFollowsCadence() {
+        assertTrue(isOverdue(person(1, "A", 8), weekly, now))
+        assertFalse(isOverdue(person(1, "A", 6), weekly, now))
+        assertFalse(isOverdue(person(1, "A", 60), weekly.copy(cadenceDays = 0), now))
+        assertEquals(9, daysLate(person(1, "A", 16), weekly, now))
+    }
+
+    @Test
+    fun missedCallIsPendingUntilYouContactThem() {
+        val p = person(1, "A", 1)
+        val missed = Latest(1, lastOut = now - 3 * DAY_MS, lastAnsweredCall = null, lastMissed = now - DAY_MS, lastTextIn = null)
+        val items = pendingItems(listOf(p), mapOf(1L to weekly), mapOf(1L to missed), emptyMap(), now)
+        assertEquals(listOf(PendingKind.CALL_BACK), items.map { it.kind })
+
+        val replied = missed.copy(lastOut = now - DAY_MS / 2)
+        assertTrue(pendingItems(listOf(p), mapOf(1L to weekly), mapOf(1L to replied), emptyMap(), now).isEmpty())
+    }
+
+    @Test
+    fun incomingMessageIsTextBackAndDismissLastsUntilNextMessage() {
+        val p = person(1, "A", 2)
+        val l = Latest(1, lastOut = now - 2 * DAY_MS, lastAnsweredCall = null, lastMissed = null, lastTextIn = now - DAY_MS, lastTextInChannel = Channel.WHATSAPP)
+        val tiers = mapOf(1L to weekly)
+        assertEquals(PendingKind.TEXT_BACK, pendingItems(listOf(p), tiers, mapOf(1L to l), emptyMap(), now).single().kind)
+
+        val dismissed = mapOf(dev.pcrm.data.MarkKey(1L, PendingKind.TEXT_BACK) to PendingMark(1, PendingKind.TEXT_BACK, dismissedAt = now - DAY_MS / 2))
+        assertTrue(pendingItems(listOf(p), tiers, mapOf(1L to l), dismissed, now).isEmpty())
+
+        val newer = l.copy(lastTextIn = now - DAY_MS / 4)
+        assertEquals(1, pendingItems(listOf(p), tiers, mapOf(1L to newer), dismissed, now).size)
+    }
+
+    @Test
+    fun snoozeHidesUntilItsTime() {
+        val p = person(1, "A", 30)
+        val snoozed = mapOf(dev.pcrm.data.MarkKey(1L, PendingKind.REACH_OUT) to PendingMark(1, PendingKind.REACH_OUT, snoozeUntil = now + DAY_MS))
+        assertTrue(pendingItems(listOf(p), mapOf(1L to weekly), emptyMap(), snoozed, now).isEmpty())
+        assertEquals(1, pendingItems(listOf(p), mapOf(1L to weekly), emptyMap(), snoozed, now + 2 * DAY_MS).size)
+    }
+
+    @Test
+    fun ownCadencePauseSkipAndAFreshTier() {
+        val tiers = mapOf(1L to weekly)
+        fun due(p: Person) = pendingItems(listOf(p), tiers, emptyMap(), emptyMap(), now).any { it.kind == PendingKind.REACH_OUT }
+        val never = person(1, "Never", null)
+        assertTrue(due(never))
+        // Never contacted: late one cadence after joining the tier, not at once.
+        assertFalse(due(never.copy(tieredAt = now - DAY_MS)))
+        assertTrue(due(never.copy(tieredAt = now - 8 * DAY_MS)))
+        assertEquals(1, daysLate(never.copy(tieredAt = now - 8 * DAY_MS), weekly, now))
+        val old = person(2, "Old", 10)
+        assertTrue(due(old))
+        assertFalse(due(old.copy(cadenceDays = 30)))
+        assertFalse(due(old.copy(cadenceDays = 0)))
+        assertFalse(due(old.copy(pausedUntil = now + DAY_MS)))
+        assertFalse(due(old.copy(skipped = true)))
+        // A cadence of their own works without a tier.
+        assertTrue(due(person(3, "Loose", 10, tier = null).copy(cadenceDays = 7)))
+        // Paused people go to the back of the queue.
+        assertEquals(listOf("Recent", "Old"), queueOrder(listOf(old.copy(pausedUntil = now + DAY_MS), person(4, "Recent", 1)), now).map { it.name })
+    }
+
+    @Test
+    fun needToReplyAddedByHandShowsUntilContact() {
+        val p = person(1, "Hana", 1)
+        val waiting = mapOf(1L to Latest(1, lastOut = now - DAY_MS, lastAnsweredCall = null, lastMissed = null, lastTextIn = now - 1000, lastTextInChannel = Channel.INSTAGRAM))
+        assertEquals(listOf(PendingKind.TEXT_BACK), pendingItems(listOf(p), mapOf(1L to weekly), waiting, emptyMap(), now).map { it.kind })
+        val answered = mapOf(1L to waiting.getValue(1).copy(lastOut = now))
+        assertTrue(pendingItems(listOf(p), mapOf(1L to weekly), answered, emptyMap(), now).isEmpty())
+    }
+
+    @Test
+    fun touchGapIsTheUsualGapOrTheTimeSinceLast() {
+        val day = { d: Int -> now - d * DAY_MS }
+        assertEquals(null, touchGap(listOf(day(1), day(3)), now))
+        assertEquals(2, touchGap(listOf(day(1), day(3), day(5), day(7)), now))
+        // Talked often long ago, nothing for 40 days: the gap is at least those 40 days.
+        assertEquals(40, touchGap(listOf(day(40), day(41), day(42)), now))
+    }
+
+    @Test
+    fun suggestsTheTierNearestHowOftenYouTalk() {
+        val tiers = listOf(Tier(id = 1, name = "Weekly", cadenceDays = 7), Tier(id = 2, name = "Monthly", cadenceDays = 30), Tier(id = 3, name = "No cadence"))
+        assertEquals("Weekly", suggestTier(1, tiers)?.name)
+        assertEquals("Weekly", suggestTier(12, tiers)?.name)
+        assertEquals("Monthly", suggestTier(18, tiers)?.name)
+        assertEquals("Monthly", suggestTier(55, tiers)?.name)
+        assertEquals(null, suggestTier(90, tiers))
+        assertEquals(null, suggestTier(null, tiers))
+        assertEquals(null, suggestTier(5, listOf(Tier(id = 3, name = "No cadence"))))
+    }
+
+    @Test
+    fun matchesHandlesAndDecoratedNamesToContacts() {
+        val hanaK = person(1, "Hana Kim", 3)
+        val hanaS = person(2, "Hana Sato", 1, tier = null)
+        val zoe = person(3, "Zoë Brandt", 5)
+        val al = person(4, "Al Smith", 5)
+        val all = listOf(hanaK, hanaS, zoe, al)
+        assertEquals(listOf("hana", "k"), nameWords("hana.k_92"))
+        assertEquals(listOf("hana", "sato"), nameWords("HanaSato"))
+        assertEquals("Hana Sato", nameMatches("hana_sato", all).first().name)
+        assertEquals("Hana Sato", nameMatches("Hana Sato 🌸", all).first().name)
+        assertEquals("Hana Sato", nameMatches("sato.hana", all).first().name)
+        assertEquals("Hana Kim", nameMatches("hana.k", all).first().name)
+        assertEquals("Hana Kim", nameMatches("hanakim92", all).first().name)
+        assertEquals("Zoë Brandt", nameMatches("zoe.b", all).first().name)
+        // First name only: both Hanas, the one in a tier first.
+        assertEquals(listOf("Hana Kim", "Hana Sato"), nameMatches("hana 💛", all).map { it.name })
+        // Too short to guess from.
+        assertEquals(emptyList<String>(), nameMatches("al", all).map { it.name })
+        assertEquals(emptyList<String>(), nameMatches("random_guy", all).map { it.name })
+        // A surname written in camel case stays one word; a brand that merely starts with a name is not a match.
+        val more = all + listOf(person(9, "Ann McDonald", 1, tier = null), person(10, "Sam Ito", 1, tier = null))
+        assertEquals("Ann McDonald", nameMatches("mcdonald.ann", more).first().name)
+        assertEquals("Ann McDonald", nameMatches("AnnMcDonald", more).first().name)
+        assertEquals(emptyList<String>(), nameMatches("Samsung Members", more).map { it.name })
+        assertEquals(listOf("Sam Ito"), nameMatches("sammm_x", more).map { it.name })
+    }
+}

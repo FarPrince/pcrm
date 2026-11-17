@@ -1,0 +1,12 @@
+# Build output and tool caches
+build/
+.gradle/
+.kotlin/
+.idea/
+*.iml
+local.properties
+__pycache__/
+*.apk
+*.aab
+*.keystore
+*.jks

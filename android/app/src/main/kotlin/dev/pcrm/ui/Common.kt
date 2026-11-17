@@ -1,0 +1,332 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
+
+package dev.pcrm.ui
+
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.LruCache
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import dev.pcrm.data.DAY_MS
+import dev.pcrm.data.Person
+import dev.pcrm.data.Tier
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+@Composable
+fun PcrmTheme(content: @Composable () -> Unit) {
+    val ctx = LocalContext.current
+    val scheme = if (isSystemInDarkTheme()) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+    MaterialExpressiveTheme(colorScheme = scheme, content = content)
+}
+
+const val TIER_COLOR_COUNT = 5
+
+/** Container and content colour for a tier's colour index; null or unknown gives neutral. */
+@Composable
+fun tierColors(index: Int?): Pair<Color, Color> {
+    val c = MaterialTheme.colorScheme
+    return when (index) {
+        0 -> c.primaryContainer to c.onPrimaryContainer
+        1 -> c.tertiaryContainer to c.onTertiaryContainer
+        2 -> c.secondaryContainer to c.onSecondaryContainer
+        3 -> c.surfaceContainerHighest to c.onSurface
+        4 -> c.errorContainer to c.onErrorContainer
+        else -> c.surfaceContainerHigh to c.onSurfaceVariant
+    }
+}
+
+fun initials(name: String): String =
+    name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "?" }
+
+fun firstName(name: String): String = name.substringBefore(' ')
+
+private val photoCache = LruCache<String, ImageBitmap>(300)
+
+/** Loads a contact's thumbnail photo; null while loading or when there is none. */
+@Composable
+fun rememberPhoto(uri: String?): ImageBitmap? {
+    if (uri == null) return null
+    val ctx = LocalContext.current.applicationContext
+    val photo by produceState(photoCache.get(uri), uri) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    ctx.contentResolver.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+                }.getOrNull()
+            }?.also { photoCache.put(uri, it) }
+        }
+    }
+    return photo
+}
+
+/**
+ * Contact photo, or initials when there is none.
+ * [emphasis] gives the expressive cookie shape used for whoever is next in a queue.
+ */
+@Composable
+fun Avatar(name: String, colorIndex: Int?, size: Dp = 44.dp, emphasis: Boolean = false, photo: String? = null) {
+    val (bg, fg) = tierColors(colorIndex)
+    val shape: Shape = if (emphasis) MaterialShapes.Cookie9Sided.toShape() else CircleShape
+    val bitmap = rememberPhoto(photo)
+    Box(
+        Modifier
+            .size(size)
+            .clip(shape)
+            .background(bg),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (bitmap != null) Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        else Text(initials(name), color = fg, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.36f).sp)
+    }
+}
+
+@Composable
+fun TierChip(tier: Tier?, modifier: Modifier = Modifier) {
+    val (bg, fg) = tierColors(tier?.color)
+    Surface(color = bg, contentColor = fg, shape = RoundedCornerShape(8.dp), modifier = modifier) {
+        Text(
+            tier?.name ?: "No tier",
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}
+
+/** Shape for row [index] of [count] in a segmented list: large outer corners, small inner ones. */
+fun segShape(index: Int, count: Int): Shape {
+    val top = if (index == 0) 22.dp else 5.dp
+    val bottom = if (index == count - 1) 22.dp else 5.dp
+    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+}
+
+@Composable
+fun SegRow(
+    index: Int,
+    count: Int,
+    onClick: (() -> Unit)? = null,
+    leading: @Composable (() -> Unit)? = null,
+    headline: String,
+    supporting: String? = null,
+    supportingColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    trailing: @Composable (RowScope.() -> Unit)? = null,
+    below: @Composable (ColumnScope.() -> Unit)? = null,
+) {
+    val body: @Composable () -> Unit = {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 44.dp)) {
+                if (leading != null) {
+                    leading()
+                    Spacer(Modifier.width(12.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(headline, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (supporting != null) {
+                        Text(supporting, style = MaterialTheme.typography.bodyMedium, color = supportingColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (trailing != null) {
+                    Spacer(Modifier.width(8.dp))
+                    trailing()
+                }
+            }
+            if (below != null) below()
+        }
+    }
+    val color = MaterialTheme.colorScheme.surfaceContainer
+    val modifier = Modifier
+        .fillMaxWidth()
+        .padding(bottom = 3.dp)
+    if (onClick != null) Surface(onClick = onClick, color = color, shape = segShape(index, count), modifier = modifier, content = body)
+    else Surface(color = color, shape = segShape(index, count), modifier = modifier, content = body)
+}
+
+/** Connected button group for picking one option. [fill] spreads the buttons across the width. */
+@Composable
+fun Connected(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, fill: Boolean = true) {
+    val row = if (fill) modifier.fillMaxWidth() else modifier.horizontalScroll(rememberScrollState())
+    Row(row, horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        options.forEachIndexed { i, label ->
+            ToggleButton(
+                checked = i == selected,
+                onCheckedChange = { onSelect(i) },
+                shapes = when (i) {
+                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                },
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = if (fill) Modifier.weight(1f) else Modifier,
+            ) {
+                Text(label, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp),
+    )
+}
+
+/** Search-and-pick dialog used wherever a person has to be chosen. */
+@Composable
+fun PersonPickerDialog(title: String, people: List<Person>, tiers: List<Tier>, onPick: (Person) -> Unit, onDismiss: () -> Unit) {
+    var q by remember { mutableStateOf("") }
+    val shown = remember(q, people) { people.filter { q.isBlank() || it.name.contains(q.trim(), ignoreCase = true) } }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Column(Modifier.padding(20.dp)) {
+                Text(title, style = MaterialTheme.typography.headlineSmall)
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = q, onValueChange = { q = it }, singleLine = true,
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    placeholder = { Text("Search people") }, modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                    items(shown, key = { it.id }) { p ->
+                        val tier = tiers.firstOrNull { it.id == p.tierId }
+                        Surface(onClick = { onPick(p) }, color = Color.Transparent, shape = RoundedCornerShape(12.dp)) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .padding(horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Avatar(p.name, tier?.color, 36.dp, photo = p.photoUri)
+                                Spacer(Modifier.width(12.dp))
+                                Text(p.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (tier != null) TierChip(tier)
+                            }
+                        }
+                    }
+                }
+                if (shown.isEmpty()) Text("No one matches.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Cancel") }
+            }
+        }
+    }
+}
+
+@Composable
+fun TierPickerDialog(tiers: List<Tier>, current: Long?, onPick: (Long?) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Tier") },
+        text = {
+            Column {
+                (tiers.map<Tier, Tier?> { it } + null).forEach { t ->
+                    Surface(onClick = { onPick(t?.id) }, color = Color.Transparent, shape = RoundedCornerShape(12.dp)) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = t?.id == current, onClick = null)
+                            Spacer(Modifier.width(12.dp))
+                            TierChip(t)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+// ---- Time ----
+
+private val clockFmt = DateTimeFormatter.ofPattern("HH:mm")
+private val dateFmt = DateTimeFormatter.ofPattern("EEE d MMM")
+
+private fun localDate(at: Long): LocalDate = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
+
+fun clock(at: Long): String = clockFmt.format(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))
+
+fun dayLabel(at: Long, now: Long): String {
+    val d = localDate(at)
+    val today = localDate(now)
+    return when (d) {
+        today -> "Today"
+        today.minusDays(1) -> "Yesterday"
+        today.plusDays(1) -> "Tomorrow"
+        else -> dateFmt.format(d)
+    }
+}
+
+/** Short age such as "5m", "3h", "16d", "3w", "4mo". */
+fun age(at: Long, now: Long): String {
+    val ms = (now - at).coerceAtLeast(0)
+    val min = ms / 60_000
+    val days = ms / DAY_MS
+    return when {
+        min < 1 -> "now"
+        min < 60 -> "${min}m"
+        min < 24 * 60 -> "${min / 60}h"
+        days < 14 -> "${days}d"
+        days < 70 -> "${days / 7}w"
+        else -> "${days / 30}mo"
+    }
+}
+
+fun lastContacted(p: Person, now: Long): String =
+    p.lastContactAt?.let { if (now - it < 60_000) "just now" else "${age(it, now)} ago" } ?: "never"
+
+/** "04-17" as "17 April", "1990-04-17" as "17 April 1990". */
+fun birthdayText(date: String): String = runCatching {
+    val mmdd = date.takeLast(5)
+    val year = if (date.length > 5) date.take(4).toInt() else null
+    DateTimeFormatter.ofPattern(if (year != null) "d MMMM yyyy" else "d MMMM")
+        .format(LocalDate.of(year ?: 2000, mmdd.substringBefore('-').toInt(), mmdd.substringAfter('-').toInt()))
+}.getOrDefault(date)
+
+fun cadenceLabel(days: Int): String = when (days) {
+    0 -> "No cadence"
+    7 -> "Weekly"
+    14 -> "Every 2 weeks"
+    30 -> "Monthly"
+    90 -> "Quarterly"
+    else -> "Every $days days"
+}

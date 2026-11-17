@@ -1,0 +1,496 @@
+package dev.pcrm.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
+import androidx.room.withTransaction
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+
+data class SyncStatus(
+    val folder: String? = null,
+    val lastAt: Long = 0,
+    val sent: Int = 0,
+    val received: Int = 0,
+    val error: String? = null,
+    val otherDevices: List<String> = emptyList(),
+    val github: GitHubStatus = GitHubStatus(),
+)
+
+data class GitHubStatus(val repo: String? = null, val lastAt: Long = 0, val error: String? = null, val waiting: Int = 0)
+
+/**
+ * Two-way sync. This device publishes its changes as lines (see [SyncState] for the merge rules) to
+ * either or both of:
+ *  - a folder that Syncthing (a separate app) keeps identical on the phone and the computer, where it
+ *    appends to its own file, changes-<device>.jsonl, and reads the others;
+ *  - a private GitHub repository, where each upload is a new encrypted file changes/<device>/<time>.bin.
+ * Two devices never write the same file either way.
+ */
+class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: SharedPreferences) {
+    private val dao = db.dao()
+    private val lock = Mutex()
+    private var state: SyncState? = null
+    val status = MutableStateFlow(
+        SyncStatus(folder = folderName(), lastAt = prefs.getLong(KEY_LAST, 0), github = GitHubStatus(repo = gitHubRepo(), lastAt = prefs.getLong(KEY_GH_LAST, 0)))
+    )
+
+    val device: String
+        get() = prefs.getString(KEY_DEVICE, null) ?: ("phone-" + newUid().take(4)).also { prefs.edit().putString(KEY_DEVICE, it).apply() }
+
+    private fun folderUri(): Uri? = prefs.getString(KEY_FOLDER, null)?.let(Uri::parse)
+
+    private fun folderName(): String? = folderUri()?.let { DocumentFile.fromTreeUri(ctx, it)?.name ?: "Chosen folder" }
+
+    private fun gitHubRepo(): String? = prefs.getString(KEY_GH_REPO, null)
+
+    fun setFolder(uri: Uri?) {
+        val e = prefs.edit()
+        if (uri == null) e.remove(KEY_FOLDER) else e.putString(KEY_FOLDER, uri.toString())
+        // A different folder may hold different files, so read everything in it from the start.
+        prefs.all.keys.filter { it.startsWith(KEY_LINES) }.forEach { e.remove(it) }
+        e.apply()
+        status.value = SyncStatus(folder = folderName(), github = status.value.github)
+    }
+
+    /**
+     * Checks the repository, token and passphrase against GitHub and, if they work, turns GitHub sync on.
+     * Returns what went wrong, or null. The token and the key made from the passphrase are stored
+     * encrypted by the Android Keystore; the passphrase itself is not kept.
+     */
+    suspend fun setGitHub(repo: String, token: String, passphrase: String): String? {
+        val name = repo.trim().removePrefix("https://github.com/").removeSuffix(".git").trim('/')
+        if (!GitHubApi.REPO.matches(name)) return "Write the repository as owner/name."
+        if (token.isBlank()) return "Paste the access token."
+        if (passphrase.length < 8) return "Use a passphrase of at least 8 characters."
+        try {
+            val api = GitHubApi(name, token.trim())
+            api.defaultBranch() // a wrong token or name is reported before the slow key step
+            val key = SyncCrypto.masterKey(passphrase, name)
+            // Any file already there must open with this passphrase.
+            api.list().firstOrNull()?.let { SyncCrypto.open(key, api.read(it)) }
+            lock.withLock {
+                dao.clearOutbox()
+                prefs.edit().putString(KEY_GH_REPO, name).putString(KEY_GH_TOKEN, DbKey.seal(token.trim().toByteArray()))
+                    .putString(KEY_GH_KEY, DbKey.seal(key)).remove(KEY_GH_SEEN).remove(KEY_GH_LAST).putBoolean(KEY_GH_FULL, true).apply()
+                status.value = status.value.copy(github = GitHubStatus(repo = name))
+            }
+        } catch (e: Exception) {
+            return e.message ?: e.javaClass.simpleName
+        }
+        run()
+        return status.value.github.error
+    }
+
+    suspend fun clearGitHub() = lock.withLock {
+        prefs.edit().remove(KEY_GH_REPO).remove(KEY_GH_TOKEN).remove(KEY_GH_KEY).remove(KEY_GH_SEEN).remove(KEY_GH_LAST).remove(KEY_GH_FULL).apply()
+        dao.clearOutbox()
+        status.value = status.value.copy(github = GitHubStatus())
+    }
+
+    private class Remote(val api: GitHubApi, val key: ByteArray)
+
+    private fun remote(): Remote? {
+        val repo = gitHubRepo() ?: return null
+        val token = prefs.getString(KEY_GH_TOKEN, null) ?: return null
+        val key = prefs.getString(KEY_GH_KEY, null) ?: return null
+        return Remote(GitHubApi(repo, String(DbKey.open(token))), DbKey.open(key))
+    }
+
+    suspend fun run() = lock.withLock {
+        val uri = folderUri()
+        val repo = gitHubRepo()
+        if (uri == null && repo == null) return@withLock
+        var sent = 0
+        var received = 0
+        var folderError: String? = null
+        var others = emptyList<DocumentFile>()
+        var dirName: String? = null
+        val st = try {
+            state ?: load().also { state = it }
+        } catch (e: Exception) {
+            status.value = status.value.copy(error = e.message ?: e.javaClass.simpleName)
+            return@withLock
+        }
+        val first = st.entities.isEmpty()
+
+        // GitHub, reading: done before publishing so that a fresh install matches up what it restores.
+        var gh = status.value.github.copy(repo = repo)
+        var remote: Remote? = null
+        var remoteFiles = emptyList<RemoteFile>()
+        if (repo != null) {
+            try {
+                remote = remote() ?: throw IllegalStateException("GitHub sync needs setting up again.")
+                remoteFiles = remote.api.list()
+                received += pullGitHub(st, remote, remoteFiles)
+                gh = gh.copy(error = null)
+            } catch (e: Exception) {
+                remote = null
+                gh = gh.copy(error = if (e is java.io.IOException) "No connection to GitHub; will try again." else e.message ?: e.javaClass.simpleName)
+            }
+        }
+
+        try {
+            var dir: DocumentFile? = null
+            var files = emptyList<DocumentFile>()
+            val own = "changes-$device.jsonl"
+            if (uri != null) {
+                dir = DocumentFile.fromTreeUri(ctx, uri)
+                if (dir == null || !dir.canWrite()) throw IllegalStateException("The sync folder can no longer be opened. Choose it again.")
+                dirName = dir.name
+                files = dir.listFiles().filter { f -> f.name?.let { it.startsWith("changes-") && it.endsWith(".jsonl") } == true }
+                others = files.filter { it.name != own }
+                // First sync on this install: take what is in the folder before publishing anything,
+                // so records restored from an earlier install are matched up instead of duplicated.
+                if (first) received += pull(st, others)
+            }
+            // Turning GitHub on when a folder was already in use: it gets everything known so far.
+            if (repo != null && prefs.getBoolean(KEY_GH_FULL, false)) {
+                dao.addOutbox(st.snapshot().map { Outbox(line = it.toJson()) })
+                prefs.edit().remove(KEY_GH_FULL).apply()
+            }
+            sent = push(st, dir, files.firstOrNull { it.name == own }, own, repo != null)
+            if (uri != null) received += pull(st, others)
+        } catch (e: Exception) {
+            folderError = e.message ?: e.javaClass.simpleName
+        }
+
+        // GitHub, writing.
+        if (remote != null) {
+            try {
+                while (true) {
+                    val rows = dao.outbox(4000)
+                    if (rows.isEmpty()) break
+                    val text = rows.joinToString("") { it.line + "\n" }.toByteArray()
+                    val name = "changes/$device/${System.currentTimeMillis()}-${newUid().take(6)}.bin"
+                    remote.api.create(name, SyncCrypto.seal(remote.key, text))
+                    dao.clearOutbox(rows.last().id)
+                }
+                gh = gh.copy(lastAt = System.currentTimeMillis())
+                prefs.edit().putLong(KEY_GH_LAST, gh.lastAt).apply()
+            } catch (e: Exception) {
+                gh = gh.copy(error = if (e is java.io.IOException) "No connection to GitHub; will try again." else e.message ?: e.javaClass.simpleName)
+            }
+        }
+        if (repo != null) gh = gh.copy(waiting = dao.outboxCount())
+
+        val now = System.currentTimeMillis()
+        if (uri != null && folderError == null) prefs.edit().putLong(KEY_LAST, now).apply()
+        status.value = SyncStatus(
+            folder = if (uri != null) dirName ?: folderName() else null,
+            lastAt = if (folderError == null && uri != null) now else status.value.lastAt, sent = sent, received = received,
+            error = folderError, github = gh,
+            otherDevices = others.mapNotNull { it.name?.removePrefix("changes-")?.removeSuffix(".jsonl") },
+        )
+    }
+
+    /** Reads the files from GitHub not read before. Other devices' only, except on a new install, which restores from all. */
+    private suspend fun pullGitHub(st: SyncState, remote: Remote, files: List<RemoteFile>): Int {
+        // The computer now and then replaces all files with one that holds everything, so forget names that are gone.
+        val there = files.map { it.path }.toSet()
+        val seen = prefs.getStringSet(KEY_GH_SEEN, emptySet())!!.filter { it in there }.toMutableSet()
+        val mine = "changes/$device/"
+        val fresh = files.filter { it.path !in seen && !it.path.startsWith(mine) }
+        var changed = 0
+        for (batch in fresh.chunked(20)) {
+            val ops = ArrayList<Op>()
+            for (f in batch) {
+                String(SyncCrypto.open(remote.key, remote.api.read(f))).split('\n').forEach { line -> Op.parse(line)?.let { ops += it } }
+            }
+            changed += merge(st, ops)
+            seen += batch.map { it.path }
+            prefs.edit().putStringSet(KEY_GH_SEEN, seen.toSet()).apply()
+        }
+        return changed
+    }
+
+    private suspend fun load(): SyncState {
+        val st = SyncState()
+        dao.syncRows().forEach { row -> runCatching { st.entities[row.id] = SyncEntity.parse(row.json) } }
+        return st
+    }
+
+    private suspend fun save(st: SyncState, ids: Collection<String>) {
+        ids.toSet().chunked(500).forEach { chunk ->
+            dao.upsertSync(chunk.mapNotNull { id -> st.entities[id]?.let { SyncRow(id, it.toJson()) } })
+        }
+    }
+
+    // ---- This device to the folder ----
+
+    private suspend fun push(st: SyncState, dir: DocumentFile?, existing: DocumentFile?, name: String, toGitHub: Boolean): Int {
+        val ops = st.diff(current(), System.currentTimeMillis(), device) { it.startsWith("t:") || it.startsWith("i:") }
+        if (ops.isEmpty()) return 0
+        if (dir != null) {
+            val text = ops.joinToString("") { it.toJson() + "\n" }.toByteArray()
+            val file = existing ?: dir.createFile("application/octet-stream", name)
+                ?: throw IllegalStateException("Could not create $name in the sync folder.")
+            val appended = runCatching {
+                ctx.contentResolver.openOutputStream(file.uri, "wa")!!.use { it.write(text) }
+            }.isSuccess
+            if (!appended) {
+                // Some storage providers cannot append; rewrite the file with the new lines added.
+                val old = ctx.contentResolver.openInputStream(file.uri)?.use { it.readBytes() } ?: ByteArray(0)
+                ctx.contentResolver.openOutputStream(file.uri, "wt")!!.use { it.write(old + text) }
+            }
+        }
+        // Only once the lines are safely in the file, and queued for GitHub, are they treated as published.
+        db.withTransaction {
+            if (toGitHub) dao.addOutbox(ops.map { Outbox(line = it.toJson()) })
+            ops.forEach { st.apply(it) }
+            save(st, ops.map { it.id })
+        }
+        return ops.size
+    }
+
+    /** Everything this device holds, as record id to field values. */
+    private suspend fun current(): Map<String, Map<String, Any?>> {
+        val out = HashMap<String, Map<String, Any?>>()
+        val tiers = dao.tiersNow()
+        val people = dao.peopleNow()
+        val accounts = dao.accountsNow()
+        val tierUid = tiers.associate { it.id to it.uid }
+        val personUid = people.associate { it.id to it.uid }
+        val accountUid = accounts.associate { it.id to it.uid }
+        val phones = dao.phonesNow().groupBy { it.personId }
+
+        for (t in tiers) out["t:${t.uid}"] = mapOf(
+            "name" to t.name, "cadenceDays" to t.cadenceDays.toLong(), "color" to t.color.toLong(), "sort" to t.sort.toLong(),
+        )
+        for (p in people) {
+            val numbers = JSONArray()
+            phones[p.id].orEmpty().sortedBy { it.number }.forEach { numbers.put(JSONArray().put(it.number).put(it.label)) }
+            out["p:${p.uid}"] = mapOf(
+                "name" to p.name, "lookup" to p.lookupKey, "phones" to numbers.toString(),
+                "tier" to p.tierId?.let { tierUid[it] }, "ig" to p.igUsername,
+                "note" to p.note, "nextTime" to p.nextTime, "birthday" to p.birthday, "dates" to p.dates,
+                "cadence" to p.cadenceDays?.toLong(), "pausedUntil" to p.pausedUntil, "skip" to p.skipped, "tieredAt" to p.tieredAt,
+            )
+        }
+        for (a in accounts) out["a:${a.uid}"] = mapOf(
+            "channel" to a.channel.name, "name" to a.displayName, "person" to a.personId?.let { personUid[it] },
+            "isGroup" to a.isGroup, "ignored" to a.ignored, "lastAt" to a.lastAt, "count" to a.count.toLong(),
+        )
+        for (i in dao.interactionsNow()) out["i:${i.uid}"] = mapOf(
+            "person" to i.personId?.let { personUid[it] }, "account" to i.accountId?.let { accountUid[it] },
+            "channel" to i.channel.name, "direction" to i.direction.name, "at" to i.at,
+            "source" to i.source.name, "extKey" to i.extKey,
+        )
+        for (pl in dao.plansNow()) {
+            val uid = personUid[pl.personId] ?: continue
+            out["e:${pl.uid}"] = mapOf(
+                "person" to uid, "kind" to pl.kind.name, "at" to pl.at, "end" to pl.endAt,
+                "title" to pl.title, "state" to pl.state.name, "ours" to pl.ours,
+            )
+        }
+        for (m in dao.marksNow()) {
+            val uid = personUid[m.personId] ?: continue
+            out["m:$uid:${m.kind.name}" + (if (m.ref.isEmpty()) "" else ":${m.ref}")] = mapOf("dismissedAt" to m.dismissedAt, "snoozeUntil" to m.snoozeUntil)
+        }
+        return out
+    }
+
+    // ---- The folder to this device ----
+
+    private suspend fun pull(st: SyncState, files: List<DocumentFile>): Int {
+        val ops = ArrayList<Op>()
+        val counters = HashMap<String, Int>()
+        for (f in files) {
+            val name = f.name ?: continue
+            val key = KEY_LINES + name
+            val lines = ctx.contentResolver.openInputStream(f.uri)?.use { it.readBytes() }?.toString(Charsets.UTF_8)
+                ?.split('\n')?.filter { it.isNotBlank() } ?: continue
+            // A file that got shorter was replaced; read it again from the top (merging is repeat-safe).
+            val done = prefs.getInt(key, 0).let { if (it > lines.size) 0 else it }
+            var read = done
+            for (line in lines.drop(done)) {
+                ops += Op.parse(line) ?: break // a half-written last line is picked up next time
+                read++
+            }
+            counters[key] = read
+        }
+        val changed = merge(st, ops)
+        prefs.edit().apply { counters.forEach { (k, v) -> putInt(k, v) } }.apply()
+        return changed
+    }
+
+    /** Merges changes from elsewhere and writes the records that now differ into the app's own tables. */
+    private suspend fun merge(st: SyncState, ops: List<Op>): Int {
+        val changed = LinkedHashSet<String>()
+        for (op in ops) if (st.apply(op)) changed += op.id
+        if (changed.isNotEmpty()) {
+            db.withTransaction {
+                // Tiers before people before accounts before interactions, so references resolve.
+                for (kind in listOf("t", "p", "a", "i", "m", "e")) {
+                    changed.filter { it.startsWith("$kind:") }.forEach { id -> st.entities[id]?.let { materialize(st, id, it) } }
+                }
+                if (changed.any { it.startsWith("i:") }) dao.recomputeAllLast()
+                save(st, changed)
+            }
+        }
+        return changed.size
+    }
+
+    private fun SyncEntity.str(field: String): String? = value(field) as? String
+    private fun SyncEntity.num(field: String): Long = (value(field) as? Long) ?: 0
+    private fun SyncEntity.flag(field: String): Boolean = value(field) == true
+    private fun known(st: SyncState, id: String) = st.entities.containsKey(id)
+
+    private inline fun <reified E : Enum<E>> enumOrNull(name: String?): E? =
+        enumValues<E>().firstOrNull { it.name == name }
+
+    /** Writes one merged record into the app's own tables. */
+    private suspend fun materialize(st: SyncState, id: String, e: SyncEntity) {
+        val uid = id.substringAfter(':')
+        when (id.substringBefore(':')) {
+            "t" -> {
+                var row = dao.tierByUid(uid)
+                if (e.deleted != null) {
+                    if (row != null) {
+                        dao.clearTier(row.id)
+                        dao.delete(row)
+                    }
+                    return
+                }
+                val name = e.str("name") ?: return
+                if (row == null) {
+                    // The same tier under another id that was never published (e.g. the default tiers of a fresh install).
+                    row = dao.tiersNow().firstOrNull { it.name.equals(name, ignoreCase = true) && !known(st, "t:${it.uid}") }
+                        ?.also { dao.setTierUid(it.id, uid) }?.copy(uid = uid)
+                }
+                val next = (row ?: Tier(uid = uid, name = name)).copy(
+                    name = name, cadenceDays = e.num("cadenceDays").toInt(), color = e.num("color").toInt(), sort = e.num("sort").toInt(),
+                )
+                if (next != row) dao.upsert(next)
+            }
+
+            "p" -> {
+                if (e.deleted != null) return
+                var row = dao.personByUid(uid)
+                val lookup = e.str("lookup")
+                if (row == null && lookup != null) {
+                    val same = dao.personByLookup(lookup)
+                    if (same != null) {
+                        if (known(st, "p:${same.uid}")) return // a second copy of someone already synced; leave it
+                        dao.setPersonUid(same.id, uid)
+                        row = same.copy(uid = uid)
+                    }
+                }
+                val tierId = e.str("tier")?.let { dao.tierByUid(it)?.id }
+                if (row == null) {
+                    val name = e.str("name") ?: return
+                    val newId = dao.insert(
+                        Person(
+                            uid = uid, lookupKey = lookup, name = name, tierId = tierId, igUsername = e.str("ig"),
+                            note = e.str("note").orEmpty(), nextTime = e.str("nextTime").orEmpty(), birthday = e.str("birthday"), dates = e.str("dates").orEmpty(),
+                            cadenceDays = (e.value("cadence") as? Long)?.toInt(), pausedUntil = e.num("pausedUntil"), skipped = e.flag("skip"), tieredAt = e.num("tieredAt"),
+                        )
+                    )
+                    runCatching {
+                        val arr = JSONArray(e.str("phones") ?: "[]")
+                        dao.insertPhones((0 until arr.length()).map { n ->
+                            val pair = arr.getJSONArray(n)
+                            Phone(personId = newId, number = pair.getString(0), suffix = numberSuffix(pair.getString(0)), label = pair.optString(1))
+                        })
+                    }
+                } else {
+                    // Name, numbers, birthday and dates belong to the phone's contacts and are not taken from sync.
+                    val next = row.copy(
+                        tierId = tierId, igUsername = e.str("ig")?.ifBlank { null },
+                        note = e.str("note").orEmpty(), nextTime = e.str("nextTime").orEmpty(),
+                        cadenceDays = (e.value("cadence") as? Long)?.toInt(), pausedUntil = e.num("pausedUntil"), skipped = e.flag("skip"), tieredAt = e.num("tieredAt"),
+                    )
+                    if (next != row) dao.update(next)
+                }
+            }
+
+            "a" -> {
+                if (e.deleted != null) return
+                val channel = enumOrNull<Channel>(e.str("channel")) ?: return
+                val name = e.str("name") ?: return
+                var row = dao.accountByUid(uid)
+                if (row == null) {
+                    val same = dao.account(channel, name)
+                    if (same != null) {
+                        if (known(st, "a:${same.uid}")) return
+                        dao.setAccountUid(same.id, uid)
+                        row = same.copy(uid = uid)
+                    }
+                }
+                val next = (row ?: Account(uid = uid, channel = channel, displayName = name)).copy(
+                    personId = e.str("person")?.let { dao.personByUid(it)?.id },
+                    isGroup = e.flag("isGroup"), ignored = e.flag("ignored"),
+                    lastAt = e.num("lastAt"), count = e.num("count").toInt(),
+                )
+                if (row == null) dao.insert(next) else if (next != row) dao.update(next)
+            }
+
+            "i" -> {
+                var row = dao.interactionByUid(uid)
+                if (e.deleted != null) {
+                    if (row != null) dao.deleteInteraction(row.id)
+                    return
+                }
+                val personId = e.str("person")?.let { dao.personByUid(it)?.id }
+                val extKey = e.str("extKey")
+                if (row == null && extKey != null) {
+                    val same = dao.interactionByExt(extKey)
+                    if (same != null) {
+                        if (known(st, "i:${same.uid}")) return
+                        dao.setInteractionUid(same.id, uid)
+                        row = same.copy(uid = uid)
+                    }
+                }
+                if (row == null) {
+                    dao.insert(
+                        Interaction(
+                            uid = uid, personId = personId, accountId = e.str("account")?.let { dao.accountByUid(it)?.id },
+                            channel = enumOrNull<Channel>(e.str("channel")) ?: return,
+                            direction = enumOrNull<Direction>(e.str("direction")) ?: return,
+                            at = e.num("at"), source = enumOrNull<Source>(e.str("source")) ?: Source.MANUAL, extKey = extKey,
+                        )
+                    )
+                } else if (row.personId != personId) {
+                    dao.setInteractionPerson(row.id, personId)
+                }
+            }
+
+            "e" -> {
+                if (e.deleted != null) return
+                val person = e.str("person")?.let { dao.personByUid(it) } ?: return
+                val row = dao.planByUid(uid)
+                val next = (row ?: Plan(uid = uid, personId = person.id, kind = PlanKind.CALL, at = 0, endAt = 0, title = "")).copy(
+                    personId = person.id, kind = enumOrNull<PlanKind>(e.str("kind")) ?: return,
+                    at = e.num("at"), endAt = e.num("end"), title = e.str("title").orEmpty(),
+                    state = enumOrNull<PlanState>(e.str("state")) ?: PlanState.OPEN, ours = e.flag("ours"),
+                )
+                // The calendar event, if this plan needs one written, moved or removed, follows in CalendarSync.
+                if (row == null) dao.insert(next) else if (next != row) dao.update(next)
+            }
+
+            "m" -> {
+                // "<person>:<KIND>", or "<person>:DATE:<MM-dd>" for one date of that person.
+                val parts = uid.split(':', limit = 3)
+                val person = dao.personByUid(parts[0]) ?: return
+                val kind = enumOrNull<PendingKind>(parts.getOrNull(1)) ?: return
+                dao.upsert(PendingMark(person.id, kind, e.num("dismissedAt"), e.num("snoozeUntil"), parts.getOrElse(2) { "" }))
+            }
+        }
+    }
+
+    companion object {
+        private const val KEY_FOLDER = "sync_folder"
+        private const val KEY_DEVICE = "sync_device"
+        private const val KEY_LAST = "sync_last"
+        private const val KEY_LINES = "sync_lines:"
+        private const val KEY_GH_REPO = "gh_repo"
+        private const val KEY_GH_TOKEN = "gh_token"
+        private const val KEY_GH_KEY = "gh_key"
+        private const val KEY_GH_SEEN = "gh_seen"
+        private const val KEY_GH_LAST = "gh_last"
+        private const val KEY_GH_FULL = "gh_full"
+    }
+}

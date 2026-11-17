@@ -1,0 +1,239 @@
+package dev.pcrm.data
+
+import android.Manifest
+import android.content.ContentUris
+import android.content.ContentValues
+import android.content.Context
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.provider.CalendarContract
+import android.provider.ContactsContract
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.TimeZone
+
+/** One of the phone's calendars that events can be added to. */
+data class PhoneCalendar(val id: Long, val name: String, val account: String)
+
+/** One occurrence of an event in the phone's calendar. */
+data class CalendarEvent(val id: Long, val begin: Long, val end: Long, val title: String, val recurring: Boolean)
+
+/**
+ * Keeps plans and the phone's own calendar in step. It talks only to the calendar store on the phone
+ * (the one Google or Samsung Calendar show and sync); the app itself sends nothing anywhere.
+ *
+ *  - A plan made in the app (or on the computer) gets an event: "Call Hana", "Hang w/ Hana".
+ *  - An event you add in the calendar that is clearly about one person becomes a plan (see [matchEvent]).
+ *  - If you move the event, the plan follows; if you delete it before it starts, the plan is cancelled.
+ *  - A plan you cancel in the app has its event removed, if the app wrote that event.
+ */
+class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: SharedPreferences) {
+    private val dao = db.dao()
+    private val lock = Mutex()
+    private val cr get() = ctx.contentResolver
+
+    fun allowed(): Boolean = listOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+        .all { ctx.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+
+    /** Whether events you add in the calendar yourself are picked up as plans. */
+    var pickUp: Boolean
+        get() = prefs.getBoolean(KEY_PICK_UP, true)
+        set(v) = prefs.edit().putBoolean(KEY_PICK_UP, v).apply()
+
+    /** Calendars events can be added to, the account's main one first. */
+    fun calendars(): List<PhoneCalendar> {
+        if (!allowed()) return emptyList()
+        val out = ArrayList<Pair<PhoneCalendar, Boolean>>()
+        runCatching {
+            cr.query(
+                CalendarContract.Calendars.CONTENT_URI,
+                arrayOf(
+                    CalendarContract.Calendars._ID, CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+                    CalendarContract.Calendars.ACCOUNT_NAME, CalendarContract.Calendars.IS_PRIMARY,
+                ),
+                "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ? AND ${CalendarContract.Calendars.VISIBLE} = 1",
+                arrayOf(CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString()), null,
+            )?.use { c ->
+                while (c.moveToNext()) out += PhoneCalendar(c.getLong(0), c.getString(1) ?: "Calendar", c.getString(2).orEmpty()) to (c.getInt(3) == 1)
+            }
+        }
+        return out.sortedByDescending { it.second }.map { it.first }
+    }
+
+    /** The calendar new events go into: the one you chose, else the first. */
+    fun target(): PhoneCalendar? = calendars().let { all -> all.firstOrNull { it.id == prefs.getLong(KEY_CALENDAR, -1) } ?: all.firstOrNull() }
+
+    fun choose(id: Long) = prefs.edit().putLong(KEY_CALENDAR, id).apply()
+
+    /** Events from two days back to two weeks ahead, in the calendars you have switched on. All-day events are given local times. */
+    fun events(now: Long): List<CalendarEvent> {
+        if (!allowed()) return emptyList()
+        val out = ArrayList<CalendarEvent>()
+        val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
+            ContentUris.appendId(it, now - 2 * DAY_MS)
+            ContentUris.appendId(it, now + 14 * DAY_MS)
+        }.build()
+        runCatching {
+            cr.query(
+                uri,
+                arrayOf(
+                    CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END,
+                    CalendarContract.Instances.TITLE, CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.RRULE,
+                ),
+                "${CalendarContract.Instances.VISIBLE} = 1", null, CalendarContract.Instances.BEGIN,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val title = c.getString(3)?.trim().orEmpty()
+                    if (title.isEmpty()) continue
+                    var begin = c.getLong(1)
+                    var end = c.getLong(2)
+                    if (c.getInt(4) == 1) {
+                        // All-day events are stored as UTC midnights; show them on the local day.
+                        fun local(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                        begin = local(begin)
+                        end = local(end)
+                    }
+                    out += CalendarEvent(c.getLong(0), begin, end, title, !c.getString(5).isNullOrEmpty())
+                }
+            }
+        }
+        return out
+    }
+
+    /** Events that are not a plan yet, for linking one to a person by hand. */
+    suspend fun unlinked(now: Long): List<CalendarEvent> {
+        val plans = dao.plansNow()
+        return events(now).filter { ev -> ev.end > now - DAY_MS && plans.none { it.isFor(ev) } }
+    }
+
+    /** True for the plan linked to this event, and for one that came through sync and plainly is the same thing. */
+    private fun Plan.isFor(ev: CalendarEvent) =
+        if (eventId != null) eventId == ev.id && (!ev.recurring || at == ev.begin) else at == ev.begin && title.equals(ev.title, ignoreCase = true)
+
+    private class Stored(val begin: Long, val end: Long, val recurring: Boolean, val allDay: Boolean)
+
+    /** The event as stored, or null if it has been deleted. */
+    private fun stored(eventId: Long): Stored? = cr.query(
+        ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId),
+        arrayOf(CalendarContract.Events.DTSTART, CalendarContract.Events.DTEND, CalendarContract.Events.RRULE, CalendarContract.Events.DELETED, CalendarContract.Events.ALL_DAY),
+        null, null, null,
+    )?.use { c ->
+        if (!c.moveToFirst() || c.getInt(3) == 1) null
+        else Stored(c.getLong(0), if (c.isNull(1)) c.getLong(0) else c.getLong(1), !c.getString(2).isNullOrEmpty(), c.getInt(4) == 1)
+    }
+
+    /** Which people each event's guests are, by email address, and how many guests it has. */
+    private suspend fun guests(eventIds: Collection<Long>): Map<Long, Pair<List<Long>, Int>> {
+        if (eventIds.isEmpty() || ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return emptyMap()
+        val byLookup = dao.peopleNow().filter { it.lookupKey != null }.associate { it.lookupKey!! to it.id }
+        val byEmail = HashMap<String, Long>()
+        cr.query(
+            ContactsContract.CommonDataKinds.Email.CONTENT_URI,
+            arrayOf(ContactsContract.CommonDataKinds.Email.ADDRESS, ContactsContract.CommonDataKinds.Email.LOOKUP_KEY), null, null, null,
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val email = c.getString(0)?.trim()?.lowercase() ?: continue
+                byLookup[c.getString(1) ?: continue]?.let { byEmail[email] = it }
+            }
+        }
+        val people = HashMap<Long, MutableList<Long>>()
+        val counts = HashMap<Long, Int>()
+        for (chunk in eventIds.distinct().chunked(200)) {
+            cr.query(
+                CalendarContract.Attendees.CONTENT_URI,
+                arrayOf(CalendarContract.Attendees.EVENT_ID, CalendarContract.Attendees.ATTENDEE_EMAIL),
+                "${CalendarContract.Attendees.EVENT_ID} IN (${chunk.joinToString(",")})", null, null,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    counts[id] = (counts[id] ?: 0) + 1
+                    byEmail[c.getString(1)?.trim()?.lowercase()]?.let { people.getOrPut(id) { ArrayList() } += it }
+                }
+            }
+        }
+        return counts.mapValues { (id, n) -> people[id].orEmpty() to n }
+    }
+
+    private fun insert(calendarId: Long, plan: Plan): Long? {
+        val uri = cr.insert(
+            CalendarContract.Events.CONTENT_URI,
+            ContentValues().apply {
+                put(CalendarContract.Events.CALENDAR_ID, calendarId)
+                put(CalendarContract.Events.TITLE, plan.title)
+                put(CalendarContract.Events.DTSTART, plan.at)
+                put(CalendarContract.Events.DTEND, plan.endAt)
+                put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().id)
+            },
+        ) ?: return null
+        val id = ContentUris.parseId(uri)
+        // A provider-made event has no reminder unless one is added.
+        runCatching {
+            cr.insert(
+                CalendarContract.Reminders.CONTENT_URI,
+                ContentValues().apply {
+                    put(CalendarContract.Reminders.EVENT_ID, id)
+                    put(CalendarContract.Reminders.MINUTES, REMINDER_MINUTES)
+                    put(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT)
+                },
+            )
+        }
+        return id
+    }
+
+    /** One pass over the plans and the calendar. Safe to run often; does nothing without calendar access. */
+    suspend fun run(now: Long = System.currentTimeMillis()) = lock.withLock {
+        // A planned call that the call log shows took place needs no question.
+        for (plan in dao.plansNow()) {
+            if (plan.state == PlanState.OPEN && plan.kind == PlanKind.CALL && plan.at <= now &&
+                dao.callsBetween(plan.personId, plan.at - 60 * 60_000, plan.endAt + 2 * 60 * 60_000) > 0
+            ) dao.update(plan.copy(state = PlanState.DONE))
+        }
+        if (!allowed()) return@withLock
+        val events = events(now)
+
+        for (plan in dao.plansNow()) {
+            val eventId = plan.eventId
+            if (eventId != null) {
+                val ev = runCatching { stored(eventId) }.getOrElse { continue }
+                when {
+                    // Cancelled here: take the app's own event out of the calendar.
+                    plan.state == PlanState.NO -> if (plan.ours && plan.at > now && ev != null) {
+                        runCatching { cr.delete(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId), null, null) }
+                        dao.update(plan.copy(eventId = null))
+                    }
+                    // Deleted in the calendar before it began: cancelled.
+                    ev == null -> if (plan.state == PlanState.OPEN && plan.at > now) dao.update(plan.copy(state = PlanState.NO, eventId = null))
+                    // Moved in the calendar: the plan follows.
+                    plan.state == PlanState.OPEN && !ev.recurring && !ev.allDay && (ev.begin != plan.at || ev.end != plan.endAt) ->
+                        dao.update(plan.copy(at = ev.begin, endAt = maxOf(ev.end, ev.begin)))
+                }
+            } else if (plan.state == PlanState.OPEN && plan.endAt > now) {
+                // No event on this phone yet: one that matches (after a reinstall, say) is linked, otherwise the app's own plans get one.
+                val same = events.firstOrNull { it.begin == plan.at && it.title.equals(plan.title, ignoreCase = true) }
+                val id = same?.id ?: if (plan.ours) target()?.let { runCatching { insert(it.id, plan) }.getOrNull() } else null
+                if (id != null) dao.update(plan.copy(eventId = id))
+            }
+        }
+
+        if (!pickUp) return@withLock
+        val plans = dao.plansNow()
+        val fresh = events.filter { ev -> ev.end > now - DAY_MS && plans.none { it.isFor(ev) } }
+        if (fresh.isEmpty()) return@withLock
+        val people = dao.peopleNow()
+        val guests = runCatching { guests(fresh.map { it.id }) }.getOrDefault(emptyMap())
+        for (ev in fresh) {
+            val (who, count) = guests[ev.id] ?: (emptyList<Long>() to 0)
+            val match = matchEvent(ev.title, who, count, people) ?: continue
+            dao.insert(Plan(personId = match.person.id, kind = match.kind, at = ev.begin, endAt = ev.end, title = ev.title, ours = false, eventId = ev.id))
+        }
+    }
+
+    companion object {
+        private const val KEY_CALENDAR = "cal_id"
+        private const val KEY_PICK_UP = "cal_pick_up"
+        const val REMINDER_MINUTES = 15
+    }
+}

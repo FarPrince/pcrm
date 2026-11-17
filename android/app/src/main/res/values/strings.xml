@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_pending_description">Calls to return, messages to answer and people who are overdue. Resize from a count to a full list.</string>
+    <string name="widget_tier_description">The queue of one tier: who is next and when you last spoke.</string>
+    <string name="widget_quick_description">One tap to log that you contacted someone.</string>
+    <string name="widget_reach_description">The first few people in the queues of the tiers you choose. Tap a person to log contact.</string>
+</resources>

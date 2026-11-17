@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Match accounts</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./m3.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Flex:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{theme}}" style="width: 412px; height: 892px; display: flex; flex-direction: column; position: relative; overflow: hidden">
+<div class="bar">
+<a class="ib" href="Main.dc.html" aria-label="Back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 12H5m6-6l-6 6 6 6"></path></svg></a>
+</div>
+<div style="padding: 0 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="padding: 0 4px">
+<h1 style="font-size: 34px">Match accounts</h1>
+<p style="margin: 8px 0 0; color: var(--ov)">These notifications did not match a contact. Link each one once and it sticks.</p>
+</div>
+<section style="background: var(--sc); border-radius: 28px; padding: 16px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: center; gap: 12px">
+<span class="av n"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="5"></rect><circle cx="12" cy="12" r="3.5"></circle></svg></span>
+<span style="flex: 1; min-width: 0"><span class="t1">mayaok_</span><span class="t2">Instagram · seen 3 times · today</span></span>
+</div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 16px; background: var(--pc); color: var(--onpc)">
+<span class="av" style="background: var(--p); color: var(--onp)">MO</span>
+<span style="flex: 1"><span style="display: block; font-size: 12px; font-weight: 700">Suggested by name similarity</span><span class="t1">Maya Okafor</span></span>
+</div>
+<label class="fld">Instagram username, used to open the chat<input type="text" value="maya.okafor"></label>
+<div class="grp">
+<button class="btn sm">Link</button>
+<button class="btn sm ton">Choose contact</button>
+<button class="btn sm ton">Ignore</button>
+</div>
+</section>
+<section>
+<div class="row f">
+<span class="av n"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20l1.5-4A8 8 0 1 1 8 18.5z"></path></svg></span>
+<span style="flex: 1; min-width: 0"><span class="t1">+44 7700 900153</span><span class="t2">WhatsApp · not in contacts · 2 d ago</span></span>
+<button class="btn sm ton">Match</button>
+</div>
+<div class="row l">
+<span class="av n"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="5"></rect><circle cx="12" cy="12" r="3.5"></circle></svg></span>
+<span style="flex: 1; min-width: 0"><span class="t1">d.reyes.photo</span><span class="t2">Instagram · maybe Daniel Reyes</span></span>
+<button class="btn sm ton">Match</button>
+</div>
+</section>
+<section>
+<h3 style="padding: 0 6px 8px">Group chats</h3>
+<div class="row f">
+<span style="flex: 1; min-width: 0"><span class="t1">Flat 4B</span><span class="t2">WhatsApp group · ignored</span></span>
+<button class="sw" aria-pressed="false" aria-label="Count Flat 4B as contact"></button>
+</div>
+<div class="row l">
+<span style="flex: 1; min-width: 0"><span class="t1">Nair family</span><span class="t2">WhatsApp group · counts for Family tier</span></span>
+<button class="sw on" aria-pressed="true" aria-label="Count Nair family as contact"></button>
+</div>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":412,"height":892}}'>
+class Component extends DCLogic {
+renderVals() {
+return { theme: this.props.dark ? 'm3 dark' : 'm3' };
+}
+}
+</script>
+</body>
+</html>

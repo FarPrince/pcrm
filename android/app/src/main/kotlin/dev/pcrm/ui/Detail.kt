@@ -1,0 +1,806 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
+
+package dev.pcrm.ui
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.ContactsContract
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.pcrm.AppViewModel
+import dev.pcrm.LogTarget
+import dev.pcrm.Screen
+import dev.pcrm.data.Account
+import dev.pcrm.data.CADENCE_AUTO
+import dev.pcrm.data.Channel
+import dev.pcrm.data.QuickMode
+import dev.pcrm.data.autoCadence
+import dev.pcrm.data.parseQuickLog
+import dev.pcrm.data.DAY_MS
+import dev.pcrm.data.Direction
+import dev.pcrm.data.Person
+import dev.pcrm.data.Source
+import dev.pcrm.data.daysLate
+import dev.pcrm.data.dateRowText
+import dev.pcrm.data.upcomingDates
+import dev.pcrm.data.queueOrder
+import dev.pcrm.data.suggestTier
+import dev.pcrm.data.nameMatches
+
+@Composable
+fun SubScreen(vm: AppViewModel, title: String, actions: @Composable RowScope.() -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = {
+                    IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                },
+                actions = actions,
+            )
+        },
+        content = content,
+    )
+}
+
+// ---- Contact detail ----
+
+@Composable
+fun ContactScreen(vm: AppViewModel, id: Long) {
+    val ctx = LocalContext.current
+    val people by vm.people.collectAsState()
+    val tiers by vm.tiers.collectAsState()
+    val allPhones by vm.phones.collectAsState()
+    val now by vm.now.collectAsState()
+    val history by remember(id) { vm.dao.history(id) }.collectAsState(emptyList())
+    val person = people.firstOrNull { it.id == id }
+    var tierDialog by remember { mutableStateOf(false) }
+    var cadenceDialog by remember { mutableStateOf(false) }
+
+    SubScreen(vm, "Contact", actions = {
+        if (person?.lookupKey != null) {
+            TextButton(onClick = {
+                val uri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_LOOKUP_URI, person.lookupKey)
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+            }) { Text("Open in Contacts") }
+        }
+    }) { pad ->
+        if (person == null) {
+            Box(Modifier.padding(pad))
+            return@SubScreen
+        }
+        val tier = tiers.firstOrNull { it.id == person.tierId }
+        val phones = allPhones.filter { it.personId == id }
+        val number = phones.firstOrNull()?.number
+        var nextTime by remember(id) { mutableStateOf(person.nextTime) }
+        var note by remember(id) { mutableStateOf(person.note) }
+        var ig by remember(id) { mutableStateOf(person.igUsername.orEmpty()) }
+        val late = daysLate(person, tier, now)
+
+        Column(
+            Modifier
+                .padding(pad)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 96.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(person.name, tier?.color, 84.dp, emphasis = true, photo = person.photoUri)
+                Spacer(Modifier.width(16.dp))
+                Column {
+                    Text(person.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    Surface(onClick = { tierDialog = true }, shape = RoundedCornerShape(8.dp)) { TierChip(tier) }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Last contacted ${lastContacted(person, now)}" + if (late > 0) " · ${late}d late" else "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (late > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                val pad4 = PaddingValues(horizontal = 4.dp)
+                Button(
+                    onClick = { vm.contactVia(ctx, person, Channel.CALL, number) }, enabled = number != null,
+                    shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp, topEnd = 6.dp, bottomEnd = 6.dp),
+                    contentPadding = pad4, modifier = Modifier
+                        .weight(1f)
+                        .height(56.dp),
+                ) { Text("Call", maxLines = 1) }
+                FilledTonalButton(
+                    onClick = { vm.contactVia(ctx, person, Channel.SMS, number) }, enabled = number != null,
+                    shape = RoundedCornerShape(6.dp), contentPadding = pad4, modifier = Modifier
+                        .weight(1f)
+                        .height(56.dp),
+                ) { Text("SMS", maxLines = 1) }
+                FilledTonalButton(
+                    onClick = { vm.contactVia(ctx, person, Channel.WHATSAPP, number) }, enabled = number != null,
+                    shape = RoundedCornerShape(6.dp), contentPadding = pad4, modifier = Modifier
+                        .weight(1.3f)
+                        .height(56.dp),
+                ) { Text("WhatsApp", maxLines = 1) }
+                FilledTonalButton(
+                    onClick = { vm.contactVia(ctx, person, Channel.INSTAGRAM, number) }, enabled = !person.igUsername.isNullOrBlank(),
+                    shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 24.dp, bottomEnd = 24.dp),
+                    contentPadding = pad4, modifier = Modifier
+                        .weight(1.3f)
+                        .height(56.dp),
+                ) { Text("Instagram", maxLines = 1) }
+            }
+            Text(
+                "Opening WhatsApp or Instagram from here counts as contact. Calls and SMS are read from the phone's logs.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp, start = 4.dp),
+            )
+
+            PlansSection(vm, person, now)
+
+            SectionTitle("Next time")
+            OutlinedTextField(
+                value = nextTime, onValueChange = { v -> nextTime = v; vm.edit(id) { it.copy(nextTime = v) } },
+                placeholder = { Text("Something to bring up") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+            )
+            SectionTitle("Notes")
+            OutlinedTextField(
+                value = note, onValueChange = { v -> note = v; vm.edit(id) { it.copy(note = v) } },
+                placeholder = { Text("Private notes") }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+            )
+
+            SectionTitle("Reminders")
+            val own = person.cadenceDays
+            SegRow(
+                index = 0, count = 2, onClick = { cadenceDialog = true }, headline = "Contact every",
+                supporting = when {
+                    own == null -> if (tier != null) "${cadenceLabel(tier.cadenceDays)} · same as ${tier.name}" else "No reminders · not in a tier"
+                    own == 0 -> "Never, just for ${firstName(person.name)}"
+                    own == CADENCE_AUTO -> person.rhythmDays?.let { "Your usual rhythm · reminds after ${autoCadence(it)} days" }
+                        ?: "Your usual rhythm · too little history yet, so ${tier?.let { t -> "same as ${t.name}" } ?: "no reminders"}"
+                    else -> "${cadenceLabel(own)} · just for ${firstName(person.name)}"
+                } + (person.rhythmDays?.let { "\nYou usually talk every ${if (it == 1) "day" else "$it days"}" } ?: ""),
+                trailing = { Text("Change", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) },
+            )
+            val paused = now < person.pausedUntil
+            SegRow(
+                index = 1, count = 2, headline = if (paused) "Paused" else "Pause reminders",
+                supporting = if (paused) "No reach-out reminder for ${age(now - (person.pausedUntil - now), now)} more" else "For when they are away or you need a break",
+                trailing = {
+                    if (paused) TextButton(onClick = { vm.edit(id) { it.copy(pausedUntil = 0) } }) { Text("Resume") }
+                    else Box {
+                        var menu by remember { mutableStateOf(false) }
+                        TextButton(onClick = { menu = true }) { Text("Pause") }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            listOf("1 week" to 7, "1 month" to 30, "3 months" to 90).forEach { (label, days) ->
+                                DropdownMenuItem(text = { Text(label) }, onClick = {
+                                    menu = false
+                                    vm.edit(id) { it.copy(pausedUntil = System.currentTimeMillis() + days * DAY_MS) }
+                                })
+                            }
+                        }
+                    }
+                },
+            )
+
+            SectionTitle("Contact details")
+            val dates = upcomingDates(person, now)
+            val detailRows = phones.size + dates.size + 1
+            phones.forEachIndexed { i, ph ->
+                SegRow(index = i, count = detailRows, headline = ph.number, supporting = ph.label.ifBlank { "Phone" })
+            }
+            dates.forEachIndexed { i, u ->
+                SegRow(index = phones.size + i, count = detailRows, headline = birthdayText(u.entry.date), supporting = dateRowText(u))
+            }
+            SegRow(
+                index = detailRows - 1, count = detailRows, headline = "Instagram",
+                supporting = "Username, needed to open the chat",
+                below = {
+                    OutlinedTextField(
+                        value = ig,
+                        onValueChange = { v ->
+                            ig = v.trim().removePrefix("@")
+                            vm.edit(id) { it.copy(igUsername = ig.ifBlank { null }) }
+                        },
+                        prefix = { Text("@") }, singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                    )
+                },
+            )
+
+            SectionTitle("History")
+            if (history.isEmpty()) Text("No interactions recorded yet.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))
+            history.forEachIndexed { i, h ->
+                val what = when {
+                    h.source == Source.TAP -> "Opened chat"
+                    h.source == Source.MANUAL && h.direction == Direction.IN -> "To reply, added by you"
+                    h.source == Source.MANUAL -> "Logged by you"
+                    h.direction == Direction.OUT -> "Outgoing"
+                    h.direction == Direction.IN -> "Incoming"
+                    else -> "Missed"
+                }
+                SegRow(
+                    index = i, count = history.size, headline = h.channel.label, supporting = what,
+                    trailing = {
+                        Text("${dayLabel(h.at, now)} ${clock(h.at)}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        // Entries you created (opening a chat, logging by hand) can be removed; phone records cannot.
+                        if (h.source == Source.TAP || h.source == Source.MANUAL) {
+                            IconButton(onClick = { vm.deleteInteraction(h.id) }) {
+                                Icon(Icons.Default.Close, contentDescription = "Remove this ${h.channel.label} entry")
+                            }
+                        }
+                    },
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { vm.logTarget = LogTarget(id) }, modifier = Modifier.weight(1f)) { Text("Log contact", maxLines = 1) }
+                FilledTonalButton(onClick = { vm.logTarget = LogTarget(id, toReply = true) }, modifier = Modifier.weight(1f)) { Text("I need to reply", maxLines = 1) }
+            }
+        }
+        if (tierDialog) {
+            TierPickerDialog(tiers, person.tierId, onPick = { t ->
+                tierDialog = false
+                vm.setTier(person, t)
+            }, onDismiss = { tierDialog = false })
+        }
+        if (cadenceDialog) {
+            val tierText = if (tier != null) "Same as ${tier.name} (${cadenceLabel(tier.cadenceDays).lowercase()})" else "No reminders"
+            AlertDialog(
+                onDismissRequest = { cadenceDialog = false },
+                title = { Text("Contact ${firstName(person.name)} every") },
+                text = {
+                    Column {
+                        (listOf<Int?>(null, CADENCE_AUTO) + personCadences).forEach { days ->
+                            Surface(onClick = {
+                                cadenceDialog = false
+                                vm.edit(id) { it.copy(cadenceDays = days) }
+                            }, color = androidx.compose.ui.graphics.Color.Transparent, shape = RoundedCornerShape(12.dp)) {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(selected = person.cadenceDays == days, onClick = null)
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(
+                                        when (days) {
+                                            null -> tierText
+                                            0 -> "Never remind me about them"
+                                            CADENCE_AUTO -> person.rhythmDays?.let { "Our usual rhythm (about every ${if (it == 1) "day" else "$it days"})" }
+                                                ?: "Our usual rhythm (once there is enough history)"
+                                            else -> cadenceLabel(days)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { cadenceDialog = false }) { Text("Close") } },
+            )
+        }
+    }
+}
+
+/** Per-person cadences on offer; 0 is "off". */
+private val personCadences = listOf(7, 14, 30, 60, 90, 180, 365, 0)
+
+/** The small sheet a notification opens after a call: what to bring up next time, and notes. */
+@Composable
+fun NoteSheet(vm: AppViewModel, personId: Long, onClose: () -> Unit) {
+    val people by vm.people.collectAsState()
+    val person = people.firstOrNull { it.id == personId }
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (person == null) return@Column
+            var nextTime by remember(personId) { mutableStateOf(person.nextTime) }
+            var note by remember(personId) { mutableStateOf(person.note) }
+            Text(person.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            OutlinedTextField(
+                value = nextTime, onValueChange = { v -> nextTime = v; vm.edit(personId) { it.copy(nextTime = v) } },
+                label = { Text("Next time") }, placeholder = { Text("Something to bring up") },
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+            )
+            OutlinedTextField(
+                value = note, onValueChange = { v -> note = v; vm.edit(personId) { it.copy(note = v) } },
+                label = { Text("Notes") }, minLines = 3, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+            )
+            Text("Saved as you type.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+        }
+    }
+}
+
+// ---- Log sheet ----
+
+private val logChannels = listOf(Channel.CALL, Channel.SMS, Channel.WHATSAPP, Channel.INSTAGRAM, Channel.IN_PERSON, Channel.OTHER)
+
+/**
+ * The "I contacted someone" sheet. In the app it sits over the current screen; from a widget
+ * ([quick]) it opens over the home screen and also offers to start the contact right there.
+ */
+@Composable
+fun LogSheet(vm: AppViewModel, target: LogTarget, quick: Boolean = false, onClose: () -> Unit = { vm.logTarget = null }) {
+    val ctx = LocalContext.current
+    val people by vm.people.collectAsState()
+    val tiers by vm.tiers.collectAsState()
+    val allPhones by vm.phones.collectAsState()
+    val now by vm.now.collectAsState()
+    val undo by vm.undo.collectAsState()
+    var personId by remember(target) { mutableStateOf(target.personId) }
+    var channel by remember(target) { mutableIntStateOf(logChannels.indexOf(target.channel ?: if (target.toReply) Channel.SMS else Channel.CALL).coerceAtLeast(0)) }
+    var whenIdx by remember(target) { mutableIntStateOf(0) }
+    // 0 = "I contacted them", 1 = "I need to reply": they wrote and it is your turn.
+    var mode by remember(target) { mutableIntStateOf(if (target.toReply) 1 else 0) }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var q by remember { mutableStateOf("") }
+    var logged by remember { mutableStateOf(false) }
+    val person = people.firstOrNull { it.id == personId }
+
+    // From a widget there is no screen behind the sheet to show Undo on, so the sheet shows it itself.
+    if (logged) {
+        LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(4500)
+            onClose()
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (logged) {
+                val token = undo
+                Text(token?.message ?: "Logged", style = MaterialTheme.typography.headlineSmall)
+                if (token != null) {
+                    Text(if (mode == 1) "They are under Text back until you contact them." else "They moved to the end of their queue.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = { vm.performUndo(token); onClose() }, modifier = Modifier.weight(1f)) { Text("Undo") }
+                        Button(onClick = onClose, modifier = Modifier.weight(1f)) { Text("Close") }
+                    }
+                }
+            } else if (person == null) {
+                Text(if (mode == 1) "Who do you need to reply to?" else "Who did you contact?", style = MaterialTheme.typography.headlineSmall)
+                OutlinedTextField(
+                    value = q, onValueChange = { q = it }, singleLine = true,
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    placeholder = { Text("Search, or type \"called Hana yesterday\"") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focus),
+                )
+                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                // A phrase such as "called Hana yesterday" is offered as one tap; otherwise the field is a plain search.
+                val phrase = remember(q, people) { parseQuickLog(q, people, System.currentTimeMillis()) }
+                phrase?.people?.forEachIndexed { i, p ->
+                    val what = when (phrase.mode) {
+                        QuickMode.LOG -> "Log ${phrase.channel.label.lowercase()} · ${if (now - phrase.at < 60_000) "just now" else planWhen(phrase.at, now)}"
+                        QuickMode.REPLY -> "Remind me to reply · ${phrase.channel.label}"
+                        QuickMode.PLAN -> "Plan a ${phrase.planKind.label.lowercase()} · ${planWhen(phrase.at, now)}"
+                    }
+                    val act = {
+                        mode = if (phrase.mode == QuickMode.REPLY) 1 else 0
+                        vm.quickLog(phrase, p)
+                        if (quick && phrase.mode != QuickMode.PLAN) logged = true else onClose()
+                    }
+                    if (i == 0) Button(onClick = act, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(p.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(what, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                        }
+                    } else FilledTonalButton(onClick = act, modifier = Modifier.fillMaxWidth()) { Text("…or ${p.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+                val shown = if (phrase != null) emptyList() else people.filter { q.isBlank() || it.name.contains(q.trim(), ignoreCase = true) }
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(shown, key = { it.id }) { p ->
+                        Surface(onClick = { personId = p.id }, shape = RoundedCornerShape(12.dp)) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Avatar(p.name, tiers.firstOrNull { it.id == p.tierId }?.color, 36.dp, photo = p.photoUri)
+                                Spacer(Modifier.width(12.dp))
+                                Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            } else {
+                val tier = tiers.firstOrNull { it.id == person.tierId }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(person.name, tier?.color, 52.dp, emphasis = true, photo = person.photoUri)
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(person.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            "${tier?.name ?: "No tier"} · last contacted ${lastContacted(person, now)}",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (quick) {
+                    val number = allPhones.firstOrNull { it.personId == person.id }?.number
+                    Text("Contact now", style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                        val pad4 = PaddingValues(horizontal = 4.dp)
+                        val go = { c: Channel -> vm.contactVia(ctx, person, c, number); onClose() }
+                        Button(
+                            onClick = { go(Channel.CALL) }, enabled = number != null, contentPadding = pad4, modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 6.dp, bottomEnd = 6.dp),
+                        ) { Text("Call", maxLines = 1) }
+                        FilledTonalButton(
+                            onClick = { go(Channel.SMS) }, enabled = number != null, contentPadding = pad4,
+                            shape = RoundedCornerShape(6.dp), modifier = Modifier.weight(1f),
+                        ) { Text("SMS", maxLines = 1) }
+                        FilledTonalButton(
+                            onClick = { go(Channel.WHATSAPP) }, enabled = number != null, contentPadding = pad4,
+                            shape = RoundedCornerShape(6.dp), modifier = Modifier.weight(1.3f),
+                        ) { Text("WhatsApp", maxLines = 1) }
+                        FilledTonalButton(
+                            onClick = { go(Channel.INSTAGRAM) }, enabled = !person.igUsername.isNullOrBlank(), contentPadding = pad4,
+                            shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp),
+                            modifier = Modifier.weight(1.3f),
+                        ) { Text("Instagram", maxLines = 1) }
+                    }
+                    Text(
+                        "Opening WhatsApp or Instagram is logged straight away. Calls and SMS are logged once the phone records them.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                var next by remember(person.id) { mutableStateOf(person.nextTime) }
+                OutlinedTextField(
+                    value = next, onValueChange = { v -> next = v; vm.edit(person.id) { it.copy(nextTime = v) } },
+                    label = { Text("Next time") }, placeholder = { Text("Something to bring up, or a note to yourself") },
+                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), maxLines = 3,
+                )
+                Connected(listOf("I contacted them", "I need to reply"), mode, { mode = it })
+                Text(if (mode == 1) "Where they wrote" else if (quick) "Already contacted? How" else "How", style = MaterialTheme.typography.titleMedium)
+                Connected(logChannels.take(3).map { it.label }, if (channel < 3) channel else -1, { channel = it })
+                Connected(logChannels.drop(3).map { it.label }, if (channel >= 3) channel - 3 else -1, { channel = it + 3 })
+                if (mode == 0) {
+                    Text("When", style = MaterialTheme.typography.titleMedium)
+                    Connected(listOf("Just now", "Earlier today", "Yesterday"), whenIdx, { whenIdx = it })
+                }
+                Button(
+                    onClick = {
+                        val t = System.currentTimeMillis()
+                        val at = when (whenIdx) {
+                            0 -> t
+                            1 -> t - 3 * 60 * 60 * 1000
+                            else -> t - DAY_MS
+                        }
+                        if (mode == 1) vm.logContact(person.id, logChannels[channel], t, direction = Direction.IN)
+                        else vm.logContact(person.id, logChannels[channel], at, done = target.done)
+                        if (quick) logged = true else onClose()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp),
+                ) { Text(if (mode == 1) "Remind me to reply" else if (tier != null) "Log and move to end of queue" else "Log contact") }
+                Row {
+                    TextButton(onClick = onClose, modifier = Modifier.weight(1f)) { Text("Not yet") }
+                    if (quick) {
+                        TextButton(onClick = {
+                            ctx.startActivity(
+                                Intent(ctx, dev.pcrm.MainActivity::class.java)
+                                    .putExtra(dev.pcrm.MainActivity.EXTRA_PERSON, person.id)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                            )
+                            onClose()
+                        }, modifier = Modifier.weight(1f)) { Text("Open contact page") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---- Match accounts ----
+
+@Composable
+fun MatchScreen(vm: AppViewModel) {
+    val accounts by vm.accounts.collectAsState()
+    val people by vm.people.collectAsState()
+    val tiers by vm.tiers.collectAsState()
+    val now by vm.now.collectAsState()
+    var picking by remember { mutableStateOf<Account?>(null) }
+    val names = remember(people) { people.associate { it.id to it.name } }
+    val toMatch = accounts.filter { it.personId == null && !it.isGroup && !it.ignored }
+    val groups = accounts.filter { it.isGroup }
+    val linked = accounts.filter { it.personId != null }
+    val ignored = accounts.filter { it.ignored && !it.isGroup && it.personId == null }
+
+    SubScreen(vm, "Match accounts") { pad ->
+        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+            if (accounts.isEmpty()) {
+                item {
+                    Text(
+                        "WhatsApp and Instagram senders appear here once notification access is on and a message arrives.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp),
+                    )
+                }
+            }
+            if (toMatch.isNotEmpty()) item { SectionTitle("To match · ${toMatch.size}") }
+            itemsIndexed(toMatch, key = { _, a -> a.id }) { i, a ->
+                // Rule-based suggestions: contacts whose name looks like this one ("hana.k" finds Hana Kim).
+                val suggestions = remember(a.displayName, people) { nameMatches(a.displayName, people, max = 2) }
+                SegRow(
+                    index = i, count = toMatch.size,
+                    leading = { Avatar(a.displayName, null) },
+                    headline = a.displayName,
+                    supporting = "${a.channel.label} · ${a.count} ${if (a.count == 1) "message" else "messages"} · ${age(a.lastAt, now)} ago",
+                    below = {
+                        Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            suggestions.forEachIndexed { n, sp ->
+                                val label = "Link to ${sp.name}"
+                                if (n == 0) Button(onClick = { vm.link(a.id, sp.id) }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                } else FilledTonalButton(onClick = { vm.link(a.id, sp.id) }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilledTonalButton(onClick = { picking = a }, contentPadding = PaddingValues(horizontal = 10.dp), modifier = Modifier.weight(1.2f)) { Text("Choose person", maxLines = 1) }
+                                OutlinedButton(onClick = { vm.flagAccount(a.id, isGroup = true, ignored = false) }, contentPadding = PaddingValues(horizontal = 10.dp), modifier = Modifier.weight(1f)) { Text("It's a group", maxLines = 1) }
+                                OutlinedButton(onClick = { vm.flagAccount(a.id, isGroup = false, ignored = true) }, contentPadding = PaddingValues(horizontal = 10.dp), modifier = Modifier.weight(0.8f)) { Text("Ignore", maxLines = 1) }
+                            }
+                        }
+                    },
+                )
+            }
+            if (groups.isNotEmpty()) item { SectionTitle("Group chats · ignored") }
+            itemsIndexed(groups, key = { _, a -> a.id }) { i, a ->
+                SegRow(
+                    index = i, count = groups.size, headline = a.displayName, supporting = "${a.channel.label} group",
+                    trailing = { TextButton(onClick = { vm.flagAccount(a.id, isGroup = false, ignored = false) }) { Text("Not a group") } },
+                )
+            }
+            if (linked.isNotEmpty()) item { SectionTitle("Linked") }
+            itemsIndexed(linked, key = { _, a -> a.id }) { i, a ->
+                SegRow(
+                    index = i, count = linked.size, headline = a.displayName,
+                    supporting = "${a.channel.label} → ${names[a.personId] ?: "?"}",
+                    trailing = { TextButton(onClick = { vm.link(a.id, null) }) { Text("Unlink") } },
+                )
+            }
+            if (ignored.isNotEmpty()) item { SectionTitle("Ignored") }
+            itemsIndexed(ignored, key = { _, a -> a.id }) { i, a ->
+                SegRow(
+                    index = i, count = ignored.size, headline = a.displayName, supporting = a.channel.label,
+                    trailing = { TextButton(onClick = { vm.flagAccount(a.id, isGroup = false, ignored = false) }) { Text("Restore") } },
+                )
+            }
+        }
+    }
+    picking?.let { a ->
+        PersonPickerDialog("Link ${a.displayName}", people, tiers, onPick = { p ->
+            vm.link(a.id, p.id)
+            picking = null
+        }, onDismiss = { picking = null })
+    }
+}
+
+// ---- Tier editor ----
+
+private val cadences = listOf(0, 7, 14, 30, 90)
+private val cadenceShort = listOf("Off", "1 wk", "2 wk", "1 mo", "3 mo")
+
+@Composable
+fun TierEditorScreen(vm: AppViewModel, tierId: Long) {
+    val tiers by vm.tiers.collectAsState()
+    val people by vm.people.collectAsState()
+    val now by vm.now.collectAsState()
+    val tier = tiers.firstOrNull { it.id == tierId }
+    var adding by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    SubScreen(vm, "Edit tier", actions = {
+        TextButton(onClick = { confirmDelete = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+    }) { pad ->
+        if (tier == null) {
+            Box(Modifier.padding(pad))
+            return@SubScreen
+        }
+        var name by remember(tierId) { mutableStateOf(tier.name) }
+        val members = queueOrder(people.filter { it.tierId == tierId }, now)
+        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+            item {
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it; if (it.isNotBlank()) vm.save(tier.copy(name = it.trim())) },
+                    label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                )
+                SectionTitle("Contact every")
+                Connected(cadenceShort, cadences.indexOf(tier.cadenceDays), { vm.save(tier.copy(cadenceDays = cadences[it])) })
+                SectionTitle("Colour")
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    repeat(TIER_COLOR_COUNT) { c ->
+                        val (bg, fg) = tierColors(c)
+                        Surface(
+                            onClick = { vm.save(tier.copy(color = c)) }, color = bg, contentColor = fg,
+                            shape = if (tier.color == c) RoundedCornerShape(16.dp) else CircleShape,
+                            modifier = Modifier.size(52.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                if (tier.color == c) Icon(Icons.Default.Check, contentDescription = "Selected")
+                            }
+                        }
+                    }
+                }
+                SectionTitle("Queue · ${members.size}")
+            }
+            itemsIndexed(members, key = { _, p -> p.id }) { i, p ->
+                SegRow(
+                    index = i, count = members.size + 1,
+                    onClick = { vm.open(Screen.Contact(p.id)) },
+                    leading = { Avatar(p.name, tier.color, emphasis = i == 0, photo = p.photoUri) },
+                    headline = p.name,
+                    supporting = "Last contacted ${lastContacted(p, now)}",
+                    trailing = {
+                        IconButton(onClick = { vm.setTier(p, null) }) {
+                            Icon(Icons.Default.Close, contentDescription = "Remove ${p.name} from tier")
+                        }
+                    },
+                )
+            }
+            item {
+                SegRow(
+                    index = members.size, count = members.size + 1, onClick = { adding = true },
+                    leading = { Icon(Icons.Default.Add, contentDescription = null) }, headline = "Add people",
+                )
+            }
+        }
+        if (adding) {
+            PersonPickerDialog("Add to ${tier.name}", people.filter { it.tierId != tierId }, tiers, onPick = { p ->
+                vm.setTier(p, tierId)
+            }, onDismiss = { adding = false })
+        }
+        if (confirmDelete) {
+            AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                title = { Text("Delete ${tier.name}?") },
+                text = { Text("Its ${members.size} people stay in the app without a tier.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmDelete = false
+                        vm.back()
+                        vm.delete(tier)
+                    }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            )
+        }
+    }
+}
+
+// ---- People without a tier ----
+
+/** Sorting people into tiers: one tap on a tier, or Skip for someone you do not want to keep up with. */
+@Composable
+fun AssignScreen(vm: AppViewModel) {
+    val people by vm.people.collectAsState()
+    val tiers by vm.tiers.collectAsState()
+    val latest by vm.latest.collectAsState()
+    val now by vm.now.collectAsState()
+    var q by remember { mutableStateOf("") }
+    var showSkipped by remember { mutableStateOf(false) }
+    // Whoever you were in touch with most recently comes first: they are the ones worth sorting.
+    fun activity(p: Person): Long = latest[p.id]?.let { maxOf(it.lastOut ?: 0, it.lastAnsweredCall ?: 0, it.lastMissed ?: 0, it.lastTextIn ?: 0) } ?: 0
+    val matches = people.filter { it.tierId == null && (q.isBlank() || it.name.contains(q.trim(), ignoreCase = true)) }
+    val shown = remember(matches, latest) { matches.filter { !it.skipped }.sortedWith(compareByDescending<Person> { activity(it) }.thenBy { it.name.lowercase() }) }
+    val skipped = matches.filter { it.skipped }
+    // How often you are in touch with each person, worked out again whenever new calls or messages arrive.
+    val gaps by produceState(emptyMap<Long, Int>(), latest) { value = runCatching { vm.repo.touchGaps() }.getOrDefault(emptyMap()) }
+
+    SubScreen(vm, "Sort into tiers") { pad ->
+        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+            item {
+                OutlinedTextField(
+                    value = q, onValueChange = { q = it }, singleLine = true,
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    placeholder = { Text("Search people") }, shape = RoundedCornerShape(28.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                )
+                if (shown.isEmpty()) Text(
+                    if (q.isBlank()) "Everyone is sorted." else "No one matches.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp),
+                )
+            }
+            itemsIndexed(shown, key = { _, p -> p.id }) { i, p ->
+                val last = activity(p)
+                val gap = gaps[p.id]
+                val suggested = suggestTier(gap, tiers)
+                SegRow(
+                    index = i, count = shown.size, onClick = { vm.open(Screen.Contact(p.id)) },
+                    leading = { Avatar(p.name, null, photo = p.photoUri) }, headline = p.name,
+                    supporting = (if (last > 0) "In touch ${age(last, now)} ago" else "No calls or messages seen") +
+                        (if (gap != null) " · about every ${if (gap == 1) "day" else "$gap days"}" else "") + (suggested?.let { " · suggests ${it.name}" } ?: ""),
+                    trailing = { TextButton(onClick = { vm.skip(p) }) { Text("Skip") } },
+                    below = {
+                        Row(
+                            Modifier
+                                .padding(top = 6.dp)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            // The suggested tier comes first and is marked with a tick.
+                            (listOfNotNull(suggested) + tiers.filter { it.id != suggested?.id }).forEach { t ->
+                                val (bg, fg) = tierColors(t.color)
+                                Button(
+                                    onClick = { vm.setTier(p, t.id, t.name) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = bg, contentColor = fg),
+                                    contentPadding = PaddingValues(horizontal = 14.dp),
+                                ) {
+                                    if (t.id == suggested?.id) {
+                                        Icon(Icons.Default.Check, contentDescription = "Suggested", modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                    }
+                                    Text(t.name, maxLines = 1)
+                                }
+                            }
+                        }
+                    },
+                )
+            }
+            if (skipped.isNotEmpty()) {
+                item {
+                    Spacer(Modifier.height(12.dp))
+                    SegRow(
+                        index = 0, count = if (showSkipped) skipped.size + 1 else 1, onClick = { showSkipped = !showSkipped },
+                        headline = "Skipped · ${skipped.size}", supporting = "Not in a tier, no reminders",
+                        trailing = { Text(if (showSkipped) "Hide" else "Show", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) },
+                    )
+                }
+                if (showSkipped) itemsIndexed(skipped, key = { _, p -> "s${p.id}" }) { i, p ->
+                    SegRow(
+                        index = i + 1, count = skipped.size + 1, headline = p.name,
+                        trailing = { TextButton(onClick = { vm.skip(p, false) }) { Text("Restore") } },
+                    )
+                }
+            }
+        }
+    }
+}
