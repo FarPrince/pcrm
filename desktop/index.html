@@ -5,83 +5,154 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Personal CRM</title>
 <style>
-:root{--s:#F9F9FF;--sc:#ECEDF7;--sh:#DFE1EC;--on:#191C22;--ov:#434751;--ol:#737782;--p:#3B5BA9;--onp:#FFFFFF;--pc:#D9E2FF;--onpc:#1A3A85;--sec:#DCE2F9;--onsec:#343B4E;--tc:#FFDCBE;--ontc:#5F3600;--ec:#FFDAD6;--onec:#8C0009;--e:#BA1A1A;--g:#D5EBD0;--ong:#1F4A24;--inv:#2E3036;--oninv:#F0F0FA}
-@media (prefers-color-scheme: dark){:root{--s:#111318;--sc:#1D2026;--sh:#2B2E36;--on:#E1E2EB;--ov:#C3C6D2;--ol:#8D909C;--p:#B0C6FF;--onp:#0A2F7A;--pc:#254792;--onpc:#DCE4FF;--sec:#3A4155;--onsec:#DCE2F9;--tc:#6A3D00;--ontc:#FFDCBE;--ec:#8C0009;--onec:#FFDAD6;--e:#FFB4AB;--g:#274F2B;--ong:#D5EBD0;--inv:#E1E2EB;--oninv:#2E3036}}
+/* Material 3 Expressive, after material-3-expressive-qt: colour roles from a scheme (set by the script below),
+   the expressive corner scale, springs as cubic Béziers, state layers, shapes that change with state. */
+:root{--xs:4px;--sm:8px;--md:12px;--lg:16px;--lgp:20px;--xl:28px;--full:999px;
+  --fs:cubic-bezier(.42,1.67,.21,.9);--fsd:350ms;--sp:cubic-bezier(.38,1.21,.22,1);--spd:500ms;
+  --fe:cubic-bezier(.31,.94,.34,1);--fed:150ms;--ef:cubic-bezier(.34,.8,.34,1);--efd:200ms;--press:cubic-bezier(.33,1,.68,1)}
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%}
-body{font-family:'Roboto Flex',Roboto,system-ui,sans-serif;font-size:14px;line-height:1.35;color:var(--on);background:var(--sc)}
-button,input,select,textarea{font-family:inherit;font-size:14px;color:inherit}
+body{font:400 14px/1.43 system-ui,sans-serif;color:var(--on);background:var(--sc)}
+button,input,select,textarea{font:inherit;color:inherit}
 a{color:inherit;text-decoration:none}
-svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
-h1{margin:0;font-size:40px;line-height:1.05;font-weight:800;letter-spacing:-1px}
-h2{margin:0;font-size:19px;line-height:1.2;font-weight:700}
-h3{margin:18px 0 8px;font-size:15px;font-weight:700;color:var(--p)}
+svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+h1{margin:0;font-size:36px;line-height:44px;font-weight:700;letter-spacing:-.25px}
+h2{margin:0;font-size:20px;line-height:28px;font-weight:600;letter-spacing:-.1px}
+h3{margin:24px 0 8px 4px;font-size:14px;line-height:20px;font-weight:600;color:var(--p);letter-spacing:.1px}
 :focus-visible{outline:2px solid var(--p);outline-offset:2px}
-.app{min-height:100vh;display:flex;flex-wrap:wrap}
-nav{flex:1 1 200px;max-width:260px;padding:20px 12px;display:flex;flex-direction:column;gap:4px}
-.brand{font-size:22px;font-weight:800;padding:4px 16px 16px}
-.sn{display:flex;align-items:center;gap:12px;height:48px;padding:0 16px;border-radius:24px;font-weight:600;border:0;background:transparent;cursor:pointer;text-align:left;width:100%}
-.sn:hover{background:var(--sh)}
-.sn.on{background:var(--pc);color:var(--onpc)}
-.sn span.l{flex:1}
-.sync{margin-top:24px;padding:14px 16px;border-radius:20px;background:var(--g);color:var(--ong);font-size:13px}
-.sync.warn{background:var(--tc);color:var(--ontc)}
-.sync b{display:block;font-size:14px}
-main{flex:999 1 560px;min-width:0;background:var(--s);border-radius:28px;margin:12px;padding:24px;display:flex;flex-direction:column;gap:20px}
+::selection{background:var(--pc);color:var(--onpc)}
+/* the state layer: the content colour at 8% while hovered, 12% while pressed */
+.btn,.sn,.pr,button.chip,.sw,.seg,.fab,#toast button{position:relative;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.btn::after,.sn::after,.pr::after,button.chip::after,.seg::after,.fab::after,#toast button::after{content:'';position:absolute;inset:0;border-radius:inherit;background:currentColor;opacity:0;pointer-events:none;transition:opacity var(--fed) var(--fe)}
+.btn:hover::after,.sn:hover::after,.pr:hover::after,button.chip:hover::after,.seg:hover::after,.fab:hover::after,#toast button:hover::after{opacity:.08}
+.btn:active::after,.sn:active::after,.pr:active::after,button.chip:active::after,.seg:active::after,.fab:active::after,#toast button:active::after{opacity:.12}
+.btn:disabled::after{opacity:0}
+.app{min-height:100vh;display:flex;flex-wrap:wrap;align-items:flex-start}
+nav{flex:1 1 220px;max-width:280px;padding:16px 12px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;max-height:100vh;overflow:hidden auto}
+#nav{display:contents}
+.brand{font-size:22px;line-height:28px;font-weight:700;letter-spacing:-.25px;padding:12px 16px 20px}
+/* one indicator pill that springs from item to item */
+#ind{position:absolute;left:0;top:0;border-radius:var(--full);background:var(--secc);pointer-events:none;opacity:0;transition:transform var(--fsd) var(--fs),width var(--fsd) var(--fs),height var(--fsd) var(--fs),opacity var(--efd) var(--ef)}
+.sn{display:flex;align-items:center;gap:12px;height:56px;padding:0 16px;border-radius:var(--full);font-weight:600;border:0;background:transparent;text-align:left;width:100%;color:var(--ov);transition:color var(--efd) var(--ef)}
+.sn.on{color:var(--onsecc);font-weight:700}
+.sn .l{flex:1}
+.badge{min-width:24px;height:20px;padding:0 7px;border-radius:var(--full);display:inline-grid;place-items:center;font-size:11px;font-weight:700;background:var(--e);color:var(--one)}
+.badge.t{background:var(--tc);color:var(--ontc)}
+.sync{overflow-wrap:anywhere;padding:14px 16px;border-radius:var(--xs);background:var(--secc);color:var(--onsecc);font-size:13px;margin-bottom:2px}
+.sync.warn{background:var(--ec);color:var(--onec)}
+.sync b{display:block;font-size:14px;font-weight:600}
+.syncs{margin-top:20px}
+.syncs>:first-child{border-top-left-radius:var(--lgp);border-top-right-radius:var(--lgp)}
+.syncs>:last-child{border-bottom-left-radius:var(--lgp);border-bottom-right-radius:var(--lgp)}
+.schemes{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:16px 8px 4px}
+.schemes .sw{width:32px;height:32px}
+main{flex:999 1 560px;min-width:0;background:var(--s);border-radius:var(--xl);margin:12px 12px 12px 0;padding:28px;display:flex;flex-direction:column;gap:24px}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
 header h1{flex:1 1 200px}
-.search{flex:1 1 220px;max-width:320px;display:flex;align-items:center;gap:8px;height:48px;padding:0 16px;border-radius:24px;background:var(--sc);color:var(--ov)}
-.search input{flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:15px;color:var(--on)}
+.search{flex:1 1 240px;max-width:360px;display:flex;align-items:center;gap:12px;height:56px;padding:0 20px;border-radius:var(--full);background:var(--sh);color:var(--ov);transition:background-color var(--efd) var(--ef)}
+.search:focus-within{background:var(--shh)}
+.search input{flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:16px;color:var(--on)}
+.fab{height:56px;padding:0 20px 0 16px;border:0;border-radius:var(--lg);background:var(--pc);color:var(--onpc);display:inline-flex;align-items:center;gap:12px;font-size:16px;font-weight:600;white-space:nowrap;box-shadow:0 2px 6px rgb(0 0 0/.16),0 6px 18px -6px rgb(0 0 0/.22);transition:box-shadow var(--efd) var(--ef),border-radius 200ms var(--press)}
+.fab:hover{box-shadow:0 3px 8px rgb(0 0 0/.18),0 10px 24px -6px rgb(0 0 0/.26)}
+.fab:active{border-radius:var(--xl);box-shadow:0 1px 3px rgb(0 0 0/.16)}
 .cols{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
-.board{flex:999 1 520px;min-width:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
-.tier{background:var(--sc);border-radius:24px;padding:14px 10px 10px}
-.tier>div:first-child{display:flex;align-items:center;gap:8px;padding:0 6px 12px}
+.board{flex:999 1 520px;min-width:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;align-items:start}
+.tier{background:var(--sc);border-radius:var(--xl);padding:16px 8px 8px}
+.tier>div:first-child{display:flex;align-items:center;gap:8px;padding:0 8px 12px 12px}
 .tier h2{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pr{display:flex;align-items:center;gap:10px;min-height:52px;padding:6px 10px;border-radius:14px;background:var(--s);margin-bottom:4px;border:0;width:100%;text-align:left;cursor:pointer}
-.pr:hover{background:var(--sh)}
-.pr.sel{outline:2px solid var(--p)}
-.pr .av{width:36px;height:36px;font-size:13px}
+/* connected lists: 2 px apart, large outer corners, small inner ones */
+.grp>*{border-radius:var(--xs);margin-bottom:2px}
+.grp>:first-child{border-top-left-radius:var(--lgp);border-top-right-radius:var(--lgp)}
+.grp>:last-child{border-bottom-left-radius:var(--lgp);border-bottom-right-radius:var(--lgp);margin-bottom:0}
+.pr{display:flex;align-items:center;gap:12px;min-height:60px;padding:8px 12px;background:var(--sc);border:0;width:100%;text-align:left;transition:border-radius var(--fsd) var(--fs),background-color var(--efd) var(--ef),transform var(--fsd) var(--fs)}
+.tier .pr{background:var(--s)}
+.pr:active{transform:scale(.98)}
+.grp>.pr.sel,.pr.sel{background:var(--secc);color:var(--onsecc);border-radius:var(--lgp)}
+.pr.sel .t2{color:var(--onsecc)}
 .pr>span.m{flex:1;min-width:0}
-.t1{display:block;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t1{display:block;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .t2{display:block;font-size:12px;color:var(--ov)}
 .late{display:block;font-size:12px;font-weight:700;color:var(--e)}
-.av{width:44px;height:44px;flex:none;display:grid;place-items:center;font-weight:700;font-size:15px;background:var(--sh);color:var(--ov);border-radius:50%}
-.av.first{border-radius:14px}
-.c0{background:var(--pc);color:var(--onpc)}.c1{background:var(--tc);color:var(--ontc)}.c2{background:var(--g);color:var(--ong)}.c3{background:var(--sh);color:var(--ov)}.c4{background:var(--ec);color:var(--onec)}
-.chip{display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:8px;font-size:12px;font-weight:600;background:var(--sh);color:var(--ov);white-space:nowrap;border:0}
-button.chip{cursor:pointer}
-.btn{border:0;height:44px;padding:0 18px;border-radius:22px;background:var(--p);color:var(--onp);font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;white-space:nowrap}
-.btn.ton{background:var(--sec);color:var(--onsec)}
-.btn.txt{background:transparent;color:var(--p)}
+.av{width:40px;height:40px;flex:none;display:grid;place-items:center;font-weight:700;font-size:14px;background:var(--shh);color:var(--ov);border-radius:50%}
+.av.first{width:44px;height:44px;margin:-2px;border-radius:0;clip-path:var(--flower);transition:transform var(--spd) var(--sp)}
+.pr:hover .av.first{transform:rotate(22.5deg)}
+.c0{background:var(--pc);color:var(--onpc)}.c1{background:var(--tc);color:var(--ontc)}.c2{background:var(--secc);color:var(--onsecc)}.c3{background:var(--shh);color:var(--ov)}.c4{background:var(--ec);color:var(--onec)}
+.chip{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:var(--sm);font-size:13px;font-weight:600;background:var(--shh);color:var(--ov);white-space:nowrap;border:0}
+/* buttons are pills that squash toward a rounded square while pressed */
+.btn{border:0;height:40px;padding:0 18px;border-radius:20px;background:var(--p);color:var(--onp);font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;transition:border-radius 200ms var(--press)}
+.btn:active{border-radius:var(--md)}
+.btn.ton{background:var(--secc);color:var(--onsecc)}
+.btn.txt{background:transparent;color:var(--p);padding:0 12px}
 .btn.err{background:transparent;color:var(--e)}
-.btn.sm{height:36px;padding:0 12px;font-size:13px}
-.btn:disabled{opacity:.45;cursor:default}
-aside{flex:1 1 320px;max-width:420px;min-width:0;background:var(--sc);border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:14px}
-.fld{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:var(--ov)}
-.fld input,.fld select,.fld textarea{min-height:48px;border:1px solid var(--ol);border-radius:12px;background:transparent;padding:0 14px;font-size:15px;font-weight:400;color:var(--on);width:100%}
-.fld select option{background:var(--s);color:var(--on)}
-.fld textarea{min-height:84px;padding:12px 14px;resize:vertical}
-.row{display:flex;align-items:center;gap:12px;min-height:60px;padding:8px 14px;margin-bottom:3px;background:var(--sc);border-radius:6px}
-.row:first-child,.row.f{border-top-left-radius:22px;border-top-right-radius:22px}
-.row:last-child,.row.l{border-bottom-left-radius:22px;border-bottom-right-radius:22px}
+.btn.sm{height:32px;padding:0 14px;font-size:13px;border-radius:16px}
+.btn.txt.sm{padding:0 10px}
+.btn.sm:active{border-radius:var(--sm)}
+.btn:disabled{opacity:.38;cursor:default}
+/* connected button group: the chosen segment becomes a full pill */
+.cg{display:inline-flex;gap:2px}
+.seg{height:40px;padding:0 16px;border:0;background:var(--secc);color:var(--onsecc);font-weight:600;white-space:nowrap;border-radius:var(--sm);transition:border-radius var(--fsd) var(--fs),background-color var(--efd) var(--ef),color var(--efd) var(--ef)}
+.seg:first-child{border-radius:20px var(--sm) var(--sm) 20px}
+.seg:last-child{border-radius:var(--sm) 20px 20px var(--sm)}
+.seg[aria-pressed=true]{background:var(--p);color:var(--onp);border-radius:20px}
+aside{flex:1 1 340px;max-width:440px;min-width:0;background:var(--sc);border-radius:var(--xl);padding:24px;display:flex;flex-direction:column;gap:16px}
+aside .row{background:var(--s)}
+.who{display:flex;align-items:center;gap:16px}
+.who .name{display:block;font-size:24px;line-height:32px;font-weight:700;letter-spacing:-.25px}
+.fld{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:600;color:var(--ov);letter-spacing:.2px;transition:color var(--efd) var(--ef)}
+.fld:focus-within{color:var(--p)}
+.fld .hint{font-weight:400;letter-spacing:0}
+.fld input,.fld select,.fld textarea,.in{min-height:48px;border:1px solid var(--ol);border-radius:var(--md);background:transparent;padding:0 14px;font-size:15px;font-weight:400;color:var(--on);width:100%;transition:border-color var(--efd) var(--ef),box-shadow var(--efd) var(--ef)}
+.fld input:focus,.fld select:focus,.fld textarea:focus,.in:focus{outline:none;border-color:var(--p);box-shadow:inset 0 0 0 1px var(--p)}
+.in{width:auto;min-height:40px;height:40px;border-radius:20px;font-size:14px;border-color:var(--olv)}
+.in.sm{height:32px;min-height:32px;padding:0 10px;font-size:13px;font-weight:600;border-radius:var(--sm);color:var(--ov);max-width:180px}
+select option{background:var(--sc);color:var(--on)}
+.fld textarea{min-height:96px;padding:12px 14px;resize:vertical;line-height:1.45}
+.row{display:flex;align-items:center;gap:12px;min-height:64px;padding:8px 16px;background:var(--sc)}
 .row>.m{flex:1;min-width:0}
-.row .acts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
-.list{max-width:860px}
+.row .acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px;justify-content:flex-end}
+.list{max-width:880px}
 .grow{flex:999 1 420px;min-width:0}
-.btns{display:flex;flex-wrap:wrap;gap:8px}
+.btns{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .empty{color:var(--ov);padding:8px 6px;max-width:60ch}
 .swatches{display:flex;gap:10px}
-.sw{width:40px;height:40px;border-radius:50%;border:0;cursor:pointer}
-.sw[aria-pressed=true]{border-radius:12px;outline:2px solid var(--p);outline-offset:2px}
-#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--inv);color:var(--oninv);padding:10px 12px 10px 18px;border-radius:14px;display:none;align-items:center;gap:14px;box-shadow:0 4px 16px rgba(0,0,0,.25);max-width:calc(100vw - 32px)}
-#toast button{border:0;background:transparent;color:var(--pc);font-weight:700;cursor:pointer;padding:6px 8px}
-@media (prefers-color-scheme: dark){#toast button{color:var(--p)}}
-@media (max-width:640px){nav{max-width:none;flex-direction:row;flex-wrap:wrap}.brand{width:100%;padding-bottom:4px}.sn{width:auto}.sync{margin-top:0;width:100%}main{margin:8px;padding:16px}h1{font-size:30px}aside{max-width:none}}
+.sw{width:40px;height:40px;border-radius:20px;border:0;transition:border-radius var(--fsd) var(--fs)}
+.sw[aria-pressed=true]{border-radius:var(--md);outline:2px solid var(--p);outline-offset:2px}
+/* the snackbar springs up from below the edge */
+#toast{position:fixed;left:50%;bottom:24px;z-index:9;display:flex;align-items:center;gap:8px;min-height:48px;max-width:min(640px,calc(100vw - 32px));padding:6px 6px 6px 16px;border-radius:var(--md);background:var(--inv);color:var(--oninv);box-shadow:0 4px 12px rgb(0 0 0/.2),0 12px 28px -8px rgb(0 0 0/.3);
+  visibility:hidden;opacity:0;transform:translate(-50%,140%);transition:transform var(--fed) cubic-bezier(.32,0,.67,0),opacity var(--fed) linear,visibility 0s var(--fed)}
+#toast.show{visibility:visible;opacity:1;transform:translate(-50%,0);transition:transform var(--fsd) var(--fs),opacity var(--efd) var(--ef),visibility 0s}
+#toast span{flex:1;padding:6px 0}
+#toast button{border:0;height:40px;padding:0 12px;border-radius:20px;background:transparent;color:var(--invp);font-weight:700}
+::view-transition-old(root),::view-transition-new(root){animation-duration:200ms;animation-timing-function:linear}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0s!important;animation-duration:0s!important}}
+@media (max-width:640px){nav{max-width:none;flex-direction:row;flex-wrap:wrap;position:relative;max-height:none}.brand{width:100%;padding-bottom:4px}.sn{width:auto;height:48px}.syncs{margin-top:0;width:100%}main{margin:0 8px 8px;padding:16px}h1{font-size:28px;line-height:36px}aside{max-width:none}}
 </style>
+<script>
+// Colour schemes from material-3-expressive-qt's scheme-gen (Vibrant primary, Expressive accents, TonalSpot neutrals),
+// plus blue to match the phone's look. Roles in ROLES order; set as CSS variables before the page is drawn.
+const SCHEMES = {"blue":{"light":"3b5ba9 ffffff d9e2ff 1a3a85 575e71 ffffff dce2f9 343b4e 8b5000 ffffff ffdcbe 5f3600 ba1a1a ffffff ffdad6 8c0009 f9f9ff 191c22 434751 ffffff f3f3fa ecedf7 e7e8f1 e1e2eb 2e3036 f0f0fa b0c6ff 737782 c3c6d2","dark":"b0c6ff 0a2f7a 254792 dce4ff c0c6dc 2a3042 3a4155 dce2f9 ffb870 4a2800 6a3d00 ffdcbe ffb4ab 690005 8c0009 ffdad6 111318 e1e2eb c3c6d2 0c0e13 191c20 1d2026 282a30 33353b e1e2eb 2e3036 3b5ba9 8d909c 434751"},"violet":{"light":"6f19ff ffffff e9ddff 5400cc 79536a ffffff ffd8ed 5f3c52 735280 ffffff f7d8ff 593b67 ba1a1a ffffff ffdad6 93000a fdf7ff 1d1b20 49454e ffffff f8f2fa f2ecf4 ece6ee e6e0e9 322f35 f5eff7 cfbcff 7a757f cac4cf","dark":"cfbcff 3a0092 5400cc e9ddff e8b9d4 46263b 5f3c52 ffd8ed e0b9ee 41244f 593b67 f7d8ff ffb4ab 690005 93000a ffdad6 141218 e6e0e9 cac4cf 0f0d13 1d1b20 211f24 2b292f 36343a e6e0e9 322f35 6f19ff 948f99 49454e"},"teal":{"light":"00696e ffffff 69f6ff 004f53 5f5a7d ffffff e5deff 474364 1f6777 ffffff acedff 004e5c ba1a1a ffffff ffdad6 93000a f4fafa 161d1d 3f4949 ffffff eff5f5 e9efef e3e9e9 dde4e4 2b3232 ecf2f2 00dce6 6f7979 bec8c9","dark":"00dce6 003739 004f53 69f6ff c8c2ea 312c4c 474364 e5deff 90d0e3 003640 004e5c acedff ffb4ab 690005 93000a ffdad6 0e1415 dde4e4 bec8c9 090f10 161d1d 1a2121 252b2b 303636 dde4e4 2b3232 00696e 899393 3f4949"},"amber":{"light":"805600 ffffff ffddaf 614000 596239 ffffff dde8b3 424a23 6d5e1c ffffff f7e292 534603 ba1a1a ffffff ffdad6 93000a fff8f3 201b13 4f4539 ffffff fef2e5 f8ecdf f2e6da ede1d4 362f27 fbefe2 ffba42 817567 d2c4b4","dark":"ffba42 432c00 614000 ffddaf c1cc99 2c340f 424a23 dde8b3 dac679 3a3000 534603 f7e292 ffb4ab 690005 93000a ffdad6 18130b ede1d4 d2c4b4 120d07 201b13 241f17 2f2921 3a342b ede1d4 362f27 805600 9b8f80 4f4539"},"rose":{"light":"bb0055 ffffff ffd9df 8f003f 7f553a ffffff ffdbc8 643d25 55642c ffffff d7eaa4 3d4c17 ba1a1a ffffff ffdad6 93000a fff8f7 22191b 524346 ffffff fff0f1 fbeaec f5e4e6 efdee0 382e30 feedee ffb1c2 847375 d6c2c4","dark":"ffb1c2 66002b 8f003f ffd9df f3bb9a 4a2811 643d25 ffdbc8 bcce8b 273502 3d4c17 d7eaa4 ffb4ab 690005 93000a ffdad6 191113 efdee0 d6c2c4 140c0e 22191b 261d1f 312829 3c3234 efdee0 382e30 bb0055 9e8c8f 524346"}};
+const ROLES = 'p onp pc onpc sec onsec secc onsecc ter onter tc ontc e one ec onec s on ov sc0 sc1 sc sh shh inv oninv invp ol olv'.split(' ');
+const darkMode = matchMedia('(prefers-color-scheme: dark)');
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+let schemeName = 'blue';
+try { schemeName = localStorage.getItem('pcrm-scheme') || 'blue'; } catch (e) {}
+const schemeOf = (k) => (SCHEMES[k] || SCHEMES.blue)[darkMode.matches ? 'dark' : 'light'].split(' ');
+function applyScheme() { const c = schemeOf(schemeName), st = document.documentElement.style; ROLES.forEach((r, i) => st.setProperty('--' + r, '#' + c[i])); st.colorScheme = darkMode.matches ? 'dark' : 'light'; }
+// A new scheme cross-fades over 200 ms, as Flutter's theme change does.
+const fadeScheme = (fn) => (document.startViewTransition && !calm()) ? document.startViewTransition(fn) : fn();
+// Expressive's flower: r = 1 - a + a·cos(nθ), as a polygon that scales with the element.
+function flower(n, a, steps = 96) {
+  const pts = [];
+  for (let i = 0; i < steps; i++) { const t = i / steps * 2 * Math.PI, r = (1 - a + a * Math.cos(n * t)) * 50; pts.push(`${(50 + r * Math.cos(t)).toFixed(2)}% ${(50 + r * Math.sin(t)).toFixed(2)}%`); }
+  return `polygon(${pts.join(',')})`;
+}
+document.documentElement.style.setProperty('--flower', flower(8, .07));
+applyScheme();
+</script>
 </head>
 <body>
 <div class="app">
-<nav aria-label="Main" id="nav"></nav>
+<nav aria-label="Main"><span id="ind" aria-hidden="true"></span><div id="nav"></div></nav>
 <main id="main"></main>
 </div>
 <div id="toast" role="status"></div>
@@ -210,10 +281,10 @@ let toastTimer;
 function toast(msg, undo) {
   const t = $('toast');
   t.innerHTML = `<span>${esc(msg)}</span>` + (undo ? '<button type="button">Undo</button>' : '');
-  t.style.display = 'flex';
-  if (undo) t.querySelector('button').onclick = () => { t.style.display = 'none'; undo(); };
+  t.classList.add('show');
+  if (undo) t.querySelector('button').onclick = () => { t.classList.remove('show'); undo(); };
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.style.display = 'none'; }, 7000);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 7000);
 }
 async function logContact(p, channel, source = 'MANUAL', direction = 'OUT') {
   const id = 'i:' + uid();
@@ -228,13 +299,33 @@ async function loadHistory() {
   history = await (await fetch('/api/history?person=' + encodeURIComponent(sel))).json();
   if (!dirty) renderEditor();
 }
-function go(v) { view = v; location.hash = v; q = ''; render(true); }
-function pick(id) { sel = id; selTier = null; dirty = false; history = []; render(true); loadHistory(); }
+// Fade through (130 ms out with a sink, 260 ms in with a rise on the spatial spring), and a panel that rises in.
+function enter(el, rise = 12) {
+  if (!el || calm()) return;
+  el.animate([{opacity: 0}, {opacity: 1}], {duration: 260, easing: 'cubic-bezier(.33,1,.68,1)'});
+  el.animate([{transform: `translateY(${rise}px)`}, {transform: 'none'}], {duration: 500, easing: 'cubic-bezier(.38,1.21,.22,1)'});
+}
+let leaving = null;
+async function go(v) {
+  view = v; location.hash = v; q = '';
+  const m = $('main');
+  renderNav();
+  if (!calm() && m.firstChild) {
+    leaving?.cancel();
+    const a = leaving = m.animate([{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'translateY(6px)'}], {duration: 130, easing: 'cubic-bezier(.32,0,.67,0)', fill: 'forwards'});
+    try { await a.finished; } catch (e) { return; } // a newer go() took over
+    if (view !== v) return;
+  }
+  render(true);
+  leaving?.cancel(); leaving = null;
+  enter(m);
+}
+function pick(id) { sel = id; selTier = null; dirty = false; history = []; render(true); enter($('editor'), 8); loadHistory(); }
 
 function renderNav() {
   if (!S) { $('nav').innerHTML = '<span class="brand">Personal CRM</span>'; return; }
   const unmatched = S.accounts.filter((a) => !a.person && !a.isGroup && !a.ignored).length;
-  const item = (v, label, n) => `<button class="sn ${view === v ? 'on' : ''}" data-go="${v}" ${view === v ? 'aria-current="page"' : ''}>${svg(v)}<span class="l">${label}</span>${n ? `<span class="chip c${v === 'pending' ? 0 : 1}">${n}</span>` : ''}</button>`;
+  const item = (v, label, n) => `<button class="sn ${view === v ? 'on' : ''}" data-go="${v}" ${view === v ? 'aria-current="page"' : ''}>${svg(v)}<span class="l">${label}</span>${n ? `<span class="badge ${v === 'pending' ? '' : 't'}">${n}</span>` : ''}</button>`;
   const phones = Object.entries(S.devices).filter(([d]) => d !== 'desktop');
   let sync;
   if (failed) sync = '<div class="sync warn"><b>Not running</b>The PCRM desktop program has stopped. Start it again.</div>';
@@ -246,8 +337,22 @@ function renderNav() {
   if (S.github && !failed) sync += S.github.error
     ? `<div class="sync warn"><b>GitHub sync is failing</b>${esc(S.github.error)}</div>`
     : `<div class="sync"><b>GitHub, encrypted</b>${esc(S.github.repo)}${S.github.lastAt ? ' · checked ' + (age(S.github.lastAt) === 'now' ? 'just now' : age(S.github.lastAt) + ' ago') : ''}</div>`;
-  $('nav').innerHTML = '<span class="brand" title="Press ? for keyboard shortcuts">Personal CRM</span>' + item('recent', 'Recent') + item('tiers', 'Tiers') + item('pending', 'Pending', S.pending.length) + item('people', 'People') + item('match', 'Match accounts', unmatched) + sync;
+  const schemes = Object.keys(SCHEMES).map((k) => { const c = schemeOf(k); return `<button type="button" class="sw" data-scheme="${k}" aria-pressed="${k === schemeName}" title="${k[0].toUpperCase() + k.slice(1)}" aria-label="${k} colours" style="background:conic-gradient(#${c[0]} 0 50%,#${c[10]} 0 75%,#${c[6]} 0)"></button>`; }).join('');
+  $('nav').innerHTML = '<span class="brand" title="Press ? for keyboard shortcuts">Personal CRM</span>' + item('recent', 'Recent') + item('tiers', 'Tiers') + item('pending', 'Pending', S.pending.length) + item('people', 'People') + item('match', 'Match accounts', unmatched) + `<div class="syncs">${sync}</div><div class="schemes" role="group" aria-label="Colours">${schemes}</div>`;
+  placeIndicator();
 }
+// The nav's indicator pill moves between items on the fast spatial spring; the first placement does not animate.
+let indPlaced = false;
+function placeIndicator() {
+  const ind = $('ind'), on = document.querySelector('.sn.on');
+  if (!on) { ind.style.opacity = 0; return; }
+  const nav = ind.parentElement, n = nav.getBoundingClientRect(), r = on.getBoundingClientRect();
+  if (!indPlaced) ind.style.transition = 'none';
+  Object.assign(ind.style, {opacity: 1, width: r.width + 'px', height: r.height + 'px', transform: `translate(${r.left - n.left + nav.scrollLeft}px,${r.top - n.top + nav.scrollTop}px)`});
+  if (!indPlaced) { ind.getBoundingClientRect(); ind.style.transition = ''; indPlaced = true; }
+}
+new ResizeObserver(() => placeIndicator()).observe(document.querySelector('nav'));
+darkMode.addEventListener('change', () => fadeScheme(() => { applyScheme(); renderNav(); }));
 
 function render(force) {
   if (!S) return;
@@ -266,10 +371,10 @@ function vTiers() {
   const cards = S.tiers.map((t) => {
     const people = queue(t.id).filter(match);
     return `<section class="tier"><div><h2>${esc(t.name)}</h2><button class="chip c${t.color}" data-tier="${t.id}" title="Edit tier">${cadence(t.cadenceDays)}</button></div>` +
-      (people.map((p, i) => `<button class="pr ${p.id === sel ? 'sel' : ''}" data-pick="${p.id}">${avatar(p, i === 0 && !q)}<span class="m"><span class="t1">${esc(p.name)}</span>${last(p)}</span></button>`).join('') || '<span class="t2" style="padding:6px 10px">No one here yet</span>') + '</section>';
+      (people.length ? '<div class="grp">' + people.map((p, i) => `<button class="pr ${p.id === sel ? 'sel' : ''}" data-pick="${p.id}">${avatar(p, i === 0 && !q)}<span class="m"><span class="t1">${esc(p.name)}</span>${last(p)}</span></button>`).join('') + '</div>' : '<span class="t2" style="padding:6px 10px">No one here yet</span>') + '</section>';
   }).join('');
   const none = S.people.filter((p) => !p.tier).length;
-  return head('Tiers', searchBox() + `<button class="btn" data-newtier>${svg('plus')}New tier</button>`) +
+  return head('Tiers', searchBox() + `<button class="fab" data-newtier>${svg('plus')}New tier</button>`) +
     `<div class="cols"><div class="board">${cards || '<p class="empty">No tiers yet. Create one to start a queue.</p>'}</div>${editor()}</div>` +
     (none ? `<p class="empty">${none} ${none === 1 ? 'person has' : 'people have'} no tier. Assign them under <a href="#people" data-go="people" style="color:var(--p);font-weight:600">People</a>.</p>` : '');
 }
@@ -289,23 +394,23 @@ function editor() {
   const num = p.phones[0]?.[0], digits = (num || '').replace(/\D/g, '');
   const hist = history.map((h) => `<div class="row"><span class="m"><span class="t1">${CH[h.channel] || h.channel}</span><span class="t2">${h.source === 'TAP' ? 'Opened chat' : h.source === 'MANUAL' && h.direction === 'IN' ? 'To reply, added by you' : h.source === 'MANUAL' ? 'Logged by you' : h.direction === 'OUT' ? 'Outgoing' : h.direction === 'IN' ? 'Incoming' : 'Missed'} · ${when(h.at)}</span></span>${h.source === 'MANUAL' || h.source === 'TAP' ? `<button class="btn txt sm" data-delix="${h.id}" aria-label="Remove this entry">Remove</button>` : ''}</div>`).join('');
   return `<aside id="editor">
-    <div style="display:flex;align-items:center;gap:14px">${avatar(p, true)}<span style="flex:1;min-width:0"><span style="display:block;font-size:22px;font-weight:700">${esc(p.name)}</span>${last(p)}</span></div>
+    <div class="who">${avatar(p, true)}<span style="flex:1;min-width:0"><span class="name">${esc(p.name)}</span>${last(p)}</span></div>
     <label class="fld">Tier<select id="p-tier"><option value="">No tier</option>${S.tiers.map((t) => `<option value="${t.id}" ${t.id === p.tier ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
-    <label class="fld">Contact every<select id="p-cad"><option value="">${tier(p.tier) ? 'Same as ' + esc(tier(p.tier).name) + ' (' + cadence(tier(p.tier).cadenceDays).toLowerCase() + ')' : 'No reminders (not in a tier)'}</option><option value="-1" ${p.cadence === -1 ? 'selected' : ''}>${p.rhythm ? 'Our usual rhythm (about every ' + every(p.rhythm) + ')' : 'Our usual rhythm (once there is enough history)'}</option>${[7, 14, 30, 60, 90, 180, 365, 0].map((d) => `<option value="${d}" ${d === p.cadence ? 'selected' : ''}>${d ? cadence(d) : 'Never remind me about them'}</option>`).join('')}</select>${p.rhythm ? `<span style="font-weight:400">You usually talk every ${every(p.rhythm)}.</span>` : ''}</label>
+    <label class="fld">Contact every<select id="p-cad"><option value="">${tier(p.tier) ? 'Same as ' + esc(tier(p.tier).name) + ' (' + cadence(tier(p.tier).cadenceDays).toLowerCase() + ')' : 'No reminders (not in a tier)'}</option><option value="-1" ${p.cadence === -1 ? 'selected' : ''}>${p.rhythm ? 'Our usual rhythm (about every ' + every(p.rhythm) + ')' : 'Our usual rhythm (once there is enough history)'}</option>${[7, 14, 30, 60, 90, 180, 365, 0].map((d) => `<option value="${d}" ${d === p.cadence ? 'selected' : ''}>${d ? cadence(d) : 'Never remind me about them'}</option>`).join('')}</select>${p.rhythm ? `<span class="hint">You usually talk every ${every(p.rhythm)}.</span>` : ''}</label>
     <label class="fld">Instagram username<input id="p-ig" value="${esc(p.ig)}" autocomplete="off"></label>
     <label class="fld">Next time<input id="p-next" value="${esc(p.nextTime)}"></label>
     <label class="fld">Private notes<textarea id="p-note">${esc(p.note)}</textarea></label>
     <div class="btns"><span id="saved" class="t2" role="status" style="min-width:64px">Saves as you type</span>
-      <select id="log-ch" aria-label="How you contacted them" style="height:44px;border-radius:22px;border:1px solid var(--ol);background:transparent;padding:0 12px">${Object.entries(CH).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+      <select id="log-ch" class="in" aria-label="How you contacted them">${Object.entries(CH).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
       <button class="btn" data-log>Mark contacted</button><button class="btn ton" data-reply title="They wrote and it is your turn">I need to reply</button></div>
     <div class="btns">${digits.length > 9 ? `<a class="btn ton sm" href="https://wa.me/${digits}" target="_blank" rel="noopener" data-chat="WHATSAPP">Open WhatsApp</a>` : ''}${p.ig ? `<a class="btn ton sm" href="https://ig.me/m/${encodeURIComponent(p.ig)}" target="_blank" rel="noopener" data-chat="INSTAGRAM">Open Instagram</a>` : ''}</div>
-    <div><h3 style="margin-top:4px">Plans</h3>${plansOf(p.id).map(planRow).join('')}
-      <div class="btns" style="margin-top:8px"><select id="plan-kind" aria-label="What to plan" style="height:44px;border-radius:22px;border:1px solid var(--ol);background:transparent;padding:0 12px"><option value="CALL">Call</option><option value="HANGOUT">Hangout</option></select>
-      <input id="plan-at" type="datetime-local" aria-label="When" value="${localInput(defaultPlanTime())}" style="height:44px;border-radius:22px;border:1px solid var(--ol);background:transparent;padding:0 12px">
+    <div><h3 style="margin-top:4px">Plans</h3><div class="grp">${plansOf(p.id).map(planRow).join('')}</div>
+      <div class="btns" style="margin-top:8px"><span class="cg" id="plan-kind" role="group" aria-label="What to plan" data-value="CALL"><button type="button" class="seg" data-seg="CALL" aria-pressed="true">Call</button><button type="button" class="seg" data-seg="HANGOUT" aria-pressed="false">Hangout</button></span>
+      <input id="plan-at" class="in" type="datetime-local" aria-label="When" value="${localInput(defaultPlanTime())}">
       <button class="btn ton" data-plan>Plan</button></div>
       <span class="t2">The phone adds it to your calendar the next time it syncs.</span></div>
     <p class="t2" style="margin:0">${p.phones.map((x) => esc(x[0])).join(' · ') || 'No phone number'}${(p.dates || []).map((u) => '<br>' + esc(u.label + ' ' + u.date.split('-').reverse().join('/') + (u.years ? (u.birthday ? ', turns ' : ', ') + u.years + (u.birthday ? '' : u.years === 1 ? ' year' : ' years') : '') + ' ' + (u.days === 0 ? 'today' : u.days === 1 ? 'tomorrow' : 'in ' + u.days + ' days'))).join('')}<br>Name, numbers, birthday and dates come from your phone contacts and are read-only here. Opening a chat from here counts as contact.</p>
-    <div><h3 style="margin-top:4px">History</h3>${hist || '<span class="t2">No interactions recorded yet.</span>'}</div></aside>`;
+    <div><h3 style="margin-top:4px">History</h3>${hist ? '<div class="grp">' + hist + '</div>' : '<span class="t2">No interactions recorded yet.</span>'}</div></aside>`;
 }
 const pad2 = (n) => String(n).padStart(2, '0');
 const localInput = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
@@ -319,8 +424,8 @@ function planRow(x) {
 function renderEditor() { const e = $('editor'); if (e) e.outerHTML = editor(); }
 
 function vPeople() {
-  const rows = S.people.filter(match).map((p) => `<button class="pr ${p.id === sel ? 'sel' : ''}" data-pick="${p.id}" style="background:var(--sc)">${avatar(p)}<span class="m"><span class="t1">${esc(p.name)}</span>${hit(p) ? `<span class="t2">${esc(hit(p))}</span>` : last(p)}</span><span class="chip c${tier(p.tier)?.color ?? 'x'}">${esc(tier(p.tier)?.name || 'No tier')}</span></button>`).join('');
-  return head('People', searchBox()) + `<div class="cols"><div class="grow">${rows || '<p class="empty">No one matches. People come from your phone contacts once the phone has synced.</p>'}</div>${editor()}</div>`;
+  const rows = S.people.filter(match).map((p) => `<button class="pr ${p.id === sel ? 'sel' : ''}" data-pick="${p.id}">${avatar(p)}<span class="m"><span class="t1">${esc(p.name)}</span>${hit(p) ? `<span class="t2">${esc(hit(p))}</span>` : last(p)}</span><span class="chip c${tier(p.tier)?.color ?? 'x'}">${esc(tier(p.tier)?.name || 'No tier')}</span></button>`).join('');
+  return head('People', searchBox()) + `<div class="cols"><div class="grow grp">${rows || '<p class="empty">No one matches. People come from your phone contacts once the phone has synced.</p>'}</div>${editor()}</div>`;
 }
 
 function vRecent() {
@@ -328,7 +433,7 @@ function vRecent() {
   let day = '', out = '';
   for (const r of S.recent.slice(0, 300)) {
     const d = new Date(r.at).toLocaleDateString(undefined, {weekday:'long', day:'numeric', month:'long'});
-    if (d !== day) { out += `${day ? '</div>' : ''}<h3>${d}</h3><div>`; day = d; }
+    if (d !== day) { out += `${day ? '</div>' : ''}<h3>${d}</h3><div class="grp">`; day = d; }
     const p = r.person && person(r.person);
     const name = p ? p.name : acc[r.account]?.name || 'Unknown';
     const what = r.source === 'TAP' ? 'Opened chat' : r.source === 'MANUAL' && r.direction === 'IN' ? 'To reply' : r.direction === 'OUT' ? 'Outgoing' : r.direction === 'IN' ? 'Incoming' : 'Missed';
@@ -340,7 +445,7 @@ function vRecent() {
 function vPending() {
   const groups = [['CALL_BACK', 'Call back'], ['TEXT_BACK', 'Text back'], ['BIRTHDAY', 'Birthdays and dates'], ['REACH_OUT', 'Reach out']];
   let out = '';
-  const planned = (list, title) => list.length ? `<h3>${title} · ${list.length}</h3><div>` + list.map((x) => {
+  const planned = (list, title) => list.length ? `<h3>${title} · ${list.length}</h3><div class="grp">` + list.map((x) => {
     const p = person(x.person); if (!p) return '';
     const over = x.end <= S.now;
     return `<div class="row">${avatar(p)}<span class="m"><a class="t1" href="#people" data-pickgo="${p.id}">${esc(p.name)}</a><span class="t2">${esc(x.title)} · ${when(x.at)}</span>${p.nextTime ? `<span class="t2">Next time: ${esc(p.nextTime)}</span>` : ''}</span><span class="acts">` +
@@ -350,7 +455,7 @@ function vPending() {
   for (const [kind, title] of groups) {
     const items = S.pending.filter((x) => x.kind === kind || (kind === 'BIRTHDAY' && x.kind === 'DATE')).sort((a, b) => kind === 'REACH_OUT' ? a.since - b.since : kind === 'BIRTHDAY' ? a.days - b.days : b.since - a.since);
     if (!items.length) continue;
-    out += `<h3>${title} · ${items.length}</h3><div>` + items.map((x) => {
+    out += `<h3>${title} · ${items.length}</h3><div class="grp">` + items.map((x) => {
       const p = person(x.person); if (!p) return '';
       const late = daysLate(p);
       const detail = kind === 'CALL_BACK' ? `Missed call · ${age(x.since)} ago` : kind === 'TEXT_BACK' ? `${CH[x.channel] || 'Message'} · ${age(x.since)} ago`
@@ -359,7 +464,7 @@ function vPending() {
       const key = `${p.id}|${x.kind}${x.ref ? ':' + x.ref : ''}`;
       return `<div class="row">${avatar(p)}<span class="m"><a class="t1" href="#people" data-pickgo="${p.id}">${esc(p.name)}</a><span class="${kind === 'REACH_OUT' ? 'late' : 't2'}">${esc(detail)}</span>${p.nextTime ? `<span class="t2">Next time: ${esc(p.nextTime)}</span>` : ''}</span><span class="acts">
         <button class="btn ton sm" data-done="${key}" data-ch="${x.channel || 'OTHER'}">Done</button>
-        <select class="chip" data-snooze="${key}" aria-label="Snooze ${esc(p.name)}" style="height:36px"><option value="">Snooze</option><option value="4h">Later today</option><option value="1d">Tomorrow</option><option value="7d">Next week</option></select>
+        <select class="in sm" data-snooze="${key}" aria-label="Snooze ${esc(p.name)}"><option value="">Snooze</option><option value="4h">Later today</option><option value="1d">Tomorrow</option><option value="7d">Next week</option></select>
         <button class="btn txt sm" data-dismiss="${key}">Dismiss</button></span></div>`;
     }).join('') + '</div>';
   }
@@ -374,9 +479,9 @@ function vMatch() {
   const groups = S.accounts.filter((a) => a.isGroup);
   const linked = S.accounts.filter((a) => a.person);
   const ignored = S.accounts.filter((a) => a.ignored && !a.isGroup && !a.person);
-  const sec = (title, list, fn) => list.length ? `<h3>${title}</h3><div>${list.map(fn).join('')}</div>` : '';
+  const sec = (title, list, fn) => list.length ? `<h3>${title}</h3><div class="grp">${list.map(fn).join('')}</div>` : '';
   const out =
-    sec(`To match · ${todo.length}`, todo, (a) => row(a, `${(a.suggest || []).map((id) => `<button class="btn sm" data-link-to="${a.id}|${id}">Link to ${esc(person(id)?.name || '?')}</button>`).join('')}<select class="chip" data-link="${a.id}" aria-label="Link ${esc(a.name)} to a person" style="height:36px;max-width:180px">${options}</select><button class="btn txt sm" data-flag="${a.id}|group">It's a group</button><button class="btn txt sm" data-flag="${a.id}|ignore">Ignore</button>`, `${CH[a.channel] || a.channel} · ${a.count} ${a.count === 1 ? 'message' : 'messages'} · ${age(a.lastAt)} ago`)) +
+    sec(`To match · ${todo.length}`, todo, (a) => row(a, `${(a.suggest || []).map((id) => `<button class="btn sm" data-link-to="${a.id}|${id}">Link to ${esc(person(id)?.name || '?')}</button>`).join('')}<select class="in sm" data-link="${a.id}" aria-label="Link ${esc(a.name)} to a person">${options}</select><button class="btn txt sm" data-flag="${a.id}|group">It's a group</button><button class="btn txt sm" data-flag="${a.id}|ignore">Ignore</button>`, `${CH[a.channel] || a.channel} · ${a.count} ${a.count === 1 ? 'message' : 'messages'} · ${age(a.lastAt)} ago`)) +
     sec('Group chats · ignored', groups, (a) => row(a, `<button class="btn txt sm" data-flag="${a.id}|clear">Not a group</button>`, `${CH[a.channel] || a.channel} group`)) +
     sec('Linked', linked, (a) => row(a, `<button class="btn txt sm" data-link-clear="${a.id}">Unlink</button>`, `${CH[a.channel] || a.channel} → ${esc(person(a.person)?.name || '?')}`)) +
     sec('Ignored', ignored, (a) => row(a, `<button class="btn txt sm" data-flag="${a.id}|clear">Restore</button>`, CH[a.channel] || a.channel));
@@ -384,7 +489,7 @@ function vMatch() {
 }
 
 document.addEventListener('click', async (ev) => {
-  const t = ev.target.closest('[data-go],[data-pick],[data-pickgo],[data-tier],[data-newtier],[data-reply],[data-log],[data-chat],[data-delix],[data-savetier],[data-deltier],[data-close],[data-color],[data-done],[data-dismiss],[data-flag],[data-link-clear],[data-link-to],[data-plan],[data-planyes],[data-planno]');
+  const t = ev.target.closest('[data-go],[data-pick],[data-pickgo],[data-tier],[data-newtier],[data-reply],[data-log],[data-chat],[data-delix],[data-savetier],[data-deltier],[data-close],[data-color],[data-done],[data-dismiss],[data-flag],[data-link-clear],[data-link-to],[data-plan],[data-planyes],[data-planno],[data-seg],[data-scheme]');
   if (!t) return;
   const d = t.dataset;
   if (!t.closest('#editor')) await flush();
@@ -397,7 +502,7 @@ document.addEventListener('click', async (ev) => {
     if (await send([{id, f:{name:'New tier', cadenceDays:0, color: S.tiers.length % 5, sort: Math.max(-1, ...S.tiers.map((x) => x.sort)) + 1}}])) { selTier = id; sel = null; render(true); }
   }
   else if ('plan' in d) {
-    const p = person(sel), kind = $('plan-kind').value, at = new Date($('plan-at').value).getTime();
+    const p = person(sel), kind = $('plan-kind').dataset.value, at = new Date($('plan-at').value).getTime();
     if (!(at > Date.now())) { toast('Choose a time that is still ahead.'); return; }
     const id = 'e:' + uid(), title = planTitle(kind, p.name);
     await flush();
@@ -423,6 +528,12 @@ document.addEventListener('click', async (ev) => {
   else if ('deltier' in d) {
     const t0 = tier(selTier), n = queue(selTier).length;
     if (confirm(`Delete ${t0.name}? Its ${n} ${n === 1 ? 'person stays' : 'people stay'} in the app without a tier. This cannot be undone.`)) { const id = selTier; selTier = null; await send([{id, del:true}]); }
+  }
+  else if (d.seg) { const g = t.parentElement; g.dataset.value = d.seg; g.querySelectorAll('.seg').forEach((b) => b.setAttribute('aria-pressed', b === t)); }
+  else if (d.scheme) {
+    schemeName = d.scheme;
+    try { localStorage.setItem('pcrm-scheme', schemeName); } catch (e) {}
+    fadeScheme(() => { applyScheme(); renderNav(); });
   }
   else if ('close' in d) { selTier = null; dirty = false; render(true); }
   else if (d.color) { document.querySelectorAll('.sw').forEach((b) => b.setAttribute('aria-pressed', b === t)); dirty = true; }
