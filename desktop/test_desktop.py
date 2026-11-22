@@ -177,6 +177,23 @@ class DesktopTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 d.check(self.state, bad)
 
+    def test_contact_photos_from_the_phone(self):
+        import base64
+        jpeg = base64.b64encode(b"\xff\xd8\xff\xe0" + b"x" * 200).decode()
+        write(self.folder, "phone-a1b2", [
+            {"ts": 300, "dev": "phone-a1b2", "id": "p:hana", "f": {"photo": jpeg}},
+            {"ts": 300, "dev": "phone-a1b2", "id": "p:omar", "f": {"photo": base64.b64encode(b"<svg>" + b"x" * 200).decode()}},
+        ])
+        self.state.reload()
+        people = {p["id"]: p for p in self.state.view()["people"]}
+        self.assertRegex(people["p:hana"]["photo"], r"^[0-9a-f]{12}$")
+        self.assertIsNone(people["p:omar"]["photo"])  # not a JPEG: never served
+        self.assertEqual(self.state.photo("p:hana")[:3], b"\xff\xd8\xff")
+        self.assertIsNone(self.state.photo("p:omar"))
+        # The desktop cannot set a photo itself.
+        with self.assertRaises(ValueError):
+            d.check(self.state, [{"id": "p:hana", "f": {"photo": jpeg}}])
+
     def test_calendar_birthdays_are_not_plans(self):
         write(self.folder, "phone-a1b2", [
             {"ts": 200, "dev": "phone-a1b2", "id": "e:bd", "f": {"person": "hana", "kind": "HANGOUT", "at": self.now - 2 * DAY, "end": self.now - DAY, "title": "Hana Sato's birthday", "state": "OPEN", "ours": False}},

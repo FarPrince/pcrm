@@ -6,7 +6,7 @@ contact with, when, and on which channel. Message text is never read or stored.
 | Folder | What it is |
 |---|---|
 | `android/` | The phone app (Kotlin, Jetpack Compose, Material 3 Expressive) |
-| `desktop/` | The computer side: `pcrm_desktop.py` and its page, no packages needed. The page follows Material 3 Expressive as described in material-3-expressive-qt: colour roles, the expressive corner scale, spring motion and state layers. Its colours are built from the desktop's accent colour (KDE's, or the settings portal's), and light or dark follows the system |
+| `desktop/` | The computer side: `pcrm_desktop.py` and its page, no packages needed. The page follows Material 3 Expressive as described in material-3-expressive-qt: colour roles, the expressive corner scale, spring motion and state layers. Its colours are built from the desktop's accent colour (KDE's, or the settings portal's), and light or dark follows the system. Contact photos come from the phone as 96-pixel thumbnails (about 3 KB each) inside the same sync |
 | `spike/` | Throwaway test app that records how WhatsApp and Instagram notifications look on your phone, and checks which Gemini Nano models apps may use. The Nano check was run on the S25+ (only basic speech-to-text was available; the AI features were dropped) |
 | `docs/feasibility.md` | The study and the accepted suggestions |
 | `design/` | Sources of the mockup |

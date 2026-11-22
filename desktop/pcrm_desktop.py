@@ -15,6 +15,7 @@ object per line, and reads everyone else's. A record is the newest value of each
 writes changes-desktop.jsonl, so Syncthing never sees two devices edit the same file.
 """
 import argparse
+import base64
 import datetime as dt
 import getpass
 import hashlib
@@ -408,6 +409,14 @@ class State:
             if id_.startswith(kind + ":") and e["d"] is None:
                 yield id_, {k: v[0] for k, v in e["f"].items()}
 
+    def photo(self, pid):
+        """The contact photo the phone sent for this person, as JPEG bytes, or None."""
+        with self.lock:
+            self.reload()
+            e = self.entities.get(pid)
+            data = e and not e["d"] and e["f"].get("photo", (None,))[0]
+        return base64.b64decode(data) if photo_tag(data) else None
+
     def view(self):
         with self.lock:
             self.reload()
@@ -459,6 +468,7 @@ class State:
                     "cadence": f.get("cadence") if isinstance(f.get("cadence"), int) else None, "rhythm": rhythm_days(talk.get(i, []), now),
                     "pausedUntil": f.get("pausedUntil") or 0, "skip": bool(f.get("skip")), "tieredAt": f.get("tieredAt") or 0,
                     "birthday": f.get("birthday"), "dates": upcoming_dates(f, dt.date.today()), "lastContactAt": l.get("out"), "lastChannel": l.get("outChannel"),
+                    "photo": photo_tag(f.get("photo")),
                 })
             out_people.sort(key=lambda p: p["name"].lower())
 
@@ -721,12 +731,12 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def send(self, code, body, ctype="application/json"):
+    def send(self, code, body, ctype="application/json", cache="no-store"):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype + ("; charset=utf-8" if "json" in ctype or "html" in ctype else ""))
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(data)
@@ -746,6 +756,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, (HERE / "index.html").read_bytes(), "text/html")
         elif path == "/api/state":
             self.send(200, self.state.view())
+        elif path == "/api/photo":
+            # The URL carries the photo's fingerprint, so a browser may keep it until the photo changes.
+            m = re.fullmatch(r"person=(p:[A-Za-z0-9_\-]{1,80})&v=[0-9a-f]{12}", query.replace("%3A", ":"))
+            data = self.state.photo(m.group(1)) if m else None
+            if data:
+                self.send(200, data, "image/jpeg", "private, max-age=31536000, immutable")
+            else:
+                self.send(404, {"error": "no photo"})
         elif path == "/api/history":
             m = re.fullmatch(r"person=(p:[A-Za-z0-9_\-]{1,80})", query.replace("%3A", ":"))
             self.send(200, self.state.history(m.group(1)) if m else [])
@@ -814,6 +832,24 @@ def desktop_accent():
             pass
     _accent["sig"], _accent["hex"] = sig, ("#%02x%02x%02x" % tuple(rgb)) if rgb else None
     return _accent["hex"]
+
+
+_photo_tags = {}
+
+
+def photo_tag(data):
+    """A short fingerprint of a contact photo the phone sent (a small base64 JPEG), or None if it is not one."""
+    if not isinstance(data, str) or not 100 < len(data) < 90_000:
+        return None
+    if data not in _photo_tags:
+        try:
+            ok = base64.b64decode(data, validate=True)[:3] == b"\xff\xd8\xff"
+        except ValueError:
+            ok = False
+        if len(_photo_tags) > 5000:
+            _photo_tags.clear()
+        _photo_tags[data] = hashlib.sha256(data.encode()).hexdigest()[:12] if ok else None
+    return _photo_tags[data]
 
 
 def keyring(action, repo, secret=None):
