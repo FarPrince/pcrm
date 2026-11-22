@@ -44,8 +44,6 @@ nav{flex:1 1 220px;max-width:280px;padding:16px 12px;display:flex;flex-direction
 .syncs{margin-top:20px}
 .syncs>:first-child{border-top-left-radius:var(--lgp);border-top-right-radius:var(--lgp)}
 .syncs>:last-child{border-bottom-left-radius:var(--lgp);border-bottom-right-radius:var(--lgp)}
-.schemes{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:16px 8px 4px}
-.schemes .sw{width:32px;height:32px}
 main{flex:999 1 560px;min-width:0;background:var(--s);border-radius:var(--xl);margin:12px 12px 12px 0;padding:28px;display:flex;flex-direction:column;gap:24px}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
 header h1{flex:1 1 200px}
@@ -128,16 +126,30 @@ select option{background:var(--sc);color:var(--on)}
 @media (max-width:640px){nav{max-width:none;flex-direction:row;flex-wrap:wrap;position:relative;max-height:none}.brand{width:100%;padding-bottom:4px}.sn{width:auto;height:48px}.syncs{margin-top:0;width:100%}main{margin:0 8px 8px;padding:16px}h1{font-size:28px;line-height:36px}aside{max-width:none}}
 </style>
 <script>
-// Colour schemes from material-3-expressive-qt's scheme-gen (Vibrant primary, Expressive accents, TonalSpot neutrals),
-// plus blue to match the phone's look. Roles in ROLES order; set as CSS variables before the page is drawn.
-const SCHEMES = {"blue":{"light":"3b5ba9 ffffff d9e2ff 1a3a85 575e71 ffffff dce2f9 343b4e 8b5000 ffffff ffdcbe 5f3600 ba1a1a ffffff ffdad6 8c0009 f9f9ff 191c22 434751 ffffff f3f3fa ecedf7 e7e8f1 e1e2eb 2e3036 f0f0fa b0c6ff 737782 c3c6d2","dark":"b0c6ff 0a2f7a 254792 dce4ff c0c6dc 2a3042 3a4155 dce2f9 ffb870 4a2800 6a3d00 ffdcbe ffb4ab 690005 8c0009 ffdad6 111318 e1e2eb c3c6d2 0c0e13 191c20 1d2026 282a30 33353b e1e2eb 2e3036 3b5ba9 8d909c 434751"},"violet":{"light":"6f19ff ffffff e9ddff 5400cc 79536a ffffff ffd8ed 5f3c52 735280 ffffff f7d8ff 593b67 ba1a1a ffffff ffdad6 93000a fdf7ff 1d1b20 49454e ffffff f8f2fa f2ecf4 ece6ee e6e0e9 322f35 f5eff7 cfbcff 7a757f cac4cf","dark":"cfbcff 3a0092 5400cc e9ddff e8b9d4 46263b 5f3c52 ffd8ed e0b9ee 41244f 593b67 f7d8ff ffb4ab 690005 93000a ffdad6 141218 e6e0e9 cac4cf 0f0d13 1d1b20 211f24 2b292f 36343a e6e0e9 322f35 6f19ff 948f99 49454e"},"teal":{"light":"00696e ffffff 69f6ff 004f53 5f5a7d ffffff e5deff 474364 1f6777 ffffff acedff 004e5c ba1a1a ffffff ffdad6 93000a f4fafa 161d1d 3f4949 ffffff eff5f5 e9efef e3e9e9 dde4e4 2b3232 ecf2f2 00dce6 6f7979 bec8c9","dark":"00dce6 003739 004f53 69f6ff c8c2ea 312c4c 474364 e5deff 90d0e3 003640 004e5c acedff ffb4ab 690005 93000a ffdad6 0e1415 dde4e4 bec8c9 090f10 161d1d 1a2121 252b2b 303636 dde4e4 2b3232 00696e 899393 3f4949"},"amber":{"light":"805600 ffffff ffddaf 614000 596239 ffffff dde8b3 424a23 6d5e1c ffffff f7e292 534603 ba1a1a ffffff ffdad6 93000a fff8f3 201b13 4f4539 ffffff fef2e5 f8ecdf f2e6da ede1d4 362f27 fbefe2 ffba42 817567 d2c4b4","dark":"ffba42 432c00 614000 ffddaf c1cc99 2c340f 424a23 dde8b3 dac679 3a3000 534603 f7e292 ffb4ab 690005 93000a ffdad6 18130b ede1d4 d2c4b4 120d07 201b13 241f17 2f2921 3a342b ede1d4 362f27 805600 9b8f80 4f4539"},"rose":{"light":"bb0055 ffffff ffd9df 8f003f 7f553a ffffff ffdbc8 643d25 55642c ffffff d7eaa4 3d4c17 ba1a1a ffffff ffdad6 93000a fff8f7 22191b 524346 ffffff fff0f1 fbeaec f5e4e6 efdee0 382e30 feedee ffb1c2 847375 d6c2c4","dark":"ffb1c2 66002b 8f003f ffd9df f3bb9a 4a2811 643d25 ffdbc8 bcce8b 273502 3d4c17 d7eaa4 ffb4ab 690005 93000a ffdad6 191113 efdee0 d6c2c4 140c0e 22191b 261d1f 312829 3c3234 efdee0 382e30 bb0055 9e8c8f 524346"}};
+// Colours follow the desktop's accent (KDE's, read by the program), built the Material way: tonal palettes from the
+// seed's hue, each role a tone (Material's L*) of one of them. Tone maps exactly to OKLab lightness for greys, so
+// CSS oklch() does the colour maths. The primary keeps a calm chroma for a grey accent and goes louder for a vivid one.
 const ROLES = 'p onp pc onpc sec onsec secc onsecc ter onter tc ontc e one ec onec s on ov sc0 sc1 sc sh shh inv oninv invp ol olv'.split(' ');
 const darkMode = matchMedia('(prefers-color-scheme: dark)');
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-let schemeName = 'blue';
-try { schemeName = localStorage.getItem('pcrm-scheme') || 'blue'; } catch (e) {}
-const schemeOf = (k) => (SCHEMES[k] || SCHEMES.blue)[darkMode.matches ? 'dark' : 'light'].split(' ');
-function applyScheme() { const c = schemeOf(schemeName), st = document.documentElement.style; ROLES.forEach((r, i) => st.setProperty('--' + r, '#' + c[i])); st.colorScheme = darkMode.matches ? 'dark' : 'light'; }
+let accent = '#3b5ba9';
+try { accent = localStorage.getItem('pcrm-accent') || accent; } catch (e) {}
+function oklch(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; });
+  const l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b), m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b), s = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b);
+  const A = 1.9779984951 * l - 2.4285922050 * m + .4505937099 * s, B = .0259040371 * l + .7827717662 * m - .8086757660 * s;
+  return {C: Math.hypot(A, B), h: (Math.atan2(B, A) * 180 / Math.PI + 360) % 360};
+}
+function scheme(hex, dark) {
+  const {C, h} = oklch(/^#[0-9a-f]{6}$/i.test(hex) ? hex : '#3b5ba9');
+  const pc = Math.min(.16, Math.max(.05, C * 1.2));
+  const tone = (h, c) => (t) => { const L = t <= 8 ? Math.cbrt(t / 903.3) : (t + 16) / 116; return `oklch(${L.toFixed(4)} ${Math.min(c, .4 * Math.min(L, 1 - L)).toFixed(4)} ${h.toFixed(1)})`; };
+  const P = tone(h, pc), S = tone(h, pc * .35), T = tone((h + 60) % 360, pc * .6), E = tone(27, .2), N = tone(h, .008), V = tone(h, .02);
+  return dark
+    ? [P(80), P(20), P(30), P(90), S(80), S(20), S(30), S(90), T(80), T(20), T(30), T(90), E(80), E(20), E(30), E(90), N(6), N(90), V(80), N(4), N(10), N(12), N(17), N(22), N(90), N(20), P(40), V(60), V(30)]
+    : [P(40), P(100), P(90), P(30), S(40), S(100), S(90), S(30), T(40), T(100), T(90), T(30), E(40), E(100), E(90), E(30), N(98), N(10), V(30), N(100), N(96), N(94), N(92), N(90), N(20), N(95), P(80), V(50), V(80)];
+}
+function applyScheme() { const c = scheme(accent, darkMode.matches), st = document.documentElement.style; ROLES.forEach((r, i) => st.setProperty('--' + r, c[i])); st.colorScheme = darkMode.matches ? 'dark' : 'light'; }
 // A new scheme cross-fades over 200 ms, as Flutter's theme change does.
 const fadeScheme = (fn) => (document.startViewTransition && !calm()) ? document.startViewTransition(fn) : fn();
 // Expressive's flower: r = 1 - a + a·cos(nθ), as a polygon that scales with the element.
@@ -174,6 +186,8 @@ let sel = null;            // selected person id
 let selTier = null;        // tier being edited
 let q = '';
 let history = [];
+let historyAll = false;   // the person's whole history is shown, not only the latest few
+const HISTORY_SHOWN = 5;
 let dirty = false;         // the editor has unsaved typing; do not redraw it
 let failed = false;
 
@@ -184,7 +198,7 @@ const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => 
 const initials = (n) => n.split(' ').filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
 const person = (id) => S.people.find((p) => p.id === id);
 const tier = (id) => S.tiers.find((t) => t.id === id);
-const cadence = (d) => ({0:'No cadence', 7:'Weekly', 14:'Every 2 weeks', 30:'Monthly', 90:'Quarterly'}[d] || `Every ${d} days`);
+const cadence = (d) => ({0:'No cadence', 1:'Daily', 7:'Weekly', 14:'Every 2 weeks', 30:'Monthly', 60:'Every 2 months', 90:'Quarterly', 180:'Every 6 months', 365:'Yearly'}[d] || `Every ${d} days`);
 
 function age(at) {
   const ms = Math.max(0, S.now - at), min = Math.floor(ms / 60000), d = Math.floor(ms / DAY);
@@ -240,6 +254,11 @@ async function load() {
     const changed = !S || next.version !== S.version;
     const minute = !S || Math.floor(next.now / 60000) !== Math.floor(S.now / 60000);
     S = next;
+    if (S.accent && S.accent !== accent) { // the desktop's accent changed: fade to the new colours
+      accent = S.accent;
+      try { localStorage.setItem('pcrm-accent', accent); } catch (e) {}
+      fadeScheme(applyScheme);
+    }
     if (changed || minute) render();
   } catch (e) { failed = true; renderNav(); }
 }
@@ -320,7 +339,7 @@ async function go(v) {
   leaving?.cancel(); leaving = null;
   enter(m);
 }
-function pick(id) { sel = id; selTier = null; dirty = false; history = []; render(true); enter($('editor'), 8); loadHistory(); }
+function pick(id) { sel = id; selTier = null; dirty = false; history = []; historyAll = false; render(true); enter($('editor'), 8); loadHistory(); }
 
 function renderNav() {
   if (!S) { $('nav').innerHTML = '<span class="brand">Personal CRM</span>'; return; }
@@ -337,8 +356,7 @@ function renderNav() {
   if (S.github && !failed) sync += S.github.error
     ? `<div class="sync warn"><b>GitHub sync is failing</b>${esc(S.github.error)}</div>`
     : `<div class="sync"><b>GitHub, encrypted</b>${esc(S.github.repo)}${S.github.lastAt ? ' · checked ' + (age(S.github.lastAt) === 'now' ? 'just now' : age(S.github.lastAt) + ' ago') : ''}</div>`;
-  const schemes = Object.keys(SCHEMES).map((k) => { const c = schemeOf(k); return `<button type="button" class="sw" data-scheme="${k}" aria-pressed="${k === schemeName}" title="${k[0].toUpperCase() + k.slice(1)}" aria-label="${k} colours" style="background:conic-gradient(#${c[0]} 0 50%,#${c[10]} 0 75%,#${c[6]} 0)"></button>`; }).join('');
-  $('nav').innerHTML = '<span class="brand" title="Press ? for keyboard shortcuts">Personal CRM</span>' + item('recent', 'Recent') + item('tiers', 'Tiers') + item('pending', 'Pending', S.pending.length) + item('people', 'People') + item('match', 'Match accounts', unmatched) + `<div class="syncs">${sync}</div><div class="schemes" role="group" aria-label="Colours">${schemes}</div>`;
+  $('nav').innerHTML = '<span class="brand" title="Press ? for keyboard shortcuts">Personal CRM</span>' + item('recent', 'Recent') + item('tiers', 'Tiers') + item('pending', 'Pending', S.pending.length) + item('people', 'People') + item('match', 'Match accounts', unmatched) + `<div class="syncs">${sync}</div>`;
   placeIndicator();
 }
 // The nav's indicator pill moves between items on the fast spatial spring; the first placement does not animate.
@@ -352,7 +370,7 @@ function placeIndicator() {
   if (!indPlaced) { ind.getBoundingClientRect(); ind.style.transition = ''; indPlaced = true; }
 }
 new ResizeObserver(() => placeIndicator()).observe(document.querySelector('nav'));
-darkMode.addEventListener('change', () => fadeScheme(() => { applyScheme(); renderNav(); }));
+darkMode.addEventListener('change', () => fadeScheme(applyScheme));
 
 function render(force) {
   if (!S) return;
@@ -385,22 +403,22 @@ function editor() {
     if (!t) return '';
     return `<aside id="editor"><h2>Edit tier</h2>
       <label class="fld">Name<input id="t-name" value="${esc(t.name)}"></label>
-      <label class="fld">Contact every<select id="t-cad">${[0, 7, 14, 30, 90].map((d) => `<option value="${d}" ${d === t.cadenceDays ? 'selected' : ''}>${d ? cadence(d) : 'No cadence'}</option>`).join('')}</select></label>
+      <label class="fld">Contact every<select id="t-cad">${[...new Set([1, 2, 3, 7, 14, 30, 60, 90, 180, 365, t.cadenceDays, 0])].sort((a, b) => (a || 1e9) - (b || 1e9)).map((d) => `<option value="${d}" ${d === t.cadenceDays ? 'selected' : ''}>${d ? cadence(d) : 'No cadence'}</option>`).join('')}</select></label>
       <div class="fld">Colour<div class="swatches">${[0, 1, 2, 3, 4].map((c) => `<button type="button" class="sw c${c}" data-color="${c}" aria-pressed="${c === t.color}" aria-label="Colour ${c + 1}"></button>`).join('')}</div></div>
       <div class="btns"><button class="btn" data-savetier>Save</button><button class="btn txt" data-close>Close</button><button class="btn err" data-deltier>Delete tier</button></div></aside>`;
   }
   const p = sel && person(sel);
   if (!p) return '<aside id="editor"><p class="empty">Choose a person to see and edit their details.</p></aside>';
   const num = p.phones[0]?.[0], digits = (num || '').replace(/\D/g, '');
-  const hist = history.map((h) => `<div class="row"><span class="m"><span class="t1">${CH[h.channel] || h.channel}</span><span class="t2">${h.source === 'TAP' ? 'Opened chat' : h.source === 'MANUAL' && h.direction === 'IN' ? 'To reply, added by you' : h.source === 'MANUAL' ? 'Logged by you' : h.direction === 'OUT' ? 'Outgoing' : h.direction === 'IN' ? 'Incoming' : 'Missed'} · ${when(h.at)}</span></span>${h.source === 'MANUAL' || h.source === 'TAP' ? `<button class="btn txt sm" data-delix="${h.id}" aria-label="Remove this entry">Remove</button>` : ''}</div>`).join('');
+  const hist = (historyAll ? history : history.slice(0, HISTORY_SHOWN)).map((h) => `<div class="row"><span class="m"><span class="t1">${CH[h.channel] || h.channel}</span><span class="t2">${h.source === 'TAP' ? 'Opened chat' : h.source === 'MANUAL' && h.direction === 'IN' ? 'To reply, added by you' : h.source === 'MANUAL' ? 'Logged by you' : h.direction === 'OUT' ? 'Outgoing' : h.direction === 'IN' ? 'Incoming' : 'Missed'} · ${when(h.at)}</span></span>${h.source === 'MANUAL' || h.source === 'TAP' ? `<button class="btn txt sm" data-delix="${h.id}" aria-label="Remove this entry">Remove</button>` : ''}</div>`).join('');
   return `<aside id="editor">
     <div class="who">${avatar(p, true)}<span style="flex:1;min-width:0"><span class="name">${esc(p.name)}</span>${last(p)}</span></div>
     <label class="fld">Tier<select id="p-tier"><option value="">No tier</option>${S.tiers.map((t) => `<option value="${t.id}" ${t.id === p.tier ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
-    <label class="fld">Contact every<select id="p-cad"><option value="">${tier(p.tier) ? 'Same as ' + esc(tier(p.tier).name) + ' (' + cadence(tier(p.tier).cadenceDays).toLowerCase() + ')' : 'No reminders (not in a tier)'}</option><option value="-1" ${p.cadence === -1 ? 'selected' : ''}>${p.rhythm ? 'Our usual rhythm (about every ' + every(p.rhythm) + ')' : 'Our usual rhythm (once there is enough history)'}</option>${[7, 14, 30, 60, 90, 180, 365, 0].map((d) => `<option value="${d}" ${d === p.cadence ? 'selected' : ''}>${d ? cadence(d) : 'Never remind me about them'}</option>`).join('')}</select>${p.rhythm ? `<span class="hint">You usually talk every ${every(p.rhythm)}.</span>` : ''}</label>
+    <label class="fld">Contact every<select id="p-cad"><option value="">${tier(p.tier) ? 'Same as ' + esc(tier(p.tier).name) + ' (' + cadence(tier(p.tier).cadenceDays).toLowerCase() + ')' : 'No reminders (not in a tier)'}</option><option value="-1" ${p.cadence === -1 ? 'selected' : ''}>${p.rhythm ? 'Our usual rhythm (about every ' + every(p.rhythm) + ')' : 'Our usual rhythm (once there is enough history)'}</option>${[1, 3, 7, 14, 30, 60, 90, 180, 365, 0].map((d) => `<option value="${d}" ${d === p.cadence ? 'selected' : ''}>${d ? cadence(d) : 'Never remind me about them'}</option>`).join('')}</select>${p.rhythm ? `<span class="hint">You usually talk every ${every(p.rhythm)}.</span>` : ''}</label>
     <label class="fld">Instagram username<input id="p-ig" value="${esc(p.ig)}" autocomplete="off"></label>
-    <label class="fld">Next time<input id="p-next" value="${esc(p.nextTime)}"></label>
+    <label class="fld">Next time<input id="p-next" value="${esc(p.nextTime)}" placeholder="Something to bring up when you next talk"><span class="hint">Shown on the phone when they call, and next to them under Pending.</span></label>
     <label class="fld">Private notes<textarea id="p-note">${esc(p.note)}</textarea></label>
-    <div class="btns"><span id="saved" class="t2" role="status" style="min-width:64px">Saves as you type</span>
+    <div class="btns"><span id="saved" class="t2" role="status" style="min-width:64px" title="Changes to tier, cadence, username, next time and notes are saved by themselves">Saved automatically</span>
       <select id="log-ch" class="in" aria-label="How you contacted them">${Object.entries(CH).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
       <button class="btn" data-log>Mark contacted</button><button class="btn ton" data-reply title="They wrote and it is your turn">I need to reply</button></div>
     <div class="btns">${digits.length > 9 ? `<a class="btn ton sm" href="https://wa.me/${digits}" target="_blank" rel="noopener" data-chat="WHATSAPP">Open WhatsApp</a>` : ''}${p.ig ? `<a class="btn ton sm" href="https://ig.me/m/${encodeURIComponent(p.ig)}" target="_blank" rel="noopener" data-chat="INSTAGRAM">Open Instagram</a>` : ''}</div>
@@ -410,7 +428,7 @@ function editor() {
       <button class="btn ton" data-plan>Plan</button></div>
       <span class="t2">The phone adds it to your calendar the next time it syncs.</span></div>
     <p class="t2" style="margin:0">${p.phones.map((x) => esc(x[0])).join(' · ') || 'No phone number'}${(p.dates || []).map((u) => '<br>' + esc(u.label + ' ' + u.date.split('-').reverse().join('/') + (u.years ? (u.birthday ? ', turns ' : ', ') + u.years + (u.birthday ? '' : u.years === 1 ? ' year' : ' years') : '') + ' ' + (u.days === 0 ? 'today' : u.days === 1 ? 'tomorrow' : 'in ' + u.days + ' days'))).join('')}<br>Name, numbers, birthday and dates come from your phone contacts and are read-only here. Opening a chat from here counts as contact.</p>
-    <div><h3 style="margin-top:4px">History</h3>${hist ? '<div class="grp">' + hist + '</div>' : '<span class="t2">No interactions recorded yet.</span>'}</div></aside>`;
+    <div><h3 style="margin-top:4px">History</h3>${hist ? '<div class="grp">' + hist + '</div>' + (history.length > HISTORY_SHOWN ? `<button class="btn txt sm" data-hist style="margin-top:6px">${historyAll ? 'Show fewer' : 'Show all ' + history.length}</button>` : '') : '<span class="t2">No interactions recorded yet.</span>'}</div></aside>`;
 }
 const pad2 = (n) => String(n).padStart(2, '0');
 const localInput = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
@@ -489,7 +507,7 @@ function vMatch() {
 }
 
 document.addEventListener('click', async (ev) => {
-  const t = ev.target.closest('[data-go],[data-pick],[data-pickgo],[data-tier],[data-newtier],[data-reply],[data-log],[data-chat],[data-delix],[data-savetier],[data-deltier],[data-close],[data-color],[data-done],[data-dismiss],[data-flag],[data-link-clear],[data-link-to],[data-plan],[data-planyes],[data-planno],[data-seg],[data-scheme]');
+  const t = ev.target.closest('[data-go],[data-pick],[data-pickgo],[data-tier],[data-newtier],[data-reply],[data-log],[data-chat],[data-delix],[data-savetier],[data-deltier],[data-close],[data-color],[data-done],[data-dismiss],[data-flag],[data-link-clear],[data-link-to],[data-plan],[data-planyes],[data-planno],[data-seg],[data-hist]');
   if (!t) return;
   const d = t.dataset;
   if (!t.closest('#editor')) await flush();
@@ -529,12 +547,8 @@ document.addEventListener('click', async (ev) => {
     const t0 = tier(selTier), n = queue(selTier).length;
     if (confirm(`Delete ${t0.name}? Its ${n} ${n === 1 ? 'person stays' : 'people stay'} in the app without a tier. This cannot be undone.`)) { const id = selTier; selTier = null; await send([{id, del:true}]); }
   }
+  else if ('hist' in d) { historyAll = !historyAll; renderEditor(); }
   else if (d.seg) { const g = t.parentElement; g.dataset.value = d.seg; g.querySelectorAll('.seg').forEach((b) => b.setAttribute('aria-pressed', b === t)); }
-  else if (d.scheme) {
-    schemeName = d.scheme;
-    try { localStorage.setItem('pcrm-scheme', schemeName); } catch (e) {}
-    fadeScheme(() => { applyScheme(); renderNav(); });
-  }
   else if ('close' in d) { selTier = null; dirty = false; render(true); }
   else if (d.color) { document.querySelectorAll('.sw').forEach((b) => b.setAttribute('aria-pressed', b === t)); dirty = true; }
   else if (d.done) {

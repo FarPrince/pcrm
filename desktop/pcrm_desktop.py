@@ -49,6 +49,8 @@ EDITABLE = {
 }
 CADENCE_AUTO = -1   # "remind me when it has been longer than usual for us"
 PLAN_ASK_DAYS = 14  # how long after a plan has ended "did it happen?" keeps being asked
+# Birthdays and anniversaries an older phone version took from the calendar as plans; the phone's isOccasion
+OCCASION = re.compile(r"\b(birthday|bday|b-day|anniversary|geburtstag|cumpleaños|anniversaire|compleanno|verjaardag)\b|🎂|🎉")
 DELETABLE = {"t", "i"}
 CHANNELS = {"CALL", "SMS", "WHATSAPP", "INSTAGRAM", "IN_PERSON", "OTHER"}
 
@@ -140,16 +142,19 @@ class GitHub:
         self.pull()
 
     def pull(self):
+        have = lambda ref: self.git("rev-parse", "-q", "--verify", ref, check=False).returncode == 0
         with self.lock:
             branch = self.git("symbolic-ref", "--short", "HEAD").stdout.strip()
-            have = lambda ref: self.git("rev-parse", "-q", "--verify", ref, check=False).returncode == 0
+            before = self.git("rev-parse", "-q", "--verify", f"origin/{branch}", check=False).stdout.strip()
+        # The network part runs without the lock, so edits made meanwhile are not kept waiting.
+        self.git("fetch", "--quiet", "origin")
+        with self.lock:
             # Files written here and not uploaded yet, in case the history on GitHub was replaced (see tidy).
             mine = {}
-            if have("HEAD") and have(f"origin/{branch}"):
-                for name in self.git("diff", "--name-only", "--diff-filter=A", f"origin/{branch}", "HEAD").stdout.split():
+            if have("HEAD") and before:
+                for name in self.git("diff", "--name-only", "--diff-filter=A", before, "HEAD").stdout.split():
                     if (self.dir / name).is_file():
                         mine[name] = (self.dir / name).read_bytes()
-            self.git("fetch", "--quiet", "origin")
             if not have(f"origin/{branch}"):
                 return
             if not have("HEAD"):
@@ -239,11 +244,20 @@ class GitHub:
         try:
             self.pull()
             if self.unpushed and self.git("rev-parse", "-q", "--verify", "HEAD", check=False).returncode == 0:
+                # Push a fixed commit without holding the lock; anything committed meanwhile goes next round.
+                for attempt in range(2):
+                    with self.lock:
+                        branch = self.git("symbolic-ref", "--short", "HEAD").stdout.strip()
+                        head = self.git("rev-parse", "HEAD").stdout.strip()
+                    if self.git("push", "--quiet", "origin", f"{head}:refs/heads/{branch}", check=False).returncode == 0:
+                        break
+                    if attempt:
+                        raise RuntimeError("could not upload to GitHub; will try again")
+                    self.pull()
                 with self.lock:
-                    if self.git("push", "--quiet", "origin", "HEAD", check=False).returncode != 0:
-                        self.pull()
-                        self.git("push", "--quiet", "origin", "HEAD")
-                    self.unpushed = False
+                    self.unpushed = self.git("rev-parse", "HEAD").stdout.strip() != head
+                if self.unpushed:
+                    self.wake.set()
             if not self.unpushed and len(self.names()) > self.TIDY_AT:
                 self.tidy()
             self.error, self.last = None, now_ms()
@@ -427,7 +441,8 @@ class State:
             plans = sorted(
                 ({"id": i, "person": "p:" + f["person"], "kind": f.get("kind"), "at": f["at"], "end": f.get("end") or f["at"],
                   "title": f.get("title") or "", "state": f.get("state") or "OPEN"}
-                 for i, f in self.live("e") if isinstance(f.get("at"), int) and "p:" + str(f.get("person")) in people),
+                 for i, f in self.live("e") if isinstance(f.get("at"), int) and "p:" + str(f.get("person")) in people
+                 and (f.get("ours") is True or not OCCASION.search(str(f.get("title") or "").lower()))),
                 key=lambda x: x["at"])
 
             out_people = []
@@ -454,7 +469,7 @@ class State:
             inter.sort(key=lambda x: -x["at"])
             index = name_index(out_people)  # each contact's name split once, not once per account
             return {
-                "version": self.version, "now": now, "folder": str(self.folder),
+                "version": self.version, "now": now, "folder": str(self.folder), "accent": desktop_accent(),
                 "github": {"repo": self.github.repo, "error": self.github.error, "lastAt": self.github.last} if self.github else None,
                 "devices": self.devices, "tiers": tier_rows, "people": out_people,
                 "plans": [x for x in plans if x["state"] == "OPEN" and x["end"] > now - PLAN_ASK_DAYS * DAY_MS],
@@ -756,6 +771,49 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, self.state.view())
         except (ValueError, AttributeError, KeyError) as e:
             self.send(400, {"error": str(e)})
+
+
+_accent = {"sig": None, "hex": None}
+
+
+def desktop_accent():
+    """The desktop's accent colour as #rrggbb, or None. Asks the settings portal (KDE Plasma 6, GNOME 47+), else reads
+    kdeglobals. Asked again when kdeglobals changes and once a minute, so a new accent reaches the page."""
+    cfg = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kdeglobals"
+    try:
+        sig = (cfg.stat().st_mtime_ns, now_ms() // 60_000)
+    except OSError:
+        sig = (0, now_ms() // 60_000)
+    if sig == _accent["sig"]:
+        return _accent["hex"]
+    rgb = None
+    try:
+        p = subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.portal.Desktop", "--object-path", "/org/freedesktop/portal/desktop",
+                            "--method", "org.freedesktop.portal.Settings.Read", "org.freedesktop.appearance", "accent-color"],
+                           capture_output=True, text=True, timeout=3)
+        nums = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?(?:e-?\d+)?", p.stdout)] if p.returncode == 0 else []
+        if len(nums) == 3 and all(0 <= x <= 1 for x in nums):
+            rgb = [round(x * 255) for x in nums]
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    if rgb is None:
+        try:
+            group, found = None, {}
+            for line in cfg.read_text(errors="replace").splitlines():
+                if line.startswith("["):
+                    group = line.strip()
+                elif "=" in line:
+                    k, v = line.split("=", 1)
+                    found.setdefault((group, k.strip()), v.strip())
+            for key in (("[General]", "AccentColor"), ("[Colors:Selection]", "BackgroundNormal")):
+                parts = found.get(key, "").split(",")
+                if len(parts) >= 3 and all(x.strip().isdigit() for x in parts[:3]):
+                    rgb = [min(255, int(x)) for x in parts[:3]]
+                    break
+        except OSError:
+            pass
+    _accent["sig"], _accent["hex"] = sig, ("#%02x%02x%02x" % tuple(rgb)) if rgb else None
+    return _accent["hex"]
 
 
 def keyring(action, repo, secret=None):

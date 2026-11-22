@@ -177,6 +177,14 @@ class DesktopTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 d.check(self.state, bad)
 
+    def test_calendar_birthdays_are_not_plans(self):
+        write(self.folder, "phone-a1b2", [
+            {"ts": 200, "dev": "phone-a1b2", "id": "e:bd", "f": {"person": "hana", "kind": "HANGOUT", "at": self.now - 2 * DAY, "end": self.now - DAY, "title": "Hana Sato's birthday", "state": "OPEN", "ours": False}},
+            {"ts": 200, "dev": "phone-a1b2", "id": "e:din", "f": {"person": "hana", "kind": "HANGOUT", "at": self.now - 2 * DAY, "end": self.now - DAY, "title": "Dinner with Hana", "state": "OPEN", "ours": False}},
+        ])
+        self.state.reload()
+        self.assertEqual([x["id"] for x in self.state.view()["plans"]], ["e:din"])
+
     def test_usual_rhythm_and_following_it(self):
         days = lambda *n: [self.now - x * DAY for x in n]
         self.assertIsNone(d.rhythm_days(days(1, 8, 15), self.now))

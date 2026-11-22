@@ -316,7 +316,7 @@ fun ContactScreen(vm: AppViewModel, id: Long) {
 }
 
 /** Per-person cadences on offer; 0 is "off". */
-private val personCadences = listOf(7, 14, 30, 60, 90, 180, 365, 0)
+private val personCadences = listOf(1, 3, 7, 14, 30, 60, 90, 180, 365, 0)
 
 /** The small sheet a notification opens after a call: what to bring up next time, and notes. */
 @Composable
@@ -624,8 +624,49 @@ fun MatchScreen(vm: AppViewModel) {
 
 // ---- Tier editor ----
 
-private val cadences = listOf(0, 7, 14, 30, 90)
-private val cadenceShort = listOf("Off", "1 wk", "2 wk", "1 mo", "3 mo")
+/** Tier cadences on offer, in days; 0 is "off". Anything else is set with Custom. */
+private val cadences = listOf(1, 2, 3, 7, 14, 30, 60, 90, 180, 365, 0)
+private val cadenceShort = listOf("Daily", "2 days", "3 days", "Weekly", "2 weeks", "Monthly", "2 months", "3 months", "6 months", "Yearly", "Off")
+
+/** Chips for the tier cadence, with Custom for any number of days. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CadencePicker(days: Int, onPick: (Int) -> Unit) {
+    var custom by remember { mutableStateOf(false) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        cadences.forEachIndexed { i, d ->
+            FilterChip(
+                selected = d == days, onClick = { onPick(d) }, label = { Text(cadenceShort[i]) },
+                leadingIcon = if (d == days) ({ Icon(Icons.Default.Check, contentDescription = null, Modifier.size(18.dp)) }) else null,
+            )
+        }
+        val other = days !in cadences
+        FilterChip(
+            selected = other, onClick = { custom = true },
+            label = { Text(if (other) "Every $days days" else "Custom…") },
+            leadingIcon = if (other) ({ Icon(Icons.Default.Check, contentDescription = null, Modifier.size(18.dp)) }) else null,
+        )
+    }
+    if (custom) {
+        var text by remember { mutableStateOf(if (days > 0) days.toString() else "") }
+        val n = text.toIntOrNull()?.takeIf { it in 1..999 }
+        AlertDialog(
+            onDismissRequest = { custom = false },
+            title = { Text("Contact every") },
+            text = {
+                OutlinedTextField(
+                    value = text, onValueChange = { v -> text = v.filter(Char::isDigit).take(3) },
+                    label = { Text("Days") }, singleLine = true, isError = text.isNotEmpty() && n == null,
+                    suffix = { Text(if (n == 1) "day" else "days") },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    shape = RoundedCornerShape(16.dp),
+                )
+            },
+            confirmButton = { TextButton(enabled = n != null, onClick = { custom = false; n?.let(onPick) }) { Text("Set") } },
+            dismissButton = { TextButton(onClick = { custom = false }) { Text("Cancel") } },
+        )
+    }
+}
 
 @Composable
 fun TierEditorScreen(vm: AppViewModel, tierId: Long) {
@@ -652,7 +693,7 @@ fun TierEditorScreen(vm: AppViewModel, tierId: Long) {
                     label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
                 )
                 SectionTitle("Contact every")
-                Connected(cadenceShort, cadences.indexOf(tier.cadenceDays), { vm.save(tier.copy(cadenceDays = cadences[it])) })
+                CadencePicker(tier.cadenceDays) { vm.save(tier.copy(cadenceDays = it)) }
                 SectionTitle("Colour")
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     repeat(TIER_COLOR_COUNT) { c ->

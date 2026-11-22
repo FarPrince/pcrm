@@ -1,0 +1,14 @@
+[Unit]
+Description=PCRM desktop (personal CRM web app on http://127.0.0.1:8765/)
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+# The passphrase comes from the password store (KWallet), which opens with the session.
+ExecStart=/usr/bin/python3 %h/Downloads/pcrm/desktop/pcrm_desktop.py --github FarPrince/PCRM-DB --no-browser
+StandardInput=null
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=graphical-session.target

@@ -312,7 +312,13 @@ private val eventLead = Regex(
  *  3. the only other guest is someone in a tier ([guests]: people whose email is on the guest list).
  * Anything else, e.g. "Dinner" or a meeting with many guests, is left alone.
  */
+/** Birthdays and anniversaries that calendars add from your contacts: dates, not plans to meet. */
+private val occasion = Regex("""\b(birthday|bday|b-day|anniversary|geburtstag|cumpleaños|anniversaire|compleanno|verjaardag)\b|🎂|🎉""")
+
+fun isOccasion(title: String): Boolean = occasion.containsMatchIn(title.lowercase())
+
 fun matchEvent(title: String, guests: List<Long>, guestCount: Int, people: List<Person>): EventMatch? {
+    if (isOccasion(title)) return null
     val t = title.trim().lowercase()
     val kind = if (Regex("""\b(call|phone|ring)\b""").containsMatchIn(t)) PlanKind.CALL else PlanKind.HANGOUT
     val pool = people.filter { !it.skipped }

@@ -324,9 +324,13 @@ fun birthdayText(date: String): String = runCatching {
 
 fun cadenceLabel(days: Int): String = when (days) {
     0 -> "No cadence"
+    1 -> "Daily"
     7 -> "Weekly"
     14 -> "Every 2 weeks"
     30 -> "Monthly"
+    60 -> "Every 2 months"
     90 -> "Quarterly"
+    180 -> "Every 6 months"
+    365 -> "Yearly"
     else -> "Every $days days"
 }

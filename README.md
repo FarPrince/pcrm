@@ -6,7 +6,7 @@ contact with, when, and on which channel. Message text is never read or stored.
 | Folder | What it is |
 |---|---|
 | `android/` | The phone app (Kotlin, Jetpack Compose, Material 3 Expressive) |
-| `desktop/` | The computer side: `pcrm_desktop.py` and its page, no packages needed. The page follows Material 3 Expressive as described in material-3-expressive-qt: colour roles, the expressive corner scale, spring motion and state layers. Five colour schemes are picked at the bottom of the side bar, and light or dark follows the system |
+| `desktop/` | The computer side: `pcrm_desktop.py` and its page, no packages needed. The page follows Material 3 Expressive as described in material-3-expressive-qt: colour roles, the expressive corner scale, spring motion and state layers. Its colours are built from the desktop's accent colour (KDE's, or the settings portal's), and light or dark follows the system |
 | `spike/` | Throwaway test app that records how WhatsApp and Instagram notifications look on your phone, and checks which Gemini Nano models apps may use. The Nano check was run on the S25+ (only basic speech-to-text was available; the AI features were dropped) |
 | `docs/feasibility.md` | The study and the accepted suggestions |
 | `design/` | Sources of the mockup |
@@ -38,7 +38,7 @@ Not checked anywhere yet:
   notice were not exercised.
 - **Tidying the GitHub repository** was tested against a local git repository, not GitHub itself.
 - The desktop page's autosave and keyboard shortcuts were not tried in a browser; the server side is tested.
-  Its look (light and dark, the colour schemes, a phone-width window) was checked with made-up data.
+  Its look (light and dark, a grey and a vivid accent, a phone-width window) was checked with made-up data.
 - **The calendar on the real phone.** You use Google Calendar, which keeps its events in the same phone
   calendar store PCRM reads and writes, as on the emulator. Not yet seen: events PCRM adds appearing in
   Google Calendar and on calendar.google.com, and guests of your own events being listed.
@@ -116,6 +116,16 @@ python3 ~/Downloads/pcrm/desktop/pcrm_desktop.py --github OWNER/NAME
 
 It asks for the same passphrase once and keeps it in the desktop's password store if there is one
 (`--forget-passphrase` removes it). The computer fetches once a minute and after each edit.
+
+To start it with every login, without a terminal, install it as a user service. It reads the passphrase from the
+password store, so run it by hand once first:
+
+```bash
+cp ~/Downloads/pcrm/desktop/systemd/pcrm-desktop.service ~/.config/systemd/user/
+systemctl --user enable --now pcrm-desktop.service
+```
+
+Its output is in `journalctl --user -u pcrm-desktop`; `systemctl --user disable --now pcrm-desktop` turns it off.
 
 Worth knowing: a forgotten passphrase cannot be recovered (set up a new repository and both devices
 upload everything again). The passphrase cannot be changed for an existing repository. The app now

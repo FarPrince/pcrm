@@ -8,7 +8,9 @@ import dev.pcrm.data.PendingMark
 import dev.pcrm.data.Person
 import dev.pcrm.data.Tier
 import dev.pcrm.data.daysLate
+import dev.pcrm.data.isOccasion
 import dev.pcrm.data.isOverdue
+import dev.pcrm.data.matchEvent
 import dev.pcrm.data.looksLikeNumber
 import dev.pcrm.data.numberSuffix
 import dev.pcrm.data.pendingItems
@@ -176,5 +178,15 @@ class LogicTest {
         assertEquals("Ann McDonald", nameMatches("AnnMcDonald", more).first().name)
         assertEquals(emptyList<String>(), nameMatches("Samsung Members", more).map { it.name })
         assertEquals(listOf("Sam Ito"), nameMatches("sammm_x", more).map { it.name })
+    }
+
+    @Test
+    fun birthdaysInTheCalendarAreNotPlans() {
+        val hana = person(1, "Hana Sato", 3)
+        assertTrue(isOccasion("Hana Sato's birthday"))
+        assertTrue(isOccasion("🎂 Hana Sato"))
+        assertFalse(isOccasion("Dinner with Hana Sato"))
+        assertEquals(null, matchEvent("Hana Sato's birthday", emptyList(), 0, listOf(hana)))
+        assertEquals("Hana Sato", matchEvent("Dinner with Hana Sato", emptyList(), 0, listOf(hana))?.person?.name)
     }
 }
