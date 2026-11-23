@@ -237,8 +237,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refresh()
     }
 
-    /** Reads new contacts, calls and SMS metadata from the phone. */
-    fun refresh() = viewModelScope.launch(Dispatchers.IO) {
+    /** True while a refresh you asked for by pulling down is running. */
+    var refreshing by mutableStateOf(false)
+        private set
+
+    /** Reads new contacts, calls and SMS metadata from the phone. [manual] shows the loading indicator. */
+    fun refresh(manual: Boolean = false) = viewModelScope.launch(Dispatchers.IO) {
+        if (manual) refreshing = true
+        try { readPhone() } finally { if (manual) refreshing = false }
+    }
+
+    private suspend fun readPhone() {
         val app = getApplication<Application>()
         dev.pcrm.notif.ImportJob.schedule(app) // no-op if already set; needed after permissions are first granted
         runCatching { repo.calendar.run() }
@@ -252,6 +261,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         direction: Direction = Direction.OUT, done: PendingItem? = null,
     ) = viewModelScope.launch(Dispatchers.IO) {
         repo.logContact(personId, channel, at, source, direction)
+        Reminders.clearOverdue(getApplication(), personId)
         // A birthday or date reminder is cleared only now that the contact is really logged.
         if (done != null) repo.dismiss(done.person.id, done.kind, done.ref, System.currentTimeMillis())
     }

@@ -30,7 +30,9 @@ object Reminders {
     const val INCOMING = "n_incoming"
     const val DATES = "n_dates"
     const val DIGEST = "n_digest"
-    val defaults = mapOf(AFTER_CALL to true, INCOMING to true, DATES to true, DIGEST to false)
+    const val OVERDUE = "n_overdue"
+    val defaults = mapOf(AFTER_CALL to true, INCOMING to true, DATES to true, DIGEST to false, OVERDUE to true)
+    private const val OVERDUE_GROUP = "dev.pcrm.overdue"
 
     private const val DAY_DONE = "n_day"
     private const val MORNING_HOUR = 8
@@ -57,6 +59,7 @@ object Reminders {
                 channel(INCOMING, "What to bring up, when they call", NotificationManager.IMPORTANCE_HIGH),
                 channel(DATES, "Birthdays and dates", NotificationManager.IMPORTANCE_DEFAULT),
                 channel(DIGEST, "Morning summary", NotificationManager.IMPORTANCE_LOW),
+                channel(OVERDUE, "Overdue people", NotificationManager.IMPORTANCE_LOW),
             )
         )
         return nm
@@ -114,7 +117,8 @@ object Reminders {
     suspend fun daily(ctx: Context) {
         val dates = isOn(ctx, DATES)
         val digest = isOn(ctx, DIGEST)
-        if (!allowed(ctx) || (!dates && !digest)) return
+        val overdue = isOn(ctx, OVERDUE)
+        if (!allowed(ctx) || (!dates && !digest && !overdue)) return
         val today = LocalDate.now().toString()
         if (LocalTime.now().hour < MORNING_HOUR || prefs(ctx).getString(DAY_DONE, null) == today) return
         val repo = Repo.get(ctx)
@@ -148,6 +152,52 @@ object Reminders {
                 .putExtra(MainActivity.EXTRA_TAB, 2).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             nm.notify("digest", 1, builder(ctx, DIGEST, "Today", parts.joinToString(", ")).setContentIntent(activity(ctx, open)).build())
         }
+        if (overdue) overdue(ctx, repo, pending, nm)
         prefs(ctx).edit().putString(DAY_DONE, today).apply()
+    }
+
+    /**
+     * The people in a tier who are most overdue, one notification each, grouped under one summary so they
+     * fold together. Each has Open, Done (the log sheet) and Snooze (till tomorrow morning).
+     */
+    private suspend fun overdue(ctx: Context, repo: Repo, pending: List<dev.pcrm.data.PendingItem>, nm: NotificationManager) {
+        val now = System.currentTimeMillis()
+        val tiers = repo.dao.tiersNow().associateBy { it.id }
+        val late = pending.filter { it.kind == PendingKind.REACH_OUT && it.person.tierId != null }
+            .map { it to dev.pcrm.data.daysLate(it.person, tiers[it.person.tierId], now) }
+            .filter { it.second > 0 }
+            .sortedByDescending { it.second }
+            .take(5)
+        nm.activeNotifications.filter { it.tag?.startsWith("overdue:") == true }.forEach { nm.cancel(it.tag, it.id) }
+        if (late.isEmpty()) return
+        late.forEach { (item, days) ->
+            val p = item.person
+            val tier = tiers[p.tierId]
+            val text = (if (days == 1) "1 day late" else "$days days late") + (tier?.let { " · ${it.name}" } ?: "") +
+                if (p.nextTime.isBlank()) "" else " · ${p.nextTime}"
+            val n = builder(ctx, OVERDUE, p.name, text)
+                .setGroup(OVERDUE_GROUP)
+                .setContentIntent(activity(ctx, openPerson(ctx, p.id)))
+                .addAction(Notification.Action.Builder(null, "Open", activity(ctx, openPerson(ctx, p.id))).build())
+                .addAction(Notification.Action.Builder(null, "Done", activity(ctx, LogActivity.intent(ctx, p.id))).build())
+                .addAction(Notification.Action.Builder(null, "Snooze", ReminderActions.snooze(ctx, item)).build())
+                .build()
+            nm.notify("overdue:${p.id}", 1, n)
+        }
+        val names = late.map { it.first.person.name }
+        val summary = builder(ctx, OVERDUE, if (late.size == 1) "1 overdue" else "${late.size} overdue", names.joinToString(", "))
+            .setStyle(Notification.InboxStyle().also { st -> names.forEach { st.addLine(it) } })
+            .setGroup(OVERDUE_GROUP)
+            .setGroupSummary(true)
+            .setContentIntent(activity(ctx, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)))
+            .build()
+        nm.notify("overdue:summary", 1, summary)
+    }
+
+    /** Takes one person's overdue notification away, and the summary with it once it is the last. */
+    fun clearOverdue(ctx: Context, personId: Long) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.cancel("overdue:$personId", 1)
+        if (nm.activeNotifications.none { it.tag?.startsWith("overdue:") == true && it.tag != "overdue:summary" }) nm.cancel("overdue:summary", 1)
     }
 }

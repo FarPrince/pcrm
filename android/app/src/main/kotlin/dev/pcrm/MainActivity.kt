@@ -40,9 +40,16 @@ class PcrmApp : Application() {
     override fun onCreate() {
         super.onCreate()
         // Whenever stored data changes, wherever from, the home screen widgets are redrawn.
-        Repo.get(this).onDataChanged = { Widgets.updateAll(this) }
+        // So do the launcher shortcuts, when who is most overdue changes.
+        Repo.get(this).onDataChanged = {
+            Widgets.updateAll(this)
+            runCatching { dev.pcrm.notif.Shortcuts.update(this) }
+        }
         // After an app update or restart the launcher shows placeholders until each widget is drawn again.
-        CoroutineScope(Dispatchers.Default).launch { runCatching { Widgets.updateAll(this@PcrmApp) } }
+        CoroutineScope(Dispatchers.Default).launch {
+            runCatching { Widgets.updateAll(this@PcrmApp) }
+            runCatching { dev.pcrm.notif.Shortcuts.update(this@PcrmApp) }
+        }
         // Calls and SMS are read in the background from here on.
         dev.pcrm.notif.ImportJob.schedule(this)
     }
@@ -82,7 +89,8 @@ class MainActivity : ComponentActivity() {
             vm.open(Screen.Contact(person))
         } else if (tab in 0..3) {
             while (vm.stack.size > 1) vm.back()
-            vm.tab = tab
+            // Old numbers from widgets and notifications: Recent and Pending are both Home now.
+            vm.tab = when (tab) { 1 -> 1; 3 -> 2; else -> 0 }
         }
     }
 

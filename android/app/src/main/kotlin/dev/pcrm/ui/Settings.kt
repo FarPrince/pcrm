@@ -115,7 +115,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 SectionTitle("Reminders")
                 extra.forEachIndexed { i, (title, why, perm) ->
                     SegRow(
-                        index = i, count = extra.size + 4, headline = title, supporting = why,
+                        index = i, count = extra.size + 5, headline = title, supporting = why,
                         trailing = {
                             if (granted(perm)) Text("Allowed", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                             else FilledTonalButton(onClick = { launcher.launch(arrayOf(perm)) }) { Text("Allow") }
@@ -128,9 +128,10 @@ fun SettingsScreen(vm: AppViewModel) {
                     Triple(Reminders.INCOMING, "When they call", "Show your \"next time\" line while they ring; needs Phone"),
                     Triple(Reminders.DATES, "Birthdays and dates", "On the day, for people in a tier, with Call and Message"),
                     Triple(Reminders.DIGEST, "Morning summary", "One line at 8 with what is pending"),
+                    Triple(Reminders.OVERDUE, "Overdue people", "Each morning, grouped, with Open, Done and Snooze; names only"),
                 ).forEachIndexed { i, (key, title, why) ->
                     SegRow(
-                        index = extra.size + i, count = extra.size + 4, headline = title, supporting = why,
+                        index = extra.size + i, count = extra.size + 5, headline = title, supporting = why,
                         trailing = { Switch(checked = canNotify && vm.reminders[key] == true, enabled = canNotify, onCheckedChange = { vm.setReminder(key, it) }) },
                     )
                 }

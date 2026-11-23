@@ -117,14 +117,11 @@ fun rememberPhoto(uri: String?): ImageBitmap? {
     return photo
 }
 
-/**
- * Contact photo, or initials when there is none.
- * [emphasis] gives the expressive cookie shape used for whoever is next in a queue.
- */
+/** Contact photo, or initials when there is none, in the theme's rounded box (12dp corners at 40dp). */
 @Composable
-fun Avatar(name: String, colorIndex: Int?, size: Dp = 44.dp, emphasis: Boolean = false, photo: String? = null, modifier: Modifier = Modifier) {
+fun Avatar(name: String, colorIndex: Int?, size: Dp = 44.dp, photo: String? = null, modifier: Modifier = Modifier) {
     val (bg, fg) = tierColors(colorIndex)
-    val shape: Shape = if (emphasis) MaterialShapes.Cookie9Sided.toShape() else CircleShape
+    val shape: Shape = RoundedCornerShape(size * 0.3f)
     val bitmap = rememberPhoto(photo)
     Box(
         modifier
@@ -135,6 +132,67 @@ fun Avatar(name: String, colorIndex: Int?, size: Dp = 44.dp, emphasis: Boolean =
     ) {
         if (bitmap != null) Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         else Text(initials(name), color = fg, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.36f).sp)
+    }
+}
+
+/** How late someone is, said in words: "1 day late", "6 days late". */
+fun lateWords(late: Int): String = when {
+    late < 0 -> "Never contacted"
+    late == 1 -> "1 day late"
+    else -> "$late days late"
+}
+
+/**
+ * Lateness as a scale: on time keeps the tier's colour, a little late (up to a quarter of the cadence,
+ * or three days) turns tertiary, and anything more turns error. Colour is never the only signal; the
+ * words go with it.
+ */
+@Composable
+fun lateColors(late: Int, cadenceDays: Int, tierColor: Int?): Pair<Color, Color> {
+    val c = MaterialTheme.colorScheme
+    return when {
+        late == 0 -> tierColors(tierColor)
+        late > 0 && (late <= 3 || late * 4 <= cadenceDays) -> c.tertiaryContainer to c.onTertiaryContainer
+        else -> c.errorContainer to c.onErrorContainer
+    }
+}
+
+@Composable
+fun LateChip(late: Int, cadenceDays: Int, tierColor: Int?, modifier: Modifier = Modifier) {
+    val (bg, fg) = lateColors(late, cadenceDays, tierColor)
+    Surface(color = bg, contentColor = fg, shape = RoundedCornerShape(Corner.sm), modifier = modifier) {
+        Text(
+            lateWords(late), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+}
+
+/** A small pill with a number, for section headers. */
+@Composable
+fun CountPill(n: Int, container: Color = MaterialTheme.colorScheme.secondaryContainer, content: Color = MaterialTheme.colorScheme.onSecondaryContainer) {
+    Surface(color = container, contentColor = content, shape = CircleShape) {
+        Text("$n", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
+    }
+}
+
+/**
+ * A section header that stays pinned to the top while its section scrolls under it, with how many
+ * rows the section holds.
+ */
+@Composable
+fun PinnedHeader(title: String, count: Int?, modifier: Modifier = Modifier, urgent: Boolean = false) {
+    val c = MaterialTheme.colorScheme
+    Surface(color = c.surface, modifier = modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 6.dp, end = 4.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                title, style = MaterialTheme.typography.titleSmallEmphasized,
+                color = if (urgent) c.error else c.primary, modifier = Modifier.weight(1f),
+            )
+            if (count != null) {
+                if (urgent) CountPill(count, c.errorContainer, c.onErrorContainer) else CountPill(count)
+            }
+        }
     }
 }
 

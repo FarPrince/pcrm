@@ -68,7 +68,7 @@ fun PlansSection(vm: AppViewModel, person: Person, now: Long) {
 
 /** Kind, day and time for a new plan. */
 @Composable
-private fun PlanDialog(person: Person, initial: PlanKind, onPlan: (PlanKind, Long) -> Unit, onDismiss: () -> Unit) {
+internal fun PlanDialog(person: Person, initial: PlanKind, onPlan: (PlanKind, Long) -> Unit, onDismiss: () -> Unit) {
     val zone = ZoneId.systemDefault()
     var kind by remember { mutableStateOf(initial) }
     // Today at six in the evening while that is still ahead, otherwise tomorrow.

@@ -25,6 +25,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import dev.pcrm.data.cadenceDays
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Call
@@ -127,6 +129,40 @@ fun ContactActions(person: Person, number: String?, height: androidx.compose.ui.
     }
 }
 
+/** This person's ways to get in touch, floating at the bottom of their page, with Log contact as its button. */
+@Composable
+private fun ContactToolbar(
+    person: Person, number: String?, scrollBehavior: FloatingToolbarScrollBehavior,
+    onGo: (Channel) -> Unit, onLog: () -> Unit, modifier: Modifier = Modifier,
+) {
+    val items = listOf(
+        Triple(Channel.CALL, Icons.Outlined.Call, number != null),
+        Triple(Channel.SMS, Icons.Outlined.Sms, number != null),
+        Triple(Channel.WHATSAPP, Icons.Outlined.Chat, number != null),
+        Triple(Channel.INSTAGRAM, Icons.Outlined.PhotoCamera, !person.igUsername.isNullOrBlank()),
+    )
+    HorizontalFloatingToolbar(
+        expanded = true,
+        scrollBehavior = scrollBehavior,
+        floatingActionButton = {
+            FloatingToolbarDefaults.VibrantFloatingActionButton(onClick = onLog) {
+                Icon(Icons.Default.Edit, contentDescription = "Log contact")
+            }
+        },
+        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
+        modifier = modifier,
+    ) {
+        items.forEachIndexed { i, (channel, icon, enabled) ->
+            val label = "${channel.label} ${firstName(person.name)}"
+            if (i == 0) FilledIconButton(onClick = { onGo(channel) }, enabled = enabled, shapes = IconButtonDefaults.shapes()) {
+                Icon(icon, contentDescription = label)
+            } else IconButton(onClick = { onGo(channel) }, enabled = enabled, shapes = IconButtonDefaults.shapes()) {
+                Icon(icon, contentDescription = label)
+            }
+        }
+    }
+}
+
 // ---- Contact detail ----
 
 @Composable
@@ -165,39 +201,45 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
         var ig by remember(id) { mutableStateOf(person.igUsername.orEmpty()) }
         val late = daysLate(person, tier, now)
 
-        Column(
+        // Call, SMS, WhatsApp and Instagram float at the bottom with Log contact attached; the bar tucks away
+        // while you scroll down the page and comes back when you scroll up.
+        val toolbarScroll = FloatingToolbarDefaults.exitAlwaysScrollBehavior(exitDirection = FloatingToolbarExitDirection.Bottom)
+        Box(
             Modifier
                 .padding(pad)
+                .fillMaxSize()
+                .nestedScroll(toolbarScroll),
+        ) {
+        Column(
+            Modifier
                 .verticalScroll(scroll)
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 96.dp),
+                .padding(bottom = 120.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(person.name, tier?.color, 84.dp, emphasis = true, photo = person.photoUri, modifier = Modifier.sharedAvatar(from))
-                Spacer(Modifier.width(16.dp))
-                Column {
-                    Text(person.name, style = MaterialTheme.typography.headlineMediumEmphasized)
-                    if (person.nickname.isNotBlank()) Text(
-                        "“${person.nickname}”", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(4.dp))
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Avatar(person.name, tier?.color, 104.dp, photo = person.photoUri, modifier = Modifier.sharedAvatar(from))
+                Spacer(Modifier.height(10.dp))
+                Text(person.name, style = MaterialTheme.typography.headlineMediumEmphasized, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                if (person.nickname.isNotBlank()) Text(
+                    "“${person.nickname}”", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Surface(onClick = { tierDialog = true }, shape = RoundedCornerShape(Corner.sm)) { TierChip(tier) }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Last contacted ${lastContacted(person, now)}" + if (late > 0) " · ${late}d late" else "",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (late > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    if (late != 0) LateChip(late, cadenceDays(person, tier), tier?.color)
                 }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Last contacted ${lastContacted(person, now)}",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "Opening WhatsApp or Instagram from here counts as contact. Calls and SMS are read from the phone's logs.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(top = 6.dp, start = 8.dp, end = 8.dp),
+                )
             }
-
-            Spacer(Modifier.height(16.dp))
-            ContactActions(person, number) { vm.contactVia(ctx, person, it, number) }
-            Text(
-                "Opening WhatsApp or Instagram from here counts as contact. Calls and SMS are read from the phone's logs.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp, start = 4.dp),
-            )
 
             PlansSection(vm, person, now)
 
@@ -298,10 +340,19 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                 )
             }
             Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { vm.logTarget = LogTarget(id) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Text("Log contact", maxLines = 1) }
-                FilledTonalButton(onClick = { vm.logTarget = LogTarget(id, toReply = true) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Text("I need to reply", maxLines = 1) }
+            FilledTonalButton(onClick = { vm.logTarget = LogTarget(id, toReply = true) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
+                Text("I need to reply", maxLines = 1)
             }
+        }
+            ContactToolbar(
+                person, number, scrollBehavior = toolbarScroll,
+                onGo = { vm.contactVia(ctx, person, it, number) },
+                onLog = { vm.logTarget = LogTarget(id) },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp),
+            )
         }
         if (tierDialog) {
             TierPickerDialog(tiers, person.tierId, onPick = { t ->
@@ -483,7 +534,7 @@ fun LogSheet(vm: AppViewModel, target: LogTarget, quick: Boolean = false, onClos
             } else {
                 val tier = tiers.firstOrNull { it.id == person.tierId }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(person.name, tier?.color, 52.dp, emphasis = true, photo = person.photoUri)
+                    Avatar(person.name, tier?.color, 52.dp, photo = person.photoUri)
                     Spacer(Modifier.width(12.dp))
                     Column {
                         Text(person.name, style = MaterialTheme.typography.headlineSmallEmphasized)
@@ -736,7 +787,7 @@ private fun TierColorPicker(color: Int, name: String, onPick: (Int) -> Unit) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(name, value, 52.dp, emphasis = true)
+                        Avatar(name, value, 52.dp)
                         Spacer(Modifier.width(12.dp))
                         Surface(color = pbg, contentColor = pfg, shape = RoundedCornerShape(Corner.sm)) {
                             Text(name, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
@@ -821,7 +872,7 @@ fun TierEditorScreen(vm: AppViewModel, tierId: Long) {
                     modifier = Modifier.animateItem(),
                     color = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.primaryContainer, glow.value),
                     onClick = { vm.open(Screen.Contact(p.id)) },
-                    leading = { Avatar(p.name, tier.color, emphasis = i == 0, photo = p.photoUri) },
+                    leading = { Avatar(p.name, tier.color, photo = p.photoUri) },
                     headline = p.name,
                     supporting = "Last contacted ${lastContacted(p, now)}",
                     trailing = {
