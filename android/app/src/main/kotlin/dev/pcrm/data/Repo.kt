@@ -92,10 +92,10 @@ class Repo private constructor(private val ctx: Context) {
      * With [direction] IN it records instead that they wrote to you and you still have to answer,
      * which puts them under "Text back" until you contact them.
      */
-    suspend fun logContact(personId: Long, channel: Channel, at: Long, source: Source, direction: Direction = Direction.OUT): UndoToken? =
+    suspend fun logContact(personId: Long, channel: Channel, at: Long, source: Source, direction: Direction = Direction.OUT, durationSec: Long? = null): UndoToken? =
         db.withTransaction {
             val p = dao.personNow(personId) ?: return@withTransaction null
-            val id = dao.insert(Interaction(personId = personId, channel = channel, direction = direction, at = at, source = source))
+            val id = dao.insert(Interaction(personId = personId, channel = channel, direction = direction, at = at, source = source, durationSec = durationSec))
             dao.recomputeLast(personId)
             UndoToken(id, personId, if (direction == Direction.OUT) "Logged: ${p.name} · ${channel.label}" else "To reply: ${p.name} · ${channel.label}")
         }.also { lastUndo.value = it }
@@ -247,6 +247,29 @@ class Repo private constructor(private val ctx: Context) {
                 extKey = "n:${channel.name}:${account.id}:$at",
             )
         )
+    }
+
+    /**
+     * A WhatsApp or Instagram call, seen through its notifications. It is stored as a call (not a message), linked
+     * to the same account as that person's messages so linking the account links the calls too. Group calls are skipped.
+     */
+    suspend fun onAppCall(app: Channel, name: String, direction: Direction, at: Long, durationSec: Long?) = db.withTransaction {
+        var account = dao.account(app, name)
+        if (account == null) {
+            val personId = if (app != Channel.WHATSAPP) null else autoMatch(name)
+            val id = dao.insert(Account(channel = app, displayName = name, isGroup = false, personId = personId))
+            account = dao.accountNow(id)!!
+        }
+        dao.update(account.copy(lastAt = maxOf(account.lastAt, at)))
+        if (account.isGroup || account.ignored) return@withTransaction
+        dao.insert(
+            Interaction(
+                personId = account.personId, accountId = account.id, channel = Channel.CALL,
+                direction = direction, at = at, source = Source.NOTIFICATION,
+                extKey = "nc:${app.name}:${account.id}:$at", durationSec = durationSec,
+            )
+        )
+        account.personId?.let { dao.recomputeLast(it) }
     }
 
     /** WhatsApp shows your saved contact name, or the number if unsaved. Links only when unambiguous. */
@@ -417,7 +440,7 @@ class Repo private constructor(private val ctx: Context) {
                 }
                 rows += Interaction(
                     personId = personId, channel = Channel.CALL, direction = direction, at = date,
-                    source = Source.CALL_LOG, extKey = "call:${c.getLong(0)}",
+                    source = Source.CALL_LOG, extKey = "call:${c.getLong(0)}", durationSec = c.getLong(4).takeIf { it > 0 },
                 )
             }
         }

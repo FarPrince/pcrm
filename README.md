@@ -238,11 +238,25 @@ With calendar access (Settings > Calendar), PCRM also:
 - with "Pick up my own events" on (default), turns events from the last two days and next two weeks
   into plans when it can tell who they are with: the title holds one contact's full name, or starts
   with "Call", "Hang w/", "Lunch with" and the like plus a first name only one contact has, or the only
-  other guest is someone in a tier. "Not them" on the plan undoes a wrong guess. "Use an event already
+  other guest is someone in a tier, and also everyone a title or description names ("Call Prithvi & Sarath",
+  "Kap visit", "w/ Aditi, Sandhya" in the notes), by first name or nickname. "Not them" on the plan undoes a wrong guess.
+- once such an event is over, sends **Did it happen?** with who it was with: Yes logs everyone, No logs no one,
+  and Who came? lets you untick people or add someone. A name it cannot settle is asked about there instead
+  of guessed: "Which Aditi: Gunnia or Purohit?" (the two are buttons), "Who's Abi?" (someone in a "w/" list
+  who is not a contact) or "Was Yan there?" (a name written with "?").
+
+WhatsApp and Instagram calls are read from their notifications and logged as calls: a call that rang first
+is one you answered, one that did not is one you made, and "Missed voice call" is missed. Their length is how
+long the call-in-progress notification showed. A group call's notification names only the group, so when it
+ends a notification asks who was on it; the people you pick are logged as calls of that length.
+
+Everything else the app logs by itself (calls and SMS from the phone's logs, WhatsApp and Instagram messages from
+their notifications) is listed in one quiet **Logged automatically** notification until you tap Looks right, or
+Review to remove a wrong entry. Both can be turned off in Settings > Notifications. "Use an event already
   in my calendar" links one by hand.
 
 This uses the phone's own calendar store (Google Calendar's events, through its sync on the
-phone); PCRM makes no network calls for it. It reads only event titles, times and guest emails.
+phone); PCRM makes no network calls for it. It reads only event titles, descriptions, times and guest emails.
 
 ## Tests
 

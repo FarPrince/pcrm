@@ -133,6 +133,8 @@ data class Interaction(
     val source: Source,
     /** Dedupe key for imported records, e.g. "call:123". Null for taps and manual logs. */
     val extKey: String? = null,
+    /** How long a call lasted, in seconds: from the call log, or how long a WhatsApp or Instagram call's notification showed. */
+    val durationSec: Long? = null,
 )
 
 /** A WhatsApp or Instagram sender as seen in notifications, optionally linked to a person. */

@@ -13,6 +13,10 @@ import dev.pcrm.data.Tier
 import dev.pcrm.data.autoCadence
 import dev.pcrm.data.cadenceDays
 import dev.pcrm.data.matchEvent
+import dev.pcrm.data.eventPeople
+import dev.pcrm.data.CallNote
+import dev.pcrm.data.callNote
+import dev.pcrm.data.isGroupCall
 import dev.pcrm.data.parseQuickLog
 import dev.pcrm.data.pendingItems
 import dev.pcrm.data.planTitle
@@ -148,5 +152,50 @@ class PlanTest {
         assertTrue(searchHit(p, "yuki")!!.startsWith("Note: "))
         assertTrue(searchHit(p, "yuki")!!.contains("Sister is Yuki"))
         assertNull(searchHit(p, "berlin"))
+    }
+
+    @Test
+    fun calendarEventsNameEveryoneThere() {
+        val sudhi = Person(id = 5, name = "Sudhigna Lingareddy", nickname = "Sudhi", tierId = 1)
+        val dad = Person(id = 6, name = "Vijay Kumar", nickname = "Dad/Appa", tierId = 1)
+        val prithvi = Person(id = 7, name = "Prithvi Raaj")
+        val all = people + listOf(sudhi, dad, prithvi)
+        fun who(title: String, desc: String = "") = eventPeople(title, desc, emptyList(), 0, all)?.people?.map { it.id }
+        // The description's "w/" list, alongside an ordinary title.
+        assertEquals(listOf(7L, 2L), who("Dinner", "w/ Prithvi, Omar"))
+        // Several names in the title, nicknames, and "X visit".
+        assertEquals(listOf(5L, 2L), who("Call Sudhi & Omar"))
+        assertEquals(PlanKind.CALL, eventPeople("Call appa", "", emptyList(), 0, all)?.kind)
+        assertEquals(listOf(6L), who("Call appa"))
+        assertEquals(listOf(7L), who("Prithvi visit"))
+        // HTML, links and seat numbers after the list are not names; a guess with "?" is left out.
+        assertEquals(listOf(7L, 5L), who("Movie", "w/ Prithvi, Sudhi Aud 5 F8"))
+        assertEquals(listOf(2L), who("Lunch", "w/ <span>Omar, </span>Yan?<br>https://maps.example"))
+        fun asks(title: String, desc: String = "") = eventPeople(title, desc, emptyList(), 0, all)?.asks?.map { it.name to it.candidates.map { p -> p.id } }
+        // Unclear names become questions: a guess, a name two people share (tier first), a stranger in a "w/" list.
+        assertEquals(listOf("Yan?" to emptyList<Long>()), asks("Lunch", "w/ Omar, Yan?"))
+        assertEquals(listOf("Hana" to listOf(1L, 3L)), asks("Coffee", "w/ Hana"))
+        assertEquals(emptyList<Long>(), who("Coffee", "w/ Hana"))
+        assertEquals(listOf("Abi" to emptyList<Long>()), asks("Taco Bell", "w/ Abi, Prithvi"))
+        // A name already settled by the title is not asked again; a place after "Visit" is not a question.
+        assertEquals(emptyList<Pair<String, List<Long>>>(), asks("Call Hana", "w/ Hana"))
+        assertNull(who("Visit Philadelphia"))
+        assertNull(who("Dinner", "Jeevaa birthday"))
+    }
+
+    @Test
+    fun appCallNotificationsAreReadAsCalls() {
+        assertEquals(CallNote.RINGING, callNote(true, false, "Hana Sato", "Incoming voice call", false, listOf("Decline", "Answer")))
+        assertEquals(CallNote.CONNECTED, callNote(true, false, "Hana Sato", "Ongoing voice call", true, listOf("Hang up")))
+        assertEquals(CallNote.CALLING, callNote(true, false, "Hana Sato", "Ringing…", false, listOf("Hang up")))
+        assertEquals(CallNote.MISSED, callNote(false, false, "Hana Sato", "Missed voice call", false, emptyList()))
+        // A chat message that mentions a call is a message; summaries are skipped.
+        assertNull(callNote(false, true, "Hana Sato", "sorry I missed your call", false, emptyList()))
+        assertNull(callNote(false, false, "3 missed calls", "Hana, Omar", false, emptyList()))
+        // Group calls are calls too, told apart so the app asks who was on them.
+        assertEquals(CallNote.CONNECTED, callNote(true, false, "Family", "Ongoing group voice call", true, emptyList()))
+        assertTrue(isGroupCall("Family", "Ongoing group voice call"))
+        assertTrue(!isGroupCall("Hana Sato", "Ongoing voice call"))
+        assertNull(callNote(false, false, "Hana Sato", "See you soon", false, emptyList()))
     }
 }

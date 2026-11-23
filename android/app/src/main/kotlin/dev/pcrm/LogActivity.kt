@@ -34,14 +34,17 @@ class LogActivity : ComponentActivity() {
         val personId = intent.getLongExtra(MainActivity.EXTRA_PERSON, 0).takeIf { it > 0 }
         val go = intent.getStringExtra(EXTRA_GO)?.let { name -> Channel.entries.firstOrNull { it.name == name } }
         val note = intent.getBooleanExtra(EXTRA_NOTE, false) && personId != null
+        val planIds = intent.getLongArrayExtra(EXTRA_PLANS)
+        val planKey = intent.getStringExtra(EXTRA_PLAN_KEY).orEmpty()
+        val review = intent.getBooleanExtra(EXTRA_REVIEW, false)
         if (note) dev.pcrm.notif.Reminders.clearAfterCall(this, personId!!)
         // Opened from a reminder you set: that notification has done its job.
         intent.data?.takeIf { it.host == "nudge-open" }?.lastPathSegment?.toLongOrNull()?.let {
             dev.pcrm.notif.Nudges.dismiss(this, it)
         }
 
-        if (note) {
-            // Only the note sheet below.
+        if (note || planIds != null || review) {
+            // Only the note sheet, or "who was there", below.
         } else if (personId != null && go != null && savedInstanceState == null) {
             lifecycleScope.launch {
                 val (person, number) = withContext(Dispatchers.IO) {
@@ -62,6 +65,11 @@ class LogActivity : ComponentActivity() {
         setContent {
             PcrmTheme {
                 if (note) dev.pcrm.ui.NoteSheet(vm, personId!!) { finish() }
+                if (review) dev.pcrm.ui.AutoReviewSheet(vm) { finish() }
+                if (planIds != null) dev.pcrm.ui.PlanCheckSheet(vm, planKey, planIds.toList()) {
+                    dev.pcrm.notif.Reminders.clearPlan(this, planKey)
+                    finish()
+                }
                 target?.let { LogSheet(vm, it, quick = true, onClose = { finish() }) }
             }
         }
@@ -70,6 +78,24 @@ class LogActivity : ComponentActivity() {
     companion object {
         const val EXTRA_GO = "go"
         const val EXTRA_NOTE = "note"
+        const val EXTRA_PLANS = "plans"
+        const val EXTRA_PLAN_KEY = "plan_key"
+        const val EXTRA_REVIEW = "review"
+
+        /** What the app logged by itself, to confirm or remove. */
+        fun reviewIntent(ctx: Context): Intent =
+            Intent(ctx, LogActivity::class.java)
+                .setData(Uri.parse("pcrm://auto-review"))
+                .putExtra(EXTRA_REVIEW, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+
+        /** "Did it happen, and who was there?" for one calendar event's plans. */
+        fun planIntent(ctx: Context, key: String, planIds: LongArray): Intent =
+            Intent(ctx, LogActivity::class.java)
+                .setData(Uri.parse("pcrm://plan-check/${Uri.encode(key)}"))
+                .putExtra(EXTRA_PLANS, planIds)
+                .putExtra(EXTRA_PLAN_KEY, key)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
 
         /** Opens the small sheet for a person's "next time" line and notes. */
         fun noteIntent(ctx: Context, personId: Long): Intent =

@@ -16,7 +16,8 @@ import kotlinx.coroutines.flow.Flow
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 /** Calls the phone logged as incoming were answered; "I need to reply" entries are typed in, so they never count. */
-const val ANSWERED = "(direction = 'IN' AND channel = 'CALL' AND source = 'CALL_LOG')"
+/** A call you answered: from the phone's call log, or a WhatsApp or Instagram call seen through its notification. */
+const val ANSWERED = "(direction = 'IN' AND channel = 'CALL' AND source IN ('CALL_LOG', 'NOTIFICATION'))"
 
 /** What counts as being in touch: anything outgoing, or a call you answered. It moves the person to the end of the queue. */
 const val CONTACT = "(direction = 'OUT' OR $ANSWERED)"
@@ -185,6 +186,13 @@ interface PcrmDao {
     @Query("SELECT * FROM Interaction WHERE id = :id")
     suspend fun interactionNow(id: Long): Interaction?
 
+    /** What the app logged by itself (call log, SMS, WhatsApp and Instagram notifications) after [afterId], for "is this right?". */
+    @Query("SELECT * FROM Interaction WHERE id > :afterId AND personId IS NOT NULL AND source IN ('CALL_LOG', 'SMS_LOG', 'NOTIFICATION') ORDER BY id")
+    suspend fun autoSince(afterId: Long): List<Interaction>
+
+    @Query("SELECT IFNULL(MAX(id), 0) FROM Interaction")
+    suspend fun maxInteractionId(): Long
+
     @Query("SELECT * FROM Interaction")
     suspend fun interactionsNow(): List<Interaction>
 
@@ -331,7 +339,7 @@ interface PcrmDao {
 
 @Database(
     entities = [Person::class, Phone::class, Tier::class, Interaction::class, Account::class, PendingMark::class, SyncRow::class, Outbox::class, Plan::class, Nudge::class],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 abstract class PcrmDb : RoomDatabase() {
@@ -385,6 +393,10 @@ abstract class PcrmDb : RoomDatabase() {
                     }, object : androidx.room.migration.Migration(7, 8) {
                         override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                             db.execSQL("ALTER TABLE Person ADD COLUMN nickname TEXT NOT NULL DEFAULT ''")
+                        }
+                    }, object : androidx.room.migration.Migration(9, 10) {
+                        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                            db.execSQL("ALTER TABLE Interaction ADD COLUMN durationSec INTEGER")
                         }
                     }, object : androidx.room.migration.Migration(8, 9) {
                         override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {

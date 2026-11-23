@@ -135,6 +135,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".notif.PlanActions"
+            android:exported="false" />
+
+        <receiver
             android:name=".notif.NudgeReceiver"
             android:exported="false">
             <intent-filter>

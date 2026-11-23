@@ -4,6 +4,7 @@ package dev.pcrm.ui
 
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -162,4 +163,135 @@ private fun LinkEventDialog(vm: AppViewModel, person: Person, onDismiss: () -> U
         },
         confirmButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = onDismiss) { Text("Close") } },
     )
+}
+
+/**
+ * Opened from a "Did it happen?" notification: everyone the calendar event named, ticked, to untick whoever
+ * did not come; a question for each name it left unclear (pick who it was, someone else, or nobody); and
+ * Add someone for anyone the event left out. Nobody ticked is the same as "It didn't happen".
+ */
+@Composable
+fun PlanCheckSheet(vm: AppViewModel, key: String, planIds: List<Long>, onClose: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val all by vm.plans.collectAsState()
+    val people by vm.people.collectAsState()
+    val tiers by vm.tiers.collectAsState()
+    val now by vm.now.collectAsState()
+    val plans = all.filter { it.id in planIds }
+    val question = remember(key) { dev.pcrm.data.EventAsks.all(ctx)[key] }
+    var came by remember { mutableStateOf<Set<Long>?>(null) }
+    val added = remember { mutableStateListOf<Long>() }
+    // For each unclear name: who you picked (0 = nobody yet).
+    val picked = remember { mutableStateMapOf<Int, Long>() }
+    var adding by remember { mutableStateOf<Int?>(null) } // -1: Add someone; else the question being answered
+    LaunchedEffect(plans.isNotEmpty()) { if (came == null && plans.isNotEmpty()) came = plans.map { it.personId }.toSet() }
+    val title = plans.firstOrNull()?.title ?: question?.title
+    val at = plans.firstOrNull()?.at ?: question?.at
+    adding?.let { slot ->
+        PersonPickerDialog(
+            if (slot < 0) (if (question?.group != null) "Who was on it?" else "Who else was there?") else "Who was ${question!!.asks[slot].name}?", people, tiers,
+            onPick = { if (slot < 0) added += it.id else picked[slot] = it.id; adding = null }, onDismiss = { adding = null },
+        )
+    }
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).then(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (title == null || at == null || (plans.isEmpty() && planIds.isNotEmpty() && question == null)) {
+                Text("Already answered.", style = MaterialTheme.typography.titleMedium)
+                Button(onClick = onClose, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text("Close") }
+                return@Column
+            }
+            if (plans.any { it.state != PlanState.OPEN }) LaunchedEffect(Unit) { onClose() }
+            Text(title, style = MaterialTheme.typography.headlineSmallEmphasized)
+            Text(planWhen(at, now) + if (question?.group != null) " · who was on it?" else " · who was there?", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val rows = plans.map { it.personId } + added.filter { id -> plans.none { it.personId == id } }
+            rows.forEachIndexed { i, id ->
+                val p = people.firstOrNull { it.id == id } ?: return@forEachIndexed
+                val planned = plans.any { it.personId == id }
+                SegRow(
+                    index = i, count = rows.size, headline = p.name,
+                    supporting = if (planned) null else "Added",
+                    trailing = {
+                        Checkbox(checked = if (planned) came.orEmpty().contains(id) else true, onCheckedChange = { on ->
+                            if (planned) came = if (on) came.orEmpty() + id else came.orEmpty() - id else if (!on) added.remove(id)
+                        })
+                    },
+                )
+            }
+            question?.asks?.forEachIndexed { slot, ask ->
+                val candidates = ask.candidates.mapNotNull { id -> people.firstOrNull { it.id == id } }
+                val chosen = picked[slot] ?: 0L
+                Text(
+                    when (candidates.size) { 0 -> "Who's ${ask.name}?"; 1 -> "Was ${ask.name} there?"; else -> "Which ${ask.name}?" },
+                    style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp),
+                )
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    candidates.forEach { p ->
+                        FilterChip(selected = chosen == p.id, onClick = { picked[slot] = if (chosen == p.id) 0L else p.id }, label = { Text(p.name) })
+                    }
+                    val other = chosen > 0L && candidates.none { it.id == chosen }
+                    FilterChip(
+                        selected = other, onClick = { adding = slot },
+                        label = { Text(if (other) people.firstOrNull { it.id == chosen }?.name ?: "Someone else" else "Someone else") },
+                    )
+                    FilterChip(selected = chosen == -1L, onClick = { picked[slot] = -1L }, label = { Text("Not there") })
+                }
+            }
+            // A group call starts with nobody listed: the picker is the main way in.
+            if (question?.group != null && rows.isEmpty()) FilledTonalButton(onClick = { adding = -1 }, shapes = ButtonDefaults.shapes()) { Text("Pick who was on it") }
+            else TextButton(onClick = { adding = -1 }, shapes = ButtonDefaults.shapes()) { Text("Add someone") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { vm.answerPlans(key, plans, emptySet(), emptyList()); onClose() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(56.dp)) {
+                    Text(if (question?.group != null) "Wasn't on it" else "It didn't happen")
+                }
+                Button(onClick = {
+                    vm.answerPlans(key, plans, came.orEmpty(), added.toList() + picked.values.filter { it > 0 })
+                    onClose()
+                }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(56.dp)) {
+                    Text("Save")
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Opened from the logged-automatically notification: each entry the app logged by itself since you last
+ * confirmed, with Remove for a wrong one (a misheard name, a group chat). Done confirms the rest.
+ */
+@Composable
+fun AutoReviewSheet(vm: AppViewModel, onClose: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val people by vm.people.collectAsState()
+    val now by vm.now.collectAsState()
+    var items by remember { mutableStateOf<List<dev.pcrm.data.Interaction>?>(null) }
+    LaunchedEffect(Unit) { items = withContext(Dispatchers.IO) { dev.pcrm.notif.Reminders.unconfirmed(ctx) } }
+    val upTo = remember(items) { items?.maxOfOrNull { it.id } ?: 0L }
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Logged automatically", style = MaterialTheme.typography.headlineSmallEmphasized)
+            val list = items ?: return@Column
+            if (list.isEmpty()) Text("Nothing new to check.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LazyColumn(Modifier.heightIn(max = 480.dp)) {
+                items(list.asReversed(), key = { it.id }) { i ->
+                    val line = dev.pcrm.notif.Reminders.autoLine(i, people.firstOrNull { it.id == i.personId }?.name ?: "Someone", now)
+                    SegRow(
+                        index = list.size - 1 - list.indexOf(i), count = list.size,
+                        headline = line.substringBefore(" · "), supporting = line.substringAfter(" · "),
+                        trailing = {
+                            TextButton(shapes = ButtonDefaults.shapes(), onClick = {
+                                vm.deleteInteraction(i.id)
+                                items = list - i
+                            }) { Text("Remove") }
+                        },
+                    )
+                }
+            }
+            Button(onClick = { dev.pcrm.notif.Reminders.confirmAuto(ctx, upTo); onClose() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                Text(if (list.isEmpty()) "Close" else "The rest are right")
+            }
+        }
+    }
 }

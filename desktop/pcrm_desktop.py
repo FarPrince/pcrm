@@ -662,8 +662,9 @@ def name_matches(display, people=(), limit=2, index=None):
 
 
 def is_answered(x):
-    """A call the phone logged as incoming was answered; typed-in "I need to reply" entries never count."""
-    return x.get("direction") == "IN" and x.get("channel") == "CALL" and x.get("source") == "CALL_LOG"
+    """An incoming call was answered: from the phone's call log, or a WhatsApp or Instagram call seen through its
+    notification. Typed-in "I need to reply" entries never count."""
+    return x.get("direction") == "IN" and x.get("channel") == "CALL" and x.get("source") in ("CALL_LOG", "NOTIFICATION")
 
 
 def rhythm_days(times, now):

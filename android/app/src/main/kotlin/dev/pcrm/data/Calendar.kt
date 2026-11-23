@@ -20,14 +20,15 @@ data class PhoneCalendar(val id: Long, val name: String, val account: String)
 
 /** One occurrence of an event in the phone's calendar. */
 /** [color] is the colour the calendar app shows it in: the event's own, else its calendar's (ARGB). */
-data class CalendarEvent(val id: Long, val begin: Long, val end: Long, val title: String, val recurring: Boolean, val color: Int? = null)
+data class CalendarEvent(val id: Long, val begin: Long, val end: Long, val title: String, val recurring: Boolean, val color: Int? = null, val description: String = "")
 
 /**
  * Keeps plans and the phone's own calendar in step. It talks only to the calendar store on the phone
  * (the one Google or Samsung Calendar show and sync); the app itself sends nothing anywhere.
  *
  *  - A plan made in the app (or on the computer) gets an event: "Call Hana", "Hang w/ Hana".
- *  - An event you add in the calendar that is clearly about one person becomes a plan (see [matchEvent]).
+ *  - An event you add in the calendar that says who it is with becomes a plan for each of them (see [eventPeople]),
+ *    and once it is over a notification asks whether it happened and who was there.
  *  - If you move the event, the plan follows; if you delete it before it starts, the plan is cancelled.
  *  - A plan you cancel in the app has its event removed, if the app wrote that event.
  */
@@ -83,7 +84,7 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
                 arrayOf(
                     CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END,
                     CalendarContract.Instances.TITLE, CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.RRULE,
-                    CalendarContract.Instances.DISPLAY_COLOR,
+                    CalendarContract.Instances.DISPLAY_COLOR, CalendarContract.Instances.DESCRIPTION,
                 ),
                 // Not Google's birthdays calendar, filled from your contacts; other birthday events are caught by their titles.
                 "${CalendarContract.Instances.VISIBLE} = 1 AND IFNULL(${CalendarContract.Instances.OWNER_ACCOUNT}, '') NOT LIKE '%#contacts@group.v.calendar.google.com'",
@@ -100,7 +101,7 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
                         begin = local(begin)
                         end = local(end)
                     }
-                    out += CalendarEvent(c.getLong(0), begin, end, title, !c.getString(5).isNullOrEmpty(), if (c.isNull(6)) null else c.getInt(6))
+                    out += CalendarEvent(c.getLong(0), begin, end, title, !c.getString(5).isNullOrEmpty(), if (c.isNull(6)) null else c.getInt(6), c.getString(7).orEmpty())
                 }
             }
         }
@@ -228,14 +229,22 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
 
         if (!pickUp) return@withLock
         val plans = dao.plansNow()
-        val fresh = events.filter { ev -> ev.end > now - DAY_MS && plans.none { it.isFor(ev) } }
+        EventAsks.prune(ctx, now)
+        val asked = EventAsks.all(ctx)
+        val fresh = events.filter { ev -> ev.end > now - DAY_MS && plans.none { it.isFor(ev) } && EventAsks.key(ev.id, ev.begin) !in asked }
         if (fresh.isEmpty()) return@withLock
         val people = dao.peopleNow()
         val guests = runCatching { guests(fresh.map { it.id }) }.getOrDefault(emptyMap())
         for (ev in fresh) {
             val (who, count) = guests[ev.id] ?: (emptyList<Long>() to 0)
-            val match = matchEvent(ev.title, who, count, people) ?: continue
-            dao.insert(Plan(personId = match.person.id, kind = match.kind, at = ev.begin, endAt = ev.end, title = ev.title, ours = false, eventId = ev.id))
+            val match = eventPeople(ev.title, ev.description, who, count, people) ?: continue
+            // One plan per person, all linked to the same event; the notification asks about them together.
+            for (p in match.people) dao.insert(Plan(personId = p.id, kind = match.kind, at = ev.begin, endAt = ev.end, title = ev.title, ours = false, eventId = ev.id))
+            // Names it could not settle are asked about in the same notification.
+            if (match.asks.isNotEmpty()) EventAsks.put(ctx, EventAsks.Entry(
+                EventAsks.key(ev.id, ev.begin), ev.title, ev.begin, ev.end, match.kind,
+                match.asks.map { a -> EventAsks.Ask(a.name, a.candidates.map { it.id }) },
+            ))
         }
     }
 

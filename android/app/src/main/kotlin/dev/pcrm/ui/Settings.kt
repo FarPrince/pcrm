@@ -130,9 +130,11 @@ fun SettingsScreen(vm: AppViewModel) {
                     Triple(Reminders.DATES, "Birthdays and dates", "On the day, for people in a tier, with Call and Message"),
                     Triple(Reminders.DIGEST, "Morning summary", "One line at 8 with what is pending"),
                     Triple(Reminders.OVERDUE, "Overdue people", "Each morning, grouped, with Open, Done and Snooze; names only"),
+                    Triple(Reminders.AUTO, "Check what was logged", "After a call, SMS or message is logged by itself: Looks right, or Review to remove a wrong one"),
+                    Triple(Reminders.PLANS, "Did it happen?", "After a plan or a calendar event with your people ends: Yes, No, or who came"),
                 ).forEachIndexed { i, (key, title, why) ->
                     SegRow(supportingLines = Int.MAX_VALUE, 
-                        index = extra.size + i, count = extra.size + 5, headline = title, supporting = why,
+                        index = extra.size + i, count = extra.size + 7, headline = title, supporting = why,
                         trailing = { HapticSwitch(checked = canNotify && vm.reminders[key] == true, enabled = canNotify, onCheckedChange = { vm.setReminder(key, it) }) },
                     )
                 }

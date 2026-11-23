@@ -297,7 +297,7 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
         for (i in dao.interactionsNow()) out["i:${i.uid}"] = mapOf(
             "person" to i.personId?.let { personUid[it] }, "account" to i.accountId?.let { accountUid[it] },
             "channel" to i.channel.name, "direction" to i.direction.name, "at" to i.at,
-            "source" to i.source.name, "extKey" to i.extKey,
+            "source" to i.source.name, "extKey" to i.extKey, "duration" to i.durationSec,
         )
         for (pl in dao.plansNow()) {
             val uid = personUid[pl.personId] ?: continue
@@ -517,6 +517,7 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
                             channel = enumOrNull<Channel>(e.str("channel")) ?: return,
                             direction = enumOrNull<Direction>(e.str("direction")) ?: return,
                             at = e.num("at"), source = enumOrNull<Source>(e.str("source")) ?: Source.MANUAL, extKey = extKey,
+                            durationSec = (e.value("duration") as? Long),
                         )
                     )
                 } else if (row.personId != personId) {

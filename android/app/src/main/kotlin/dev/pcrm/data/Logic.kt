@@ -379,6 +379,111 @@ fun matchEvent(title: String, guests: List<Long>, guestCount: Int, people: List<
     return null
 }
 
+/** A name in an event that could not be settled alone: who it might be, best first (empty: pick anyone). */
+data class NameAsk(val name: String, val candidates: List<Person>)
+
+/** Everyone a calendar event is with, as far as the event says, and the names to ask you about. */
+data class EventPeople(val people: List<Person>, val kind: PlanKind, val asks: List<NameAsk> = emptyList())
+
+private val callWords = Regex("""\b(call|phone|ring|facetime|zoom|google meet)\b""")
+private val tags = Regex("""<[^>]+>""")
+/** "w/ Prithvi, Sarath", "with Aditi and Jan", up to the end of the line or a link. */
+private val withList = Regex("""(?:^|[\s(])(?:w/|with)\s*([^\n.;:()\d]+?)(?=\s+(?:https?://|aud\b)|[\n.;:()\d]|$)""", RegexOption.IGNORE_CASE)
+/** "Call Julia, Sudhi", "Visit Sarath", "Meet Sarath & Swarup", "Kap visit". */
+private val leadList = Regex("""^(?:call|phone|ring|facetime|visit|meet|see|hang(?:\s*out)?)\s+(?!w/|with\b)(.+)$""")
+private val trailVisit = Regex("""^(.+?)\s+visit(?:ing)?$""")
+private val listSep = Regex("""\s*(?:,|&|\+|\band\b)\s*""")
+
+/**
+ * Everyone a name in an event could be: someone whose full name, first name or one of whose nicknames
+ * ("Thiyagu/Titu", "Dad") it is, people in a tier first. A trailing "?" is ignored here.
+ */
+fun peopleNamed(name: String, people: List<Person>): List<Person> {
+    val n = name.trim().lowercase().trimEnd('?').trim()
+    if (n.length < 2) return emptyList()
+    return people.filter { p ->
+        !p.skipped && (p.name.trim().lowercase().let { it == n || it.substringBefore(' ') == n } ||
+            p.nickname.split('/', ',').any { it.trim().lowercase() == n })
+    }.sortedBy { if (it.tierId != null) 0 else 1 }
+}
+
+/** The one person a name means, or null when it fits nobody, several people, or ends in "?" (a guess). */
+fun personNamed(name: String, people: List<Person>): Person? =
+    if (name.trim().endsWith("?")) null else peopleNamed(name, people).singleOrNull()
+
+/**
+ * Who a calendar event is with, from everything it says: the rules of [matchEvent], every name in the
+ * title ("Call Prithvi & Sarath", "Kap visit", "Drink w/ Cynthia"), every name after "w/" or "with"
+ * ("w/ Aditi, Sandhya, Prithvi", in the title or description), and guests who are in a tier.
+ * A name that fits exactly one person counts. Any other is asked about when the event is over: one that
+ * fits several people, a guess ending in "?", and a name in a "w/" list that fits nobody (a name after
+ * "Visit" that fits nobody is taken to be a place). Null when there is nobody and nothing to ask, or for a birthday.
+ */
+fun eventPeople(title: String, description: String, guests: List<Long>, guestCount: Int, people: List<Person>): EventPeople? {
+    if (isOccasion(title)) return null
+    val t = title.trim().lowercase()
+    val kind = if (callWords.containsMatchIn(t)) PlanKind.CALL else PlanKind.HANGOUT
+    val found = LinkedHashMap<Long, Person>()
+    matchEvent(title, guests, guestCount, people)?.let { found[it.person.id] = it.person }
+    // Original case kept, so a question shows the name as you wrote it.
+    val listed = ArrayList<String>()
+    val led = ArrayList<String>()
+    val desc = description.replace(tags, "\n").replace("&nbsp;", " ").replace("&amp;", "&")
+    for (text in listOf(title.trim(), desc)) withList.findAll(text).forEach { listed += it.groupValues[1].split(listSep) }
+    (leadList.find(t) ?: trailVisit.find(t))?.let { m -> led += m.groupValues[1].substringBefore(" w/").substringBefore(" with ").split(listSep) }
+    val asks = LinkedHashMap<String, NameAsk>()
+    fun take(raw: String, fromList: Boolean) {
+        val name = raw.trim()
+        if (name.trimEnd('?').isBlank()) return
+        val hits = peopleNamed(name, people)
+        val guess = name.endsWith("?")
+        when {
+            hits.size == 1 && !guess -> found[hits[0].id] = hits[0]
+            hits.size > 1 || guess || fromList -> asks.getOrPut(name.trimEnd('?').trim().lowercase()) { NameAsk(name.replaceFirstChar { it.uppercase() }, hits) }
+        }
+    }
+    listed.forEach { take(it, true) }
+    led.forEach { take(it, false) }
+    for (id in guests.distinct()) people.firstOrNull { it.id == id && it.tierId != null && !it.skipped }?.let { found[it.id] = it }
+    // A name already settled another way (the title rules, a guest) is not asked about.
+    val open = asks.values.filter { a -> a.candidates.none { it.id in found } }
+    return if (found.isEmpty() && open.isEmpty()) null else EventPeople(found.values.toList(), kind, open)
+}
+
+// ---- WhatsApp and Instagram calls, from their notifications ----
+
+/** What a WhatsApp or Instagram call notification says. CONNECTED: a call under way (it has a timer). */
+enum class CallNote { RINGING, CALLING, CONNECTED, MISSED }
+
+private val missedCall = Regex("""\bmissed\b.*\bcalls?\b""", RegexOption.IGNORE_CASE)
+private val manyMissed = Regex("""^\d+\s+missed""", RegexOption.IGNORE_CASE)
+private val incomingCall = Regex("""\b(incoming|is calling you|calling you)\b""", RegexOption.IGNORE_CASE)
+private val ongoingCall = Regex("""\b(ongoing|on a call|in call)\b|\b\d{1,2}:\d{2}\b""", RegexOption.IGNORE_CASE)
+private val groupCall = Regex("""\bgroup\b""", RegexOption.IGNORE_CASE)
+
+/**
+ * Reads a notification from WhatsApp or Instagram as a call, or null if it is not one. [isCall]: Android marks it
+ * a call (category, CallStyle or a channel named for calls). [isMessage]: it is a chat message, whose text is
+ * someone's words and is never taken for a call ("sorry I missed your call"). [timer]: it shows a running
+ * chronometer. [actions]: its button labels. Summaries such as "3 missed calls" give null. Group calls are
+ * read like any other; [isGroupCall] tells them apart.
+ */
+fun callNote(isCall: Boolean, isMessage: Boolean, title: String, text: String, timer: Boolean, actions: List<String>): CallNote? {
+    if (isMessage && !isCall) return null
+    val all = "$title $text"
+    if (manyMissed.containsMatchIn(title)) return null
+    if (missedCall.containsMatchIn(all)) return CallNote.MISSED
+    if (!isCall) return null
+    return when {
+        timer || ongoingCall.containsMatchIn(text) -> CallNote.CONNECTED
+        incomingCall.containsMatchIn(all) || actions.any { it.equals("answer", true) || it.equals("accept", true) } -> CallNote.RINGING
+        else -> CallNote.CALLING
+    }
+}
+
+/** A call notification about a group ("Ongoing group voice call"), whose title is the group's name, not a person's. */
+fun isGroupCall(title: String, text: String): Boolean = groupCall.containsMatchIn("$title $text")
+
 // ---- Matching a WhatsApp or Instagram name to a contact ----
 
 private val MARKS = Regex("""\p{M}+""")

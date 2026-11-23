@@ -299,6 +299,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Answers "who was there?" for one event: the plans of people who came count as done (and log the
+     * contact), the rest as not happened, and anyone added is logged at the same time.
+     */
+    fun answerPlans(key: String, plans: List<Plan>, came: Set<Long>, added: List<Long>) = viewModelScope.launch(Dispatchers.IO) {
+        val q = dev.pcrm.data.EventAsks.all(getApplication())[key]
+        for (plan in plans) repo.closePlan(plan.id, plan.personId in came)
+        val kind = plans.firstOrNull()?.kind ?: q?.kind ?: dev.pcrm.data.PlanKind.HANGOUT
+        val at = plans.firstOrNull()?.at ?: q?.at ?: System.currentTimeMillis()
+        val channel = if (kind == dev.pcrm.data.PlanKind.CALL) dev.pcrm.data.Channel.CALL else dev.pcrm.data.Channel.IN_PERSON
+        for (id in added.distinct()) if (plans.none { it.personId == id }) {
+            repo.logContact(id, channel, minOf(at, System.currentTimeMillis()), dev.pcrm.data.Source.MANUAL, durationSec = q?.durationSec)
+        }
+        dev.pcrm.data.EventAsks.remove(getApplication(), key)
+    }
+
     // ---- Reminders you set ----
 
     fun saveNudge(n: dev.pcrm.data.Nudge, name: String) = viewModelScope.launch(Dispatchers.IO) {

@@ -31,7 +31,12 @@ object Reminders {
     const val DATES = "n_dates"
     const val DIGEST = "n_digest"
     const val OVERDUE = "n_overdue"
-    val defaults = mapOf(AFTER_CALL to true, INCOMING to true, DATES to true, DIGEST to false, OVERDUE to true)
+    const val PLANS = "n_plans"
+    const val AUTO = "n_auto"
+    val defaults = mapOf(AFTER_CALL to true, INCOMING to true, DATES to true, DIGEST to false, OVERDUE to true, PLANS to true, AUTO to true)
+    /** The newest automatically logged entry you have confirmed (or that came before this check existed). */
+    private const val AUTO_SEEN = "n_auto_seen"
+    private const val PLANS_ASKED = "n_plans_asked"
     private const val OVERDUE_GROUP = "dev.pcrm.overdue"
 
     private const val DAY_DONE = "n_day"
@@ -61,6 +66,8 @@ object Reminders {
                 channel(DATES, "Birthdays and dates", NotificationManager.IMPORTANCE_DEFAULT),
                 channel(DIGEST, "Morning summary", NotificationManager.IMPORTANCE_LOW),
                 channel(OVERDUE, "Overdue people", NotificationManager.IMPORTANCE_LOW),
+                channel(PLANS, "Did it happen?", NotificationManager.IMPORTANCE_DEFAULT),
+                channel(AUTO, "Logged automatically", NotificationManager.IMPORTANCE_LOW),
                 // The one channel with the phone's sound: you asked to be reminded at that moment.
                 NotificationChannel(Nudges.CHANNEL, "Reminders you set", NotificationManager.IMPORTANCE_HIGH),
             )
@@ -202,5 +209,136 @@ object Reminders {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.cancel("overdue:$personId", 1)
         if (nm.activeNotifications.none { it.tag?.startsWith("overdue:") == true && it.tag != "overdue:summary" }) nm.cancel("overdue:summary", 1)
+    }
+
+    /** One calendar event's open plans share a key, so the people at one dinner get one question. */
+    fun planKey(plan: dev.pcrm.data.Plan): String = plan.eventId?.let { "e$it:${plan.at}" } ?: "p${plan.uid}"
+
+    /**
+     * Once a plan or picked-up calendar event is over: "Did Dinner happen?" with who it was with, and any
+     * name the event left unclear as a question ("Which Aditi: Gunnia or Purohit?", "Who's Abi?"). With
+     * nothing to ask: Yes logs everyone, No logs no one. With one name to settle between two people, those
+     * two are the buttons (each also says yes for everyone else). Who came? opens a sheet for the rest.
+     * Each event is asked about once; the notification goes away when it is answered anywhere.
+     */
+    suspend fun planCheck(ctx: Context, now: Long = System.currentTimeMillis()) {
+        if (!allowed(ctx)) return
+        val repo = Repo.get(ctx)
+        val people = repo.dao.peopleNow().associateBy { it.id }
+        val plans = repo.dao.plansNow().filter {
+            it.state == dev.pcrm.data.PlanState.OPEN && it.endAt <= now && it.endAt > now - dev.pcrm.data.PLAN_ASK_DAYS * 24 * 60 * 60_000L
+        }.groupBy { planKey(it) }
+        val questions = dev.pcrm.data.EventAsks.all(ctx).filterValues { it.end <= now }
+        val open = plans.keys + questions.keys
+        val nm = manager(ctx)
+        // Answered in the app or on the computer: take the question away.
+        nm.activeNotifications.filter { it.tag?.startsWith("plan:") == true && it.tag!!.removePrefix("plan:") !in open }.forEach { nm.cancel(it.tag, it.id) }
+        val asked = prefs(ctx).getStringSet(PLANS_ASKED, emptySet())!!.filter { it in open }.toMutableSet()
+        if (isOn(ctx, PLANS)) for (key in open) {
+            if (key in asked) continue
+            val group = plans[key].orEmpty()
+            val q = questions[key]
+            val title = group.minByOrNull { it.id }?.title ?: q!!.title
+            val at = group.minByOrNull { it.id }?.at ?: q!!.at
+            val names = group.mapNotNull { people[it.personId]?.name?.substringBefore(' ') }
+            val ids = group.map { it.id }.toLongArray()
+            val asks = q?.asks.orEmpty()
+            val lines = asks.map { a ->
+                val c = a.candidates.mapNotNull { people[it] }
+                when (c.size) {
+                    0 -> "Who's ${a.name}?"
+                    1 -> "Was ${c[0].name} there?"
+                    else -> "Which ${a.name}: " + c.joinToString(" or ") { it.name.substringAfter(' ', it.name) } + "?"
+                }
+            }
+            val length = q?.durationSec?.let { d -> " · " + if (d < 60) "${d}s" else "${d / 60} min" }.orEmpty()
+            val text = listOfNotNull(
+                (if (names.isEmpty()) "" else "With " + names.joinToString(", ") + " · ") + dev.pcrm.ui.planWhen(at, now) + length,
+                if (q?.group != null) "Who was on it?" else null,
+            ).plus(lines).joinToString("\n")
+            val sheet = activity(ctx, LogActivity.planIntent(ctx, key, ids))
+            val b = builder(ctx, PLANS, if (q?.group != null) title else "Did \u201c$title\u201d happen?", text)
+                .setContentIntent(sheet)
+                .setAutoCancel(false)
+            val only = asks.singleOrNull()?.candidates?.mapNotNull { people[it] }
+            when {
+                asks.isEmpty() && q?.group == null -> {
+                    b.addAction(Notification.Action.Builder(null, if (group.size == 1) "Yes" else "Yes, all", PlanActions.answer(ctx, key, ids, true)).build())
+                    b.addAction(Notification.Action.Builder(null, "Who came?", sheet).build())
+                    b.addAction(Notification.Action.Builder(null, "No", PlanActions.answer(ctx, key, ids, false)).build())
+                }
+                only != null && only.size in 1..2 -> {
+                    // The question is the buttons: tap who it was.
+                    only.forEach { p ->
+                        val label = if (only.size == 1) "Yes, ${p.name.substringBefore(' ')} too" else p.name
+                        b.addAction(Notification.Action.Builder(null, label, PlanActions.answer(ctx, key, ids, true, p.id)).build())
+                    }
+                    b.addAction(Notification.Action.Builder(null, "Someone else", sheet).build())
+                }
+                else -> {
+                    b.addAction(Notification.Action.Builder(null, if (q?.group != null) "Who was on it?" else "Who came?", sheet).build())
+                    b.addAction(Notification.Action.Builder(null, "No", PlanActions.answer(ctx, key, ids, false)).build())
+                }
+            }
+            nm.notify("plan:$key", 1, b.build())
+            asked += key
+        }
+        prefs(ctx).edit().putStringSet(PLANS_ASKED, asked).apply()
+    }
+
+    fun clearPlan(ctx: Context, key: String) = ctx.getSystemService(NotificationManager::class.java).cancel("plan:$key", 1)
+
+    /** Entries logged by themselves since you last confirmed, oldest first. */
+    suspend fun unconfirmed(ctx: Context): List<dev.pcrm.data.Interaction> {
+        val dao = Repo.get(ctx).dao
+        val p = prefs(ctx)
+        // The first time: everything already there counts as seen, so the history is not asked about.
+        if (!p.contains(AUTO_SEEN)) p.edit().putLong(AUTO_SEEN, dao.maxInteractionId()).apply()
+        return dao.autoSince(p.getLong(AUTO_SEEN, 0))
+    }
+
+    fun confirmAuto(ctx: Context, upTo: Long) {
+        val p = prefs(ctx)
+        if (upTo > p.getLong(AUTO_SEEN, 0)) p.edit().putLong(AUTO_SEEN, upTo).apply()
+        manager(ctx).cancel("auto", 1)
+    }
+
+    /**
+     * After the app has logged something by itself (a call or SMS from the phone's log, a WhatsApp or Instagram
+     * message from its notification, a calendar event picked up as a plan): one quiet notification listing what
+     * was logged, with "Looks right" and Review, where wrong entries can be removed. It stays until confirmed and
+     * grows as more is logged, without alerting again. Calendar events are confirmed by [planCheck] instead.
+     */
+    suspend fun autoCheck(ctx: Context) {
+        if (!allowed(ctx) || !isOn(ctx, AUTO)) return
+        val items = unconfirmed(ctx)
+        val nm = manager(ctx)
+        if (items.isEmpty()) { nm.cancel("auto", 1); return }
+        val people = Repo.get(ctx).dao.peopleNow().associateBy { it.id }
+        val now = System.currentTimeMillis()
+        val lines = items.asReversed().map { autoLine(it, people[it.personId]?.name ?: "Someone", now) }
+        val upTo = items.maxOf { it.id }
+        val title = if (items.size == 1) "Logged 1 contact automatically" else "Logged ${items.size} contacts automatically"
+        val n = builder(ctx, AUTO, title, lines.take(3).joinToString("\n"))
+            .setStyle(Notification.InboxStyle().also { st -> lines.take(7).forEach { st.addLine(it) }; if (lines.size > 7) st.setSummaryText("+${lines.size - 7} more") })
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(false)
+            .setContentIntent(activity(ctx, LogActivity.reviewIntent(ctx)))
+            .addAction(Notification.Action.Builder(null, "Looks right", PlanActions.confirmAuto(ctx, upTo)).build())
+            .addAction(Notification.Action.Builder(null, "Review", activity(ctx, LogActivity.reviewIntent(ctx))).build())
+            .build()
+        nm.notify("auto", 1, n)
+    }
+
+    /** "Hana · WhatsApp received · Today 18:02". */
+    fun autoLine(i: dev.pcrm.data.Interaction, name: String, now: Long): String {
+        val what = when (i.direction) {
+            dev.pcrm.data.Direction.OUT -> if (i.channel == dev.pcrm.data.Channel.CALL) "you called" else "you wrote"
+            dev.pcrm.data.Direction.IN -> if (i.channel == dev.pcrm.data.Channel.CALL) "they called" else "they wrote"
+            else -> "missed call"
+        }
+        val app = if (i.channel == dev.pcrm.data.Channel.CALL && i.source == dev.pcrm.data.Source.NOTIFICATION) " (app)" else ""
+        val length = i.durationSec?.let { d -> " · " + if (d < 60) "${d}s" else "${d / 60} min" }.orEmpty()
+        return "$name · ${i.channel.label}$app $what$length · ${dev.pcrm.ui.planWhen(i.at, now)}"
     }
 }
