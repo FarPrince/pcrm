@@ -47,6 +47,8 @@ dependencies {
     // 1.5.0 carries the Material 3 Expressive components; the BOM still pins 1.4.0.
     implementation("androidx.compose.material3:material3:1.5.0-rc01")
     implementation("androidx.compose.material:material-icons-core:1.7.8")
+    // Outlined/filled pairs for the navigation bar and contact buttons; R8 drops the icons not used.
+    implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
 

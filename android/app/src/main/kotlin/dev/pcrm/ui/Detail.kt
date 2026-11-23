@@ -27,7 +27,13 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Chat
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material3.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,20 +63,68 @@ import dev.pcrm.data.queueOrder
 import dev.pcrm.data.suggestTier
 import dev.pcrm.data.nameMatches
 
+/**
+ * A screen opened from Home: a large title that shrinks into the bar as you scroll. With [small], the bar
+ * stays small and [titleAlpha] fades its title in, for a screen whose own header already shows the name.
+ */
 @Composable
-fun SubScreen(vm: AppViewModel, title: String, actions: @Composable RowScope.() -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
+fun SubScreen(
+    vm: AppViewModel,
+    title: String,
+    actions: @Composable RowScope.() -> Unit = {},
+    small: Boolean = false,
+    titleAlpha: () -> Float = { 1f },
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    val back: @Composable () -> Unit = {
+        IconButton(onClick = { vm.back() }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+    }
+    val bar = if (small) TopAppBarDefaults.pinnedScrollBehavior() else TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
+        modifier = Modifier.nestedScroll(bar.nestedScrollConnection),
         topBar = {
-            TopAppBar(
-                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = {
-                    IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+            if (small) TopAppBar(
+                title = {
+                    Text(
+                        title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLargeEmphasized,
+                        modifier = Modifier.graphicsLayer { alpha = titleAlpha() },
+                    )
                 },
-                actions = actions,
+                navigationIcon = back, actions = actions, scrollBehavior = bar,
+            ) else MediumFlexibleTopAppBar(
+                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = back, actions = actions, scrollBehavior = bar,
             )
         },
         content = content,
     )
+}
+
+/** Call, SMS, WhatsApp and Instagram as one connected group, each with its icon above its name. */
+@Composable
+fun ContactActions(person: Person, number: String?, height: androidx.compose.ui.unit.Dp = 64.dp, onGo: (Channel) -> Unit) {
+    val items = listOf(
+        Triple(Channel.CALL, Icons.Outlined.Call, number != null),
+        Triple(Channel.SMS, Icons.Outlined.Sms, number != null),
+        Triple(Channel.WHATSAPP, Icons.Outlined.Chat, number != null),
+        Triple(Channel.INSTAGRAM, Icons.Outlined.PhotoCamera, !person.igUsername.isNullOrBlank()),
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        items.forEachIndexed { i, (channel, icon, enabled) ->
+            val inner: @Composable RowScope.() -> Unit = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Text(channel.label, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            val mod = Modifier
+                .weight(if (channel == Channel.WHATSAPP || channel == Channel.INSTAGRAM) 1.25f else 1f)
+                .height(height)
+            val pad = PaddingValues(horizontal = 2.dp)
+            if (i == 0) Button(onClick = { onGo(channel) }, enabled = enabled, shapes = connectedShapes(i, items.size), contentPadding = pad, modifier = mod, content = inner)
+            else FilledTonalButton(onClick = { onGo(channel) }, enabled = enabled, shapes = connectedShapes(i, items.size), contentPadding = pad, modifier = mod, content = inner)
+        }
+    }
 }
 
 // ---- Contact detail ----
@@ -86,8 +140,12 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
     val person = people.firstOrNull { it.id == id }
     var tierDialog by remember { mutableStateOf(false) }
     var cadenceDialog by remember { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // The name moves up into the bar as the big header scrolls away.
+    val headerPx = with(density) { 72.dp.toPx() }
 
-    SubScreen(vm, "Contact", actions = {
+    SubScreen(vm, person?.name ?: "Contact", small = true, titleAlpha = { (scroll.value / headerPx).coerceIn(0f, 1f) }, actions = {
         if (person?.lookupKey != null) {
             TextButton(onClick = {
                 val uri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_LOOKUP_URI, person.lookupKey)
@@ -110,7 +168,7 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
         Column(
             Modifier
                 .padding(pad)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 96.dp),
         ) {
@@ -118,12 +176,12 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                 Avatar(person.name, tier?.color, 84.dp, emphasis = true, photo = person.photoUri, modifier = Modifier.sharedAvatar(from))
                 Spacer(Modifier.width(16.dp))
                 Column {
-                    Text(person.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Text(person.name, style = MaterialTheme.typography.headlineMediumEmphasized)
                     if (person.nickname.isNotBlank()) Text(
                         "“${person.nickname}”", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(4.dp))
-                    Surface(onClick = { tierDialog = true }, shape = RoundedCornerShape(8.dp)) { TierChip(tier) }
+                    Surface(onClick = { tierDialog = true }, shape = RoundedCornerShape(Corner.sm)) { TierChip(tier) }
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "Last contacted ${lastContacted(person, now)}" + if (late > 0) " · ${late}d late" else "",
@@ -134,35 +192,7 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
             }
 
             Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-                val pad4 = PaddingValues(horizontal = 4.dp)
-                Button(
-                    onClick = { vm.contactVia(ctx, person, Channel.CALL, number) }, enabled = number != null,
-                    shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp, topEnd = 6.dp, bottomEnd = 6.dp),
-                    contentPadding = pad4, modifier = Modifier
-                        .weight(1f)
-                        .height(56.dp),
-                ) { Text("Call", maxLines = 1) }
-                FilledTonalButton(
-                    onClick = { vm.contactVia(ctx, person, Channel.SMS, number) }, enabled = number != null,
-                    shape = RoundedCornerShape(6.dp), contentPadding = pad4, modifier = Modifier
-                        .weight(1f)
-                        .height(56.dp),
-                ) { Text("SMS", maxLines = 1) }
-                FilledTonalButton(
-                    onClick = { vm.contactVia(ctx, person, Channel.WHATSAPP, number) }, enabled = number != null,
-                    shape = RoundedCornerShape(6.dp), contentPadding = pad4, modifier = Modifier
-                        .weight(1.3f)
-                        .height(56.dp),
-                ) { Text("WhatsApp", maxLines = 1) }
-                FilledTonalButton(
-                    onClick = { vm.contactVia(ctx, person, Channel.INSTAGRAM, number) }, enabled = !person.igUsername.isNullOrBlank(),
-                    shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 24.dp, bottomEnd = 24.dp),
-                    contentPadding = pad4, modifier = Modifier
-                        .weight(1.3f)
-                        .height(56.dp),
-                ) { Text("Instagram", maxLines = 1) }
-            }
+            ContactActions(person, number) { vm.contactVia(ctx, person, it, number) }
             Text(
                 "Opening WhatsApp or Instagram from here counts as contact. Calls and SMS are read from the phone's logs.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -174,12 +204,12 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
             SectionTitle("Next time")
             OutlinedTextField(
                 value = nextTime, onValueChange = { v -> nextTime = v; vm.edit(id) { it.copy(nextTime = v) } },
-                placeholder = { Text("Something to bring up") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                placeholder = { Text("Something to bring up") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Corner.lg),
             )
             SectionTitle("Notes")
             OutlinedTextField(
                 value = note, onValueChange = { v -> note = v; vm.edit(id) { it.copy(note = v) } },
-                placeholder = { Text("Private notes") }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                placeholder = { Text("Private notes") }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Corner.lg),
             )
 
             SectionTitle("Reminders")
@@ -193,7 +223,7 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                         ?: "Your usual rhythm · too little history yet, so ${tier?.let { t -> "same as ${t.name}" } ?: "no reminders"}"
                     else -> "${cadenceLabel(own)} · just for ${firstName(person.name)}"
                 } + (person.rhythmDays?.let { "\nYou usually talk every ${if (it == 1) "day" else "$it days"}" } ?: ""),
-                trailing = { Text("Change", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) },
+                trailing = { TextButton(onClick = { cadenceDialog = true }, shapes = ButtonDefaults.shapes()) { Text("Change") } },
             )
             val paused = now < person.pausedUntil
             SegRow(
@@ -260,7 +290,7 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                         Text("${dayLabel(h.at, now)} ${clock(h.at)}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         // Entries you created (opening a chat, logging by hand) can be removed; phone records cannot.
                         if (h.source == Source.TAP || h.source == Source.MANUAL) {
-                            IconButton(onClick = { vm.deleteInteraction(h.id) }) {
+                            IconButton(onClick = { vm.deleteInteraction(h.id) }, shapes = IconButtonDefaults.shapes()) {
                                 Icon(Icons.Default.Close, contentDescription = "Remove this ${h.channel.label} entry")
                             }
                         }
@@ -269,8 +299,8 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
             }
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { vm.logTarget = LogTarget(id) }, modifier = Modifier.weight(1f)) { Text("Log contact", maxLines = 1) }
-                FilledTonalButton(onClick = { vm.logTarget = LogTarget(id, toReply = true) }, modifier = Modifier.weight(1f)) { Text("I need to reply", maxLines = 1) }
+                Button(onClick = { vm.logTarget = LogTarget(id) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Text("Log contact", maxLines = 1) }
+                FilledTonalButton(onClick = { vm.logTarget = LogTarget(id, toReply = true) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Text("I need to reply", maxLines = 1) }
             }
         }
         if (tierDialog) {
@@ -290,7 +320,7 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                             Surface(onClick = {
                                 cadenceDialog = false
                                 vm.edit(id) { it.copy(cadenceDays = days) }
-                            }, color = androidx.compose.ui.graphics.Color.Transparent, shape = RoundedCornerShape(12.dp)) {
+                            }, color = androidx.compose.ui.graphics.Color.Transparent, shape = RoundedCornerShape(Corner.md)) {
                                 Row(
                                     Modifier
                                         .fillMaxWidth()
@@ -336,15 +366,15 @@ fun NoteSheet(vm: AppViewModel, personId: Long, onClose: () -> Unit) {
             if (person == null) return@Column
             var nextTime by remember(personId) { mutableStateOf(person.nextTime) }
             var note by remember(personId) { mutableStateOf(person.note) }
-            Text(person.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(person.name, style = MaterialTheme.typography.headlineSmallEmphasized)
             OutlinedTextField(
                 value = nextTime, onValueChange = { v -> nextTime = v; vm.edit(personId) { it.copy(nextTime = v) } },
                 label = { Text("Next time") }, placeholder = { Text("Something to bring up") },
-                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Corner.lg),
             )
             OutlinedTextField(
                 value = note, onValueChange = { v -> note = v; vm.edit(personId) { it.copy(note = v) } },
-                label = { Text("Notes") }, minLines = 3, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                label = { Text("Notes") }, minLines = 3, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Corner.lg),
             )
             Text("Saved as you type.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Done") }
@@ -429,7 +459,7 @@ fun LogSheet(vm: AppViewModel, target: LogTarget, quick: Boolean = false, onClos
                     }
                     if (i == 0) Button(onClick = act, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(p.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(p.name, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(what, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                         }
                     } else FilledTonalButton(onClick = act, modifier = Modifier.fillMaxWidth()) { Text("…or ${p.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -437,7 +467,7 @@ fun LogSheet(vm: AppViewModel, target: LogTarget, quick: Boolean = false, onClos
                 val shown = if (phrase != null) emptyList() else people.filter { dev.pcrm.data.nameHit(it, q) }
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(shown, key = { it.id }) { p ->
-                        Surface(onClick = { personId = p.id }, shape = RoundedCornerShape(12.dp)) {
+                        Surface(onClick = { personId = p.id }, shape = RoundedCornerShape(Corner.md)) {
                             Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -456,7 +486,7 @@ fun LogSheet(vm: AppViewModel, target: LogTarget, quick: Boolean = false, onClos
                     Avatar(person.name, tier?.color, 52.dp, emphasis = true, photo = person.photoUri)
                     Spacer(Modifier.width(12.dp))
                     Column {
-                        Text(person.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text(person.name, style = MaterialTheme.typography.headlineSmallEmphasized)
                         Text(
                             "${tier?.name ?: "No tier"} · last contacted ${lastContacted(person, now)}",
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -466,27 +496,7 @@ fun LogSheet(vm: AppViewModel, target: LogTarget, quick: Boolean = false, onClos
                 if (quick) {
                     val number = allPhones.firstOrNull { it.personId == person.id }?.number
                     Text("Contact now", style = MaterialTheme.typography.titleMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-                        val pad4 = PaddingValues(horizontal = 4.dp)
-                        val go = { c: Channel -> vm.contactVia(ctx, person, c, number); onClose() }
-                        Button(
-                            onClick = { go(Channel.CALL) }, enabled = number != null, contentPadding = pad4, modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 6.dp, bottomEnd = 6.dp),
-                        ) { Text("Call", maxLines = 1) }
-                        FilledTonalButton(
-                            onClick = { go(Channel.SMS) }, enabled = number != null, contentPadding = pad4,
-                            shape = RoundedCornerShape(6.dp), modifier = Modifier.weight(1f),
-                        ) { Text("SMS", maxLines = 1) }
-                        FilledTonalButton(
-                            onClick = { go(Channel.WHATSAPP) }, enabled = number != null, contentPadding = pad4,
-                            shape = RoundedCornerShape(6.dp), modifier = Modifier.weight(1.3f),
-                        ) { Text("WhatsApp", maxLines = 1) }
-                        FilledTonalButton(
-                            onClick = { go(Channel.INSTAGRAM) }, enabled = !person.igUsername.isNullOrBlank(), contentPadding = pad4,
-                            shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp),
-                            modifier = Modifier.weight(1.3f),
-                        ) { Text("Instagram", maxLines = 1) }
-                    }
+                    ContactActions(person, number, height = 56.dp) { vm.contactVia(ctx, person, it, number); onClose() }
                     Text(
                         "Opening WhatsApp or Instagram is logged straight away. Calls and SMS are logged once the phone records them.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -496,7 +506,7 @@ fun LogSheet(vm: AppViewModel, target: LogTarget, quick: Boolean = false, onClos
                 OutlinedTextField(
                     value = next, onValueChange = { v -> next = v; vm.edit(person.id) { it.copy(nextTime = v) } },
                     label = { Text("Next time") }, placeholder = { Text("Something to bring up, or a note to yourself") },
-                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), maxLines = 3,
+                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Corner.lg), maxLines = 3,
                 )
                 Connected(listOf("I contacted them", "I need to reply"), mode, { mode = it })
                 Text(if (mode == 1) "Where they wrote" else if (quick) "Already contacted? How" else "How", style = MaterialTheme.typography.titleMedium)
@@ -570,7 +580,7 @@ fun MatchScreen(vm: AppViewModel) {
                 // Rule-based suggestions: contacts whose name looks like this one ("hana.k" finds Hana Kim).
                 val suggestions = remember(a.displayName, people) { nameMatches(a.displayName, people, max = 2) }
                 SegRow(
-                    index = i, count = toMatch.size,
+                    index = i, count = toMatch.size, modifier = Modifier.animateItem(),
                     leading = { Avatar(a.displayName, null) },
                     headline = a.displayName,
                     supporting = "${a.channel.label} · ${a.count} ${if (a.count == 1) "message" else "messages"} · ${age(a.lastAt, now)} ago",
@@ -667,7 +677,7 @@ private fun CadencePicker(days: Int, onPick: (Int) -> Unit) {
                     label = { Text("Days") }, singleLine = true, isError = text.isNotEmpty() && n == null,
                     suffix = { Text(if (n == 1) "day" else "days") },
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                    shape = RoundedCornerShape(16.dp), modifier = Modifier.focusRequester(focus),
+                    shape = RoundedCornerShape(Corner.lg), modifier = Modifier.focusRequester(focus),
                 )
             },
             confirmButton = { TextButton(enabled = n != null, onClick = { custom = false; n?.let(onPick) }) { Text("Set") } },
@@ -728,7 +738,7 @@ private fun TierColorPicker(color: Int, name: String, onPick: (Int) -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Avatar(name, value, 52.dp, emphasis = true)
                         Spacer(Modifier.width(12.dp))
-                        Surface(color = pbg, contentColor = pfg, shape = RoundedCornerShape(8.dp)) {
+                        Surface(color = pbg, contentColor = pfg, shape = RoundedCornerShape(Corner.sm)) {
                             Text(name, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                         }
                     }
@@ -740,7 +750,7 @@ private fun TierColorPicker(color: Int, name: String, onPick: (Int) -> Unit) {
                                 .fillMaxWidth()
                                 .padding(horizontal = 2.dp)
                                 .height(16.dp)
-                                .background(androidx.compose.ui.graphics.Brush.horizontalGradient(hueStops()), RoundedCornerShape(8.dp))
+                                .background(androidx.compose.ui.graphics.Brush.horizontalGradient(hueStops()), RoundedCornerShape(Corner.sm))
                         )
                         val clear = androidx.compose.ui.graphics.Color.Transparent
                         Slider(
@@ -787,7 +797,7 @@ fun TierEditorScreen(vm: AppViewModel, tierId: Long) {
             item {
                 OutlinedTextField(
                     value = name, onValueChange = { name = it; if (it.isNotBlank()) vm.save(tier.copy(name = it.trim())) },
-                    label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                    label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Corner.lg),
                 )
                 SectionTitle("Contact every")
                 CadencePicker(tier.cadenceDays) { vm.save(tier.copy(cadenceDays = it)) }
@@ -877,14 +887,16 @@ fun AssignScreen(vm: AppViewModel) {
                 OutlinedTextField(
                     value = q, onValueChange = { q = it }, singleLine = true,
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    placeholder = { Text("Search people") }, shape = RoundedCornerShape(28.dp),
+                    placeholder = { Text("Search people") }, shape = CircleShape,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 12.dp),
                 )
-                if (shown.isEmpty()) Text(
-                    if (q.isBlank()) "Everyone is sorted." else "No one matches.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp),
+                if (shown.isEmpty()) EmptyState(
+                    if (q.isBlank()) Icons.Default.Check else Icons.Default.Search,
+                    if (q.isBlank()) "Everyone is sorted" else "No one matches",
+                    if (q.isBlank()) "Everyone has a tier or has been skipped." else "Try part of a name or a nickname.",
+                    shape = if (q.isBlank()) MaterialShapes.Sunny else MaterialShapes.Clover4Leaf,
                 )
             }
             itemsIndexed(shown, key = { _, p -> p.id }) { i, p ->
@@ -929,7 +941,7 @@ fun AssignScreen(vm: AppViewModel) {
                     SegRow(
                         index = 0, count = if (showSkipped) skipped.size + 1 else 1, onClick = { showSkipped = !showSkipped },
                         headline = "Skipped · ${skipped.size}", supporting = "Not in a tier, no reminders",
-                        trailing = { Text(if (showSkipped) "Hide" else "Show", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) },
+                        trailing = { TextButton(onClick = { showSkipped = !showSkipped }) { Text(if (showSkipped) "Hide" else "Show") } },
                     )
                 }
                 if (showSkipped) itemsIndexed(skipped, key = { _, p -> "s${p.id}" }) { i, p ->

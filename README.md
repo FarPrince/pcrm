@@ -30,7 +30,9 @@ Not checked anywhere yet:
 - **GitHub sync against a real repository.** The encryption, the phone's GitHub calls (against a stand-in
   server) and the computer's git side (against a local repository) are covered by tests, and the phone
   was seen reaching GitHub and rejecting a made-up token. No real upload has been done yet.
-- Export to JSON and CSV was not opened and inspected.
+- **Restoring a backup onto a freshly installed phone.** Backup and restore were tested on the emulator
+  (saving a backup, restoring it again) and on the computer (restoring the phone's backup into an empty
+  folder), but not by wiping the phone and restoring. The CSV export was not opened and inspected.
 - **Background import and reminders on the real phone.** On the emulator the "next time" line appeared
   while a contact rang, the note prompt appeared after the call, and a birthday notice was posted.
   Whether One UI's battery saving delays the background import, and how the ringing notice looks

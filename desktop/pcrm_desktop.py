@@ -277,8 +277,12 @@ def snapshot(ops):
     st = State(None)
     for op in ops:
         st.apply(op)
+    return snapshot_of(st.entities)
+
+
+def snapshot_of(entities):
     out = []
-    for id_, e in st.entities.items():
+    for id_, e in entities.items():
         by_stamp = {}
         for k, (v, ts, dev) in e["f"].items():
             by_stamp.setdefault((ts, dev), {})[k] = v
@@ -401,6 +405,42 @@ class State:
                 pass
         if missing:
             self.github.publish(missing)
+
+    # ---- backups ----
+
+    def backup(self):
+        """Everything known, the phone's settings included, as the same backup file the phone makes."""
+        with self.lock:
+            self.reload()
+            order = "tpaiems"
+            ops = sorted(snapshot_of(self.entities), key=lambda o: (order.find(o["id"][0]), o["id"], o["ts"]))
+        head = json.dumps({"format": BACKUP_FORMAT, "version": 1, "exportedAt": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+                           "device": DEVICE}, ensure_ascii=False)[:-1]
+        lines = ",\n".join(json.dumps(o, ensure_ascii=False, separators=(",", ":")) for o in ops)
+        return f'{head}, "records": [\n{lines}\n]}}\n'.encode()
+
+    def restore(self, ops):
+        """Merges a backup's records; the ones that make a difference are written to this computer's change file
+        (and GitHub), so the phone gets them too. Returns how many records were added or changed."""
+        with self.lock:
+            self.reload()
+            lines, ids = [], set()
+            for op in ops:
+                if self.apply(op):
+                    lines.append(json.dumps(op, ensure_ascii=False, separators=(",", ":")))
+                    ids.add(op["id"])
+            if lines:
+                self.folder.mkdir(parents=True, exist_ok=True)
+                path = self.folder / f"changes-{DEVICE}.jsonl"
+                with open(path, "a", encoding="utf-8") as fh:
+                    fh.write("\n".join(lines) + "\n")
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                if self.github:
+                    self.github.publish(lines)
+                self.seen = {}  # read everything again
+                self.reload()
+            return len(ids)
 
     # ---- the view the page shows ----
 
@@ -724,6 +764,41 @@ def check(state, changes):
     return out
 
 
+BACKUP_FORMAT = "pcrm-backup"
+
+
+def parse_backup(body):
+    """The records of a backup file, checked; raises ValueError with a message for the page."""
+    try:
+        root = json.loads(body)
+    except ValueError:
+        raise ValueError("This is not a PCRM backup.")
+    if not isinstance(root, dict) or root.get("format") != BACKUP_FORMAT:
+        if isinstance(root, dict) and "people" in root and "exportedAt" in root:
+            raise ValueError("This is an export from an older version, which cannot be restored. Make a new backup.")
+        raise ValueError("This is not a PCRM backup.")
+    if not isinstance(root.get("version"), int) or root["version"] > 1:
+        raise ValueError("This backup is from a newer version of PCRM. Update this program first.")
+    records = root.get("records")
+    if not isinstance(records, list):
+        raise ValueError("This backup has no records in it.")
+    ops = []
+    for r in records:
+        if not (isinstance(r, dict) and isinstance(r.get("ts"), int) and not isinstance(r.get("ts"), bool) and isinstance(r.get("dev"), str)
+                and len(r["dev"]) <= 64 and isinstance(r.get("id"), str) and re.fullmatch(r"[tpiames]:[A-Za-z0-9_:\-]{1,120}", r["id"])):
+            continue
+        f = r.get("f") or {}
+        if not isinstance(f, dict) or not all(isinstance(k, str) and (v is None or isinstance(v, (str, int, bool, float))) for k, v in f.items()):
+            continue
+        op = {"ts": r["ts"], "dev": r["dev"], "id": r["id"]}
+        if r.get("del") is True:
+            op["del"] = True
+        if f:
+            op["f"] = f
+        ops.append(op)
+    return ops
+
+
 class Handler(BaseHTTPRequestHandler):
     state: State = None
     allowed_hosts = set()
@@ -764,6 +839,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(200, data, "image/jpeg", "private, max-age=31536000, immutable")
             else:
                 self.send(404, {"error": "no photo"})
+        elif path == "/api/backup":
+            data = self.state.backup()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Disposition", f'attachment; filename="pcrm-backup-{dt.date.today().isoformat()}.json"')
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(data)
         elif path == "/api/history":
             m = re.fullmatch(r"person=(p:[A-Za-z0-9_\-]{1,80})", query.replace("%3A", ":"))
             self.send(200, self.state.history(m.group(1)) if m else [])
@@ -776,8 +861,17 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if origin is not None and origin.split("://")[-1] not in self.allowed_hosts:
             return self.send(403, {"error": "forbidden"})
-        if self.path != "/api/ops" or "application/json" not in (self.headers.get("Content-Type") or ""):
+        if self.path not in ("/api/ops", "/api/restore") or "application/json" not in (self.headers.get("Content-Type") or ""):
             return self.send(404, {"error": "not found"})
+        if self.path == "/api/restore":
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if length > 200_000_000:
+                    raise ValueError("That file is too large to be a backup.")
+                n = self.state.restore(parse_backup(self.rfile.read(length)))
+                return self.send(200, {"restored": n})
+            except (ValueError, OSError) as e:
+                return self.send(400, {"error": str(e)})
         try:
             length = int(self.headers.get("Content-Length") or 0)
             if length > 2_000_000:

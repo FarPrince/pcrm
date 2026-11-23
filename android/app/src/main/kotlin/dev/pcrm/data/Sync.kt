@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
+import org.json.JSONObject
 
 data class SyncStatus(
     val folder: String? = null,
@@ -37,6 +38,9 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
     val status = MutableStateFlow(
         SyncStatus(folder = folderName(), lastAt = prefs.getLong(KEY_LAST, 0), github = GitHubStatus(repo = gitHubRepo(), lastAt = prefs.getLong(KEY_GH_LAST, 0)))
     )
+
+    /** Goes up whenever settings arrive from a backup or another device, so the screen can show them. */
+    val settingsChanged = MutableStateFlow(0)
 
     val device: String
         get() = prefs.getString(KEY_DEVICE, null) ?: ("phone-" + newUid().take(4)).also { prefs.edit().putString(KEY_DEVICE, it).apply() }
@@ -224,19 +228,7 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
     private suspend fun push(st: SyncState, dir: DocumentFile?, existing: DocumentFile?, name: String, toGitHub: Boolean): Int {
         val ops = st.diff(current(), System.currentTimeMillis(), device) { it.startsWith("t:") || it.startsWith("i:") }
         if (ops.isEmpty()) return 0
-        if (dir != null) {
-            val text = ops.joinToString("") { it.toJson() + "\n" }.toByteArray()
-            val file = existing ?: dir.createFile("application/octet-stream", name)
-                ?: throw IllegalStateException("Could not create $name in the sync folder.")
-            val appended = runCatching {
-                ctx.contentResolver.openOutputStream(file.uri, "wa")!!.use { it.write(text) }
-            }.isSuccess
-            if (!appended) {
-                // Some storage providers cannot append; rewrite the file with the new lines added.
-                val old = ctx.contentResolver.openInputStream(file.uri)?.use { it.readBytes() } ?: ByteArray(0)
-                ctx.contentResolver.openOutputStream(file.uri, "wt")!!.use { it.write(old + text) }
-            }
-        }
+        if (dir != null) append(dir, existing, name, ops.joinToString("") { it.toJson() + "\n" }.toByteArray())
         // Only once the lines are safely in the file, and queued for GitHub, are they treated as published.
         db.withTransaction {
             if (toGitHub) dao.addOutbox(ops.map { Outbox(line = it.toJson()) })
@@ -244,6 +236,19 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
             save(st, ops.map { it.id })
         }
         return ops.size
+    }
+
+    private fun append(dir: DocumentFile, existing: DocumentFile?, name: String, text: ByteArray) {
+        val file = existing ?: dir.createFile("application/octet-stream", name)
+            ?: throw IllegalStateException("Could not create $name in the sync folder.")
+        val appended = runCatching {
+            ctx.contentResolver.openOutputStream(file.uri, "wa")!!.use { it.write(text) }
+        }.isSuccess
+        if (!appended) {
+            // Some storage providers cannot append; rewrite the file with the new lines added.
+            val old = ctx.contentResolver.openInputStream(file.uri)?.use { it.readBytes() } ?: ByteArray(0)
+            ctx.contentResolver.openOutputStream(file.uri, "wt")!!.use { it.write(old + text) }
+        }
     }
 
     /** Everything this device holds, as record id to field values. */
@@ -291,6 +296,10 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
         for (m in dao.marksNow()) {
             val uid = personUid[m.personId] ?: continue
             out["m:$uid:${m.kind.name}" + (if (m.ref.isEmpty()) "" else ":${m.ref}")] = mapOf("dismissedAt" to m.dismissedAt, "snoozeUntil" to m.snoozeUntil)
+        }
+        // The app's settings travel as one record, so a backup or a new install brings them back.
+        out[SETTINGS_ID] = SETTINGS.associate { (key, default) ->
+            key to if (default is Boolean) prefs.getBoolean(key, default) else prefs.getString(key, null)
         }
         return out
     }
@@ -354,20 +363,24 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
     }
 
     /** Merges changes from elsewhere and writes the records that now differ into the app's own tables. */
-    private suspend fun merge(st: SyncState, ops: List<Op>): Int {
-        val changed = LinkedHashSet<String>()
-        for (op in ops) if (st.apply(op)) changed += op.id
+    private suspend fun merge(st: SyncState, ops: List<Op>): Int = mergeOps(st, ops).map { it.id }.toSet().size
+
+    /** [merge], returning the changes that made a difference. */
+    private suspend fun mergeOps(st: SyncState, ops: List<Op>): List<Op> {
+        val applied = ArrayList<Op>()
+        for (op in ops) if (st.apply(op)) applied += op
+        val changed = applied.mapTo(LinkedHashSet()) { it.id }
         if (changed.isNotEmpty()) {
             db.withTransaction {
                 // Tiers before people before accounts before interactions, so references resolve.
-                for (kind in listOf("t", "p", "a", "i", "m", "e")) {
+                for (kind in listOf("t", "p", "a", "i", "m", "e", "s")) {
                     changed.filter { it.startsWith("$kind:") }.forEach { id -> st.entities[id]?.let { materialize(st, id, it) } }
                 }
                 if (changed.any { it.startsWith("i:") }) dao.recomputeAllLast()
                 save(st, changed)
             }
         }
-        return changed.size
+        return applied
     }
 
     private fun SyncEntity.str(field: String): String? = value(field) as? String
@@ -514,6 +527,92 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
                 val kind = enumOrNull<PendingKind>(parts.getOrNull(1)) ?: return
                 dao.upsert(PendingMark(person.id, kind, e.num("dismissedAt"), e.num("snoozeUntil"), parts.getOrElse(2) { "" }))
             }
+
+            "s" -> {
+                if (id != SETTINGS_ID) return
+                prefs.edit().apply {
+                    for ((key, default) in SETTINGS) {
+                        val v = e.value(key)
+                        when {
+                            default is Boolean && v is Boolean -> putBoolean(key, v)
+                            default !is Boolean && v is String -> putString(key, v)
+                            default !is Boolean && v == null && e.fields.containsKey(key) -> remove(key)
+                        }
+                    }
+                }.commit()
+                settingsChanged.value++
+            }
+        }
+    }
+
+    // ---- Backups ----
+
+    /**
+     * Everything this app holds, settings included, as one JSON file: the same records sync uses, each with
+     * the time it last changed, so [restore] can merge the file back without duplicating anything.
+     * The GitHub token and passphrase are not in it.
+     */
+    suspend fun backup(): Pair<String, Int> = lock.withLock {
+        val st = load()
+        st.diff(current(), System.currentTimeMillis(), device) { it.startsWith("t:") || it.startsWith("i:") }.forEach { st.apply(it) }
+        val order = "tpaiems"
+        val ops = st.snapshot().sortedWith(compareBy<Op>({ order.indexOf(it.id[0]) }, { it.id }, { it.ts }))
+        val head = JSONObject().put("format", BACKUP_FORMAT).put("version", 1)
+            .put("exportedAt", java.time.Instant.now().toString()).put("device", device).toString().dropLast(1)
+        // One record per line keeps a large file readable and easy to compare.
+        val text = buildString {
+            append(head).append(",\"records\":[\n")
+            ops.forEachIndexed { i, op -> append(op.toJson()).append(if (i < ops.lastIndex) ",\n" else "\n") }
+            append("]}\n")
+        }
+        text to st.entities.count { it.value.deleted == null }
+    }
+
+    /**
+     * Merges a backup made by [backup] (on this phone, another one, or the computer) into what is here. Where
+     * both have changed the same thing, the later change wins, as with sync. Anything restored is passed on to
+     * the sync folder and GitHub, so other devices get it too. Returns how many records were added or changed.
+     */
+    suspend fun restore(text: String): Int {
+        val ops = parseBackup(text)
+        val restored = lock.withLock {
+            val st = state ?: load().also { state = it }
+            val repo = gitHubRepo()
+            val uri = folderUri()
+            val dir = uri?.let { DocumentFile.fromTreeUri(ctx, it) }
+            if (uri != null && (dir == null || !dir.canWrite())) throw IllegalStateException("The sync folder can no longer be opened. Choose it again, then restore.")
+            val own = "changes-$device.jsonl"
+            fun ownFile() = dir?.listFiles()?.firstOrNull { it.name == own }
+            // Never synced: the backup goes first, as a first sync takes the folder first. Otherwise what is here
+            // is recorded first, so changes made since the backup are kept.
+            val first = st.entities.isEmpty()
+            val changed = ArrayList<Op>()
+            if (first) changed += mergeOps(st, ops)
+            push(st, dir, ownFile(), own, repo != null)
+            if (!first) changed += mergeOps(st, ops)
+            if (changed.isNotEmpty()) {
+                if (dir != null) append(dir, ownFile(), own, changed.joinToString("") { it.toJson() + "\n" }.toByteArray())
+                if (repo != null) dao.addOutbox(changed.map { Outbox(line = it.toJson()) })
+            }
+            changed.map { it.id }.toSet().size
+        }
+        run()
+        return restored
+    }
+
+    private fun parseBackup(text: String): List<Op> {
+        val root = runCatching { JSONObject(text) }.getOrNull()
+            ?: throw IllegalArgumentException("This is not a PCRM backup.")
+        if (root.optString("format") != BACKUP_FORMAT) {
+            throw IllegalArgumentException(
+                if (root.has("people") && root.has("exportedAt")) "This is an export from an older version, which cannot be restored. Make a new backup."
+                else "This is not a PCRM backup."
+            )
+        }
+        if (root.optInt("version", 0) > 1) throw IllegalArgumentException("This backup is from a newer version of PCRM. Update the app first.")
+        val records = root.optJSONArray("records") ?: throw IllegalArgumentException("This backup has no records in it.")
+        return (0 until records.length()).mapNotNull { i ->
+            records.optJSONObject(i)?.let { Op.parse(it.toString()) }?.takeIf { it.id.matches(RECORD_ID) }
         }
     }
 
@@ -522,6 +621,13 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
         private const val PHOTO_PX = 96
         /** Shrunk photos by the contact photo's id, which changes when the photo does. Only used under [lock]. */
         private val photoCache = HashMap<Long, String>()
+        const val BACKUP_FORMAT = "pcrm-backup"
+        private val RECORD_ID = Regex("[tpiames]:[A-Za-z0-9_:\\-]{1,120}")
+        private const val SETTINGS_ID = "s:settings"
+        /** Settings kept in backups and sync, with their defaults; a String default of null means unset. */
+        private val SETTINGS: List<Pair<String, Any?>> = listOf(
+            "lock" to true, "swipeRight" to null, "swipeLeft" to null, "swipeDistance" to null, "cal_pick_up" to true,
+        )
         private const val KEY_FOLDER = "sync_folder"
         private const val KEY_DEVICE = "sync_device"
         private const val KEY_LAST = "sync_last"

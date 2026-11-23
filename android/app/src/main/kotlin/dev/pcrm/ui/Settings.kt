@@ -42,11 +42,28 @@ fun SettingsScreen(vm: AppViewModel) {
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) vm.setSyncFolder(uri)
     }
-    val saveJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) vm.export(uri, csv = false)
+    val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) vm.backup(uri)
     }
+    // Restoring asks once more after the file is chosen, as it cannot be undone.
+    var restoreFrom by remember { mutableStateOf<android.net.Uri?>(null) }
+    val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> restoreFrom = uri }
     val saveCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        if (uri != null) vm.export(uri, csv = true)
+        if (uri != null) vm.export(uri)
+    }
+    restoreFrom?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { restoreFrom = null },
+            title = { Text("Restore this backup?") },
+            text = {
+                Text(
+                    "Its people, tiers, history, plans and settings are merged into what is here. Where both changed the same thing, " +
+                        "the later change wins, and nothing is duplicated. If sync is on, your other devices get the restored data too. This cannot be undone."
+                )
+            },
+            confirmButton = { TextButton(onClick = { restoreFrom = null; vm.restore(uri) }) { Text("Restore") } },
+            dismissButton = { TextButton(onClick = { restoreFrom = null }) { Text("Cancel") } },
+        )
     }
     fun granted(p: String) = ctx.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
     val perms = listOf(
@@ -273,26 +290,44 @@ fun SettingsScreen(vm: AppViewModel) {
 
             SectionTitle("Protection")
             SegRow(
-                index = 0, count = 3, headline = "Lock the app",
+                index = 0, count = 1, headline = "Lock the app",
                 supporting = "Fingerprint, face or screen lock when you open it",
                 trailing = { Switch(checked = vm.lockEnabled, onCheckedChange = { vm.setLock(it) }) },
             )
+
+            SectionTitle("Backup")
             SegRow(
-                index = 1, count = 3, headline = "Export everything",
-                supporting = "One JSON file with people, tiers and history",
-                trailing = { FilledTonalButton(onClick = { saveJson.launch("pcrm-export.json") }) { Text("JSON") } },
+                index = 0, count = 3, headline = "Back up everything",
+                supporting = "People, tiers, all history, plans, reminders and settings in one file. " +
+                    "It is not encrypted, so keep it somewhere private. The GitHub token and passphrase are left out.",
+                trailing = {
+                    FilledTonalButton(onClick = { saveBackup.launch("pcrm-backup-${java.time.LocalDate.now()}.json") }, enabled = !vm.backupBusy, shapes = ButtonDefaults.shapes()) {
+                        Text("Back up")
+                    }
+                },
+            )
+            SegRow(
+                index = 1, count = 3, headline = "Restore from a backup",
+                supporting = vm.backupStatus.ifBlank { "A backup from this phone, another phone or the computer. It merges, so nothing is duplicated." },
+                supportingColor = if (vm.backupStatus.startsWith("Restore failed") || vm.backupStatus.startsWith("Backup failed")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                trailing = {
+                    if (vm.backupBusy) LoadingIndicator(Modifier.size(40.dp))
+                    else FilledTonalButton(onClick = { openBackup.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }, shapes = ButtonDefaults.shapes()) {
+                        Text("Restore")
+                    }
+                },
             )
             SegRow(
                 index = 2, count = 3, headline = "Export people",
-                supporting = if (vm.exportStatus.isBlank()) "A spreadsheet with one row per person" else vm.exportStatus,
-                trailing = { FilledTonalButton(onClick = { saveCsv.launch("pcrm-people.csv") }) { Text("CSV") } },
+                supporting = if (vm.exportStatus.isBlank()) "A spreadsheet with one row per person, for other apps. Not a backup." else vm.exportStatus,
+                trailing = { FilledTonalButton(onClick = { saveCsv.launch("pcrm-people.csv") }, shapes = ButtonDefaults.shapes()) { Text("CSV") } },
             )
 
             SectionTitle("Privacy")
             Text(
                 "Only who, when and which channel are stored. Message text is never read or saved. " +
                     "The data stays on this phone, in an encrypted database, and in your sync folder if you set one up. " +
-                    "Exports and the sync folder are plain files. The app only connects to the internet for GitHub sync, if you turn that on, and what it uploads is encrypted.",
+                    "Backups, exports and the sync folder are plain files. The app only connects to the internet for GitHub sync, if you turn that on, and what it uploads is encrypted.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp),
             )
         }

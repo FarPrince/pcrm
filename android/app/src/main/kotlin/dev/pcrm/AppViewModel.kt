@@ -33,7 +33,6 @@ import dev.pcrm.data.Source
 import dev.pcrm.data.Tier
 import dev.pcrm.data.UndoToken
 import dev.pcrm.data.exportCsv
-import dev.pcrm.data.exportJson
 import dev.pcrm.data.pendingItems
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -156,6 +155,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("swipeDistance", d.name).apply()
     }
 
+    /** Settings restored from a backup or brought by sync. */
+    private fun loadSettings() {
+        lockEnabled = prefs.getBoolean("lock", true)
+        swipeRight = enumValueOrNull<SwipeAction>(prefs.getString("swipeRight", null)) ?: SwipeAction.DONE
+        swipeLeft = enumValueOrNull<SwipeAction>(prefs.getString("swipeLeft", null)) ?: SwipeAction.SNOOZE_TOMORROW
+        swipeDistance = enumValueOrNull<SwipeDistance>(prefs.getString("swipeDistance", null)) ?: SwipeDistance.MEDIUM
+    }
+
+    init {
+        viewModelScope.launch { repo.sync.settingsChanged.collect { if (it > 0) loadSettings() } }
+    }
+
     /** Remembers the folder Syncthing shares and keeps the right to use it across restarts. */
     fun setSyncFolder(uri: Uri?) {
         val cr = getApplication<Application>().contentResolver
@@ -182,12 +193,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun syncNow() = viewModelScope.launch(Dispatchers.IO) { repo.sync.run() }
 
-    fun export(uri: Uri, csv: Boolean) = viewModelScope.launch(Dispatchers.IO) {
+    fun export(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
         exportStatus = runCatching {
-            val text = if (csv) dao.exportCsv() else dao.exportJson()
-            getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
-            "Export saved"
+            getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(dao.exportCsv().toByteArray()) }
+            "Spreadsheet saved"
         }.getOrElse { "Export failed: ${it.message}" }
+    }
+
+    /** What the last backup or restore did, shown under those rows in Settings. */
+    var backupStatus by mutableStateOf("")
+    var backupBusy by mutableStateOf(false)
+
+    fun backup(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
+        backupBusy = true
+        backupStatus = runCatching {
+            val (text, records) = repo.sync.backup()
+            getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
+            "Backup saved · $records records"
+        }.getOrElse { "Backup failed: ${it.message}" }
+        backupBusy = false
+    }
+
+    fun restore(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
+        backupBusy = true
+        backupStatus = runCatching {
+            val text = getApplication<Application>().contentResolver.openInputStream(uri)!!.use { it.readBytes() }.toString(Charsets.UTF_8)
+            val n = repo.sync.restore(text)
+            if (n == 0) "Nothing to restore: everything in that backup is already here" else "Restored · $n records added or updated"
+        }.getOrElse { "Restore failed: ${it.message}" }
+        backupBusy = false
     }
 
     fun open(s: Screen) {

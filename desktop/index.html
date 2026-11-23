@@ -42,6 +42,7 @@ nav{flex:1 1 220px;max-width:280px;padding:16px 12px;display:flex;flex-direction
 .sync.warn{background:var(--ec);color:var(--onec)}
 .sync b{display:block;font-size:14px;font-weight:600}
 .syncs{margin-top:20px}
+.bk{display:flex;gap:8px;margin-top:8px}.bk .btn{flex:1;text-decoration:none;padding:0 12px}
 .syncs>:first-child{border-top-left-radius:var(--lgp);border-top-right-radius:var(--lgp)}
 .syncs>:last-child{border-bottom-left-radius:var(--lgp);border-bottom-right-radius:var(--lgp)}
 main{flex:999 1 560px;min-width:0;background:var(--s);border-radius:var(--xl);margin:12px 12px 12px 0;padding:28px;display:flex;flex-direction:column;gap:24px}
@@ -175,6 +176,7 @@ applyScheme();
 <main id="main"></main>
 </div>
 <div id="toast" role="status"></div>
+<input type="file" id="restore-file" accept=".json,application/json" hidden>
 <script>
 'use strict';
 const DAY = 86400000;
@@ -381,7 +383,8 @@ function renderNav() {
   if (S.github && !failed) sync += S.github.error
     ? `<div class="sync warn"><b>GitHub sync is failing</b>${esc(S.github.error)}</div>`
     : `<div class="sync"><b>GitHub, encrypted</b>${esc(S.github.repo)}${S.github.lastAt ? ' · checked ' + (age(S.github.lastAt) === 'now' ? 'just now' : age(S.github.lastAt) + ' ago') : ''}</div>`;
-  $('nav').innerHTML = '<span class="brand" title="Press ? for keyboard shortcuts">Personal CRM</span>' + item('recent', 'Recent') + item('tiers', 'Tiers') + item('pending', 'Pending', S.pending.length) + item('people', 'People') + item('match', 'Match accounts', unmatched) + `<div class="syncs">${sync}</div>`;
+  $('nav').innerHTML = '<span class="brand" title="Press ? for keyboard shortcuts">Personal CRM</span>' + item('recent', 'Recent') + item('tiers', 'Tiers') + item('pending', 'Pending', S.pending.length) + item('people', 'People') + item('match', 'Match accounts', unmatched) + `<div class="syncs">${sync}</div>` +
+    `<div class="bk"><a class="btn ton" href="/api/backup" download title="People, tiers, all history, plans, reminders and the phone's settings in one file">Back up</a><button type="button" class="btn ton" data-restore title="Merge a backup from the phone or this computer">Restore</button></div>`;
   placeIndicator();
 }
 // The nav's indicator pill moves between items on the fast spatial spring; the first placement does not animate.
@@ -533,10 +536,27 @@ function vMatch() {
   return head('Match accounts') + `<div class="list">${out || '<p class="empty">WhatsApp and Instagram senders appear here once the phone has seen a message from them and synced.</p>'}</div>`;
 }
 
+// Restore: the chosen backup is merged in by the program, which passes it on to the phone through sync.
+$('restore-file').addEventListener('change', async () => {
+  const file = $('restore-file').files[0];
+  if (!file) return;
+  if (!confirm(`Restore ${file.name}?\n\nIts people, tiers, history, plans and settings are merged into what is here. Where both changed the same thing, the later change wins, and nothing is duplicated. The phone gets the restored data through sync. This cannot be undone.`)) return;
+  await flush();
+  let r, body;
+  try {
+    r = await fetch('/api/restore', {method:'POST', headers:{'Content-Type':'application/json'}, body: await file.text()});
+    body = await r.json();
+  } catch (e) { toast('Not restored: the PCRM program on this computer has stopped.'); return; }
+  if (!r.ok) { toast('Not restored: ' + (body.error || r.status)); return; }
+  toast(body.restored ? `Restored · ${body.restored} records added or updated` : 'Nothing to restore: everything in that backup is already here');
+  load();
+});
+
 document.addEventListener('click', async (ev) => {
-  const t = ev.target.closest('[data-go],[data-pick],[data-pickgo],[data-tier],[data-newtier],[data-reply],[data-log],[data-chat],[data-delix],[data-savetier],[data-deltier],[data-close],[data-color],[data-done],[data-dismiss],[data-flag],[data-link-clear],[data-link-to],[data-plan],[data-planyes],[data-planno],[data-seg],[data-hist]');
+  const t = ev.target.closest('[data-go],[data-pick],[data-pickgo],[data-tier],[data-newtier],[data-reply],[data-log],[data-chat],[data-delix],[data-savetier],[data-deltier],[data-close],[data-color],[data-done],[data-dismiss],[data-flag],[data-link-clear],[data-link-to],[data-plan],[data-planyes],[data-planno],[data-seg],[data-hist],[data-restore]');
   if (!t) return;
   const d = t.dataset;
+  if ('restore' in d) { $('restore-file').value = ''; $('restore-file').click(); return; }
   if (!t.closest('#editor')) await flush();
   if (d.go) { ev.preventDefault(); go(d.go); }
   else if (d.pick) pick(d.pick);

@@ -154,7 +154,7 @@ private fun LinkEventDialog(vm: AppViewModel, person: Person, onDismiss: () -> U
                 list.isEmpty() -> Text("No other events from yesterday to two weeks ahead.")
                 else -> LazyColumn(Modifier.heightIn(max = 380.dp)) {
                     items(list, key = { "${it.id}:${it.begin}" }) { ev ->
-                        Surface(onClick = { vm.linkEvent(person, ev); onDismiss() }, color = Color.Transparent, shape = RoundedCornerShape(12.dp)) {
+                        Surface(onClick = { vm.linkEvent(person, ev); onDismiss() }, color = Color.Transparent, shape = RoundedCornerShape(Corner.md)) {
                             Column(
                                 Modifier
                                     .fillMaxWidth()

@@ -36,6 +36,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextAlign
 import dev.pcrm.data.DAY_MS
 import dev.pcrm.data.Person
 import dev.pcrm.data.Tier
@@ -136,7 +141,7 @@ fun Avatar(name: String, colorIndex: Int?, size: Dp = 44.dp, emphasis: Boolean =
 @Composable
 fun TierChip(tier: Tier?, modifier: Modifier = Modifier) {
     val (bg, fg) = tierColors(tier?.color)
-    Surface(color = bg, contentColor = fg, shape = RoundedCornerShape(8.dp), modifier = modifier) {
+    Surface(color = bg, contentColor = fg, shape = RoundedCornerShape(Corner.sm), modifier = modifier) {
         Text(
             tier?.name ?: "No tier",
             style = MaterialTheme.typography.labelLarge,
@@ -147,11 +152,74 @@ fun TierChip(tier: Tier?, modifier: Modifier = Modifier) {
     }
 }
 
+/** The M3E corner scale, the same steps as the desktop page's --xs … --xl. */
+object Corner {
+    val xs = 4.dp
+    val sm = 8.dp
+    val md = 12.dp
+    val lg = 16.dp
+    val lgPlus = 20.dp
+    val xl = 28.dp
+}
+
+/** Space between the rows of a segmented list, as on the desktop page. */
+val SegGap = 2.dp
+
 /** Shape for row [index] of [count] in a segmented list: large outer corners, small inner ones. */
-fun segShape(index: Int, count: Int): Shape {
-    val top = if (index == 0) 22.dp else 5.dp
-    val bottom = if (index == count - 1) 22.dp else 5.dp
-    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+fun segShape(index: Int, count: Int): Shape = segShape(if (index == 0) Corner.lgPlus else Corner.xs, if (index == count - 1) Corner.lgPlus else Corner.xs)
+
+private fun segShape(top: Dp, bottom: Dp): Shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+
+/** Shapes for button [index] of [count] in a connected group: pill ends, small inner corners, squashing when pressed. */
+@Composable
+fun connectedShapes(index: Int, count: Int): ButtonShapes {
+    val t = when {
+        count == 1 -> return ButtonDefaults.shapes()
+        index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+        index == count - 1 -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+    }
+    return ButtonShapes(t.shape, t.pressedShape)
+}
+
+/**
+ * What a list shows when there is nothing in it: an expressive shape with an icon that springs in,
+ * a title, a line of explanation and, if there is one, the thing to do about it.
+ */
+@Composable
+fun EmptyState(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    body: String,
+    modifier: Modifier = Modifier,
+    shape: androidx.graphics.shapes.RoundedPolygon = MaterialShapes.Cookie9Sided,
+    action: (@Composable () -> Unit)? = null,
+) {
+    val grow = remember { androidx.compose.animation.core.Animatable(0.6f) }
+    val spec = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
+    LaunchedEffect(Unit) { grow.animateTo(1f, spec) }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(top = 40.dp, start = 24.dp, end = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier
+                .size(112.dp)
+                .graphicsLayer { scaleX = grow.value; scaleY = grow.value; rotationZ = (1f - grow.value) * -60f }
+                .clip(shape.toShape())
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(48.dp))
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(title, style = MaterialTheme.typography.headlineSmallEmphasized, textAlign = TextAlign.Center)
+        Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (action != null) action()
+    }
 }
 
 @Composable
@@ -189,11 +257,20 @@ fun SegRow(
             if (below != null) below()
         }
     }
+    // Pressing a row rounds it off and sinks it slightly, as on the desktop page; when rows come and go,
+    // the corners of the ones next to them follow instead of jumping.
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Dp>()
+    val top by animateDpAsState(if (pressed || index == 0) Corner.lgPlus else Corner.xs, spatial, label = "top")
+    val bottom by animateDpAsState(if (pressed || index == count - 1) Corner.lgPlus else Corner.xs, spatial, label = "bottom")
+    val sink by animateFloatAsState(if (pressed) 0.98f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "sink")
     val outer = modifier
         .fillMaxWidth()
-        .padding(bottom = 3.dp)
-    if (onClick != null) Surface(onClick = onClick, color = color, shape = segShape(index, count), modifier = outer, content = body)
-    else Surface(color = color, shape = segShape(index, count), modifier = outer, content = body)
+        .padding(bottom = SegGap)
+        .graphicsLayer { scaleX = sink; scaleY = sink }
+    if (onClick != null) Surface(onClick = onClick, color = color, shape = segShape(top, bottom), interactionSource = interaction, modifier = outer, content = body)
+    else Surface(color = color, shape = segShape(top, bottom), modifier = outer, content = body)
 }
 
 /** Connected button group for picking one option. [fill] spreads the buttons across the width. */
@@ -223,7 +300,7 @@ fun Connected(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
-        style = MaterialTheme.typography.titleMedium,
+        style = MaterialTheme.typography.titleSmallEmphasized,
         color = MaterialTheme.colorScheme.primary,
         modifier = modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp),
     )
@@ -241,9 +318,9 @@ fun PersonPickerDialog(title: String, people: List<Person>, tiers: List<Tier>, o
     val added = remember { mutableStateListOf<String>() }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Surface(shape = RoundedCornerShape(Corner.xl), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Column(Modifier.padding(20.dp)) {
-                Text(title, style = MaterialTheme.typography.headlineSmall)
+                Text(title, style = MaterialTheme.typography.headlineSmallEmphasized)
                 androidx.compose.animation.AnimatedVisibility(
                     visible = added.isNotEmpty(),
                     enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
@@ -291,7 +368,7 @@ fun PersonPickerDialog(title: String, people: List<Person>, tiers: List<Tier>, o
                                 }
                                 onPick(p)
                             },
-                            color = Color.Transparent, shape = RoundedCornerShape(12.dp), modifier = Modifier.animateItem(),
+                            color = Color.Transparent, shape = RoundedCornerShape(Corner.md), modifier = Modifier.animateItem(),
                         ) {
                             Row(
                                 Modifier
@@ -329,7 +406,7 @@ fun TierPickerDialog(tiers: List<Tier>, current: Long?, onPick: (Long?) -> Unit,
         text = {
             Column {
                 (tiers.map<Tier, Tier?> { it } + null).forEach { t ->
-                    Surface(onClick = { onPick(t?.id) }, color = Color.Transparent, shape = RoundedCornerShape(12.dp)) {
+                    Surface(onClick = { onPick(t?.id) }, color = Color.Transparent, shape = RoundedCornerShape(Corner.md)) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
