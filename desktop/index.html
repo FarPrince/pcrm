@@ -72,8 +72,10 @@ header h1{flex:1 1 200px}
 .t2{display:block;font-size:12px;color:var(--ov)}
 .late{display:block;font-size:12px;font-weight:700;color:var(--e)}
 .av{width:40px;height:40px;flex:none;display:grid;place-items:center;font-weight:700;font-size:14px;background:var(--shh);color:var(--ov);border-radius:50%}
+.av{overflow:hidden}
+.av img{width:100%;height:100%;object-fit:cover;display:block}
 .av.first{width:44px;height:44px;margin:-2px;border-radius:0;clip-path:var(--flower);transition:transform var(--spd) var(--sp)}
-.pr:hover .av.first{transform:rotate(22.5deg)}
+.pr:hover .av.first:not(:has(img)){transform:rotate(22.5deg)}
 .cc{background:var(--cb);color:var(--cf)}@media (prefers-color-scheme:dark){.cc{background:var(--cbd);color:var(--cfd)}}.sw.wheel{background:conic-gradient(red,#ff0,lime,cyan,blue,#f0f,red);overflow:hidden}.sw.wheel input{opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer;border:0;padding:0}
 .c0{background:var(--pc);color:var(--onpc)}.c1{background:var(--tc);color:var(--ontc)}.c2{background:var(--secc);color:var(--onsecc)}.c3{background:var(--shh);color:var(--ov)}.c4{background:var(--ec);color:var(--onec)}
 .chip{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:var(--sm);font-size:13px;font-weight:600;background:var(--shh);color:var(--ov);white-space:nowrap;border:0}
@@ -99,7 +101,11 @@ aside .row{background:var(--s)}
 .who .name{display:block;font-size:24px;line-height:32px;font-weight:700;letter-spacing:-.25px}
 .fld{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:600;color:var(--ov);letter-spacing:.2px;transition:color var(--efd) var(--ef)}
 .fld:focus-within{color:var(--p)}
-.fld .hint{font-weight:400;letter-spacing:0}
+.fld .hint{font-weight:400;letter-spacing:0;color:var(--ov)}
+.fld .hint b{font-weight:600}
+.saved{align-self:flex-end;margin-top:-10px}
+.fld .btns{font-size:14px;letter-spacing:0;color:var(--on)}
+.fld select.in{width:auto;min-height:40px;height:40px;border-radius:20px;font-size:14px;border-color:var(--olv)}
 .fld input,.fld select,.fld textarea,.in{min-height:48px;border:1px solid var(--ol);border-radius:var(--md);background:transparent;padding:0 14px;font-size:15px;font-weight:400;color:var(--on);width:100%;transition:border-color var(--efd) var(--ef),box-shadow var(--efd) var(--ef)}
 .fld input:focus,.fld select:focus,.fld textarea:focus,.in:focus{outline:none;border-color:var(--p);box-shadow:inset 0 0 0 1px var(--p)}
 .in{width:auto;min-height:40px;height:40px;border-radius:20px;font-size:14px;border-color:var(--olv)}
@@ -261,7 +267,7 @@ function tc(c) {
 }
 // tc() gives class="…"; this folds extra classes into it.
 const tcx = (c, extra) => tc(c).replace('class="', `class="${extra} `);
-const avatar = (p, first, cls = '') => `<span ${tcx(tier(p.tier)?.color, `av ${first ? 'first' : ''} ${cls}`)}>${esc(initials(p.name))}</span>`;
+const avatar = (p, first, cls = '') => `<span ${tcx(tier(p.tier)?.color, `av ${first ? 'first' : ''} ${cls}`)}>${p.photo ? `<img src="/api/photo?person=${encodeURIComponent(p.id)}&v=${p.photo}" alt="" loading="lazy" decoding="async">` : esc(initials(p.name))}</span>`;
 const when = (at) => new Date(at).toLocaleString(undefined, {weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
 
 async function load() {
@@ -437,9 +443,11 @@ function editor() {
     <label class="fld">Instagram username<input id="p-ig" value="${esc(p.ig)}" autocomplete="off"></label>
     <label class="fld">Next time<input id="p-next" value="${esc(p.nextTime)}" placeholder="Something to bring up when you next talk"><span class="hint">Shown on the phone when they call, and next to them under Pending.</span></label>
     <label class="fld">Private notes<textarea id="p-note">${esc(p.note)}</textarea></label>
-    <div class="btns"><span id="saved" class="t2" role="status" style="min-width:64px" title="Changes to tier, cadence, username, next time and notes are saved by themselves">Saved automatically</span>
-      <select id="log-ch" class="in" aria-label="How you contacted them">${Object.entries(CH).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
-      <button class="btn" data-log>Mark contacted</button><button class="btn ton" data-reply title="They wrote and it is your turn">I need to reply</button></div>
+    <span id="saved" class="t2 saved" role="status" title="Tier, cadence, username, next time and notes save by themselves">Saved automatically</span>
+    <div class="fld" role="group" aria-labelledby="touch-l"><span id="touch-l">How you were in touch</span>
+      <div class="btns"><select id="log-ch" class="in" aria-label="Channel">${Object.entries(CH).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+      <button class="btn" data-log>Mark contacted</button><button class="btn ton" data-reply>I need to reply</button></div>
+      <span class="hint"><b>Mark contacted</b>: you reached out, and they move to the back of their queue. <b>I need to reply</b>: they wrote and it is your turn; they stay under Text back until you contact them.</span></div>
     <div class="btns">${digits.length > 9 ? `<a class="btn ton sm" href="https://wa.me/${digits}" target="_blank" rel="noopener" data-chat="WHATSAPP">Open WhatsApp</a>` : ''}${p.ig ? `<a class="btn ton sm" href="https://ig.me/m/${encodeURIComponent(p.ig)}" target="_blank" rel="noopener" data-chat="INSTAGRAM">Open Instagram</a>` : ''}</div>
     <div><h3 style="margin-top:4px">Plans</h3><div class="grp">${plansOf(p.id).map(planRow).join('')}</div>
       <div class="btns" style="margin-top:8px"><span class="cg" id="plan-kind" role="group" aria-label="What to plan" data-value="CALL"><button type="button" class="seg" data-seg="CALL" aria-pressed="true">Call</button><button type="button" class="seg" data-seg="HANGOUT" aria-pressed="false">Hangout</button></span>

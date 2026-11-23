@@ -260,6 +260,7 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
         for (t in tiers) out["t:${t.uid}"] = mapOf(
             "name" to t.name, "cadenceDays" to t.cadenceDays.toLong(), "color" to t.color.toLong(), "sort" to t.sort.toLong(),
         )
+        val photos = contactPhotos()
         for (p in people) {
             val numbers = JSONArray()
             phones[p.id].orEmpty().sortedBy { it.number }.forEach { numbers.put(JSONArray().put(it.number).put(it.label)) }
@@ -268,6 +269,7 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
                 "tier" to p.tierId?.let { tierUid[it] }, "ig" to p.igUsername,
                 "note" to p.note, "nextTime" to p.nextTime, "birthday" to p.birthday, "dates" to p.dates,
                 "cadence" to p.cadenceDays?.toLong(), "pausedUntil" to p.pausedUntil, "skip" to p.skipped, "tieredAt" to p.tieredAt,
+                "photo" to p.lookupKey?.let { photos[it] },
             )
         }
         for (a in accounts) out["a:${a.uid}"] = mapOf(
@@ -294,6 +296,40 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
     }
 
     // ---- The folder to this device ----
+
+    /**
+     * Each phone contact's photo, as a small JPEG in base64, by lookup key, for the computer to show. Only the
+     * photo's id is read each time; a photo is decoded and shrunk once, when it is new or changed.
+     */
+    private fun contactPhotos(): Map<String, String> {
+        if (ctx.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return emptyMap()
+        val out = HashMap<String, String>()
+        runCatching {
+            ctx.contentResolver.query(
+                android.provider.ContactsContract.Contacts.CONTENT_URI,
+                arrayOf(android.provider.ContactsContract.Contacts.LOOKUP_KEY, android.provider.ContactsContract.Contacts.PHOTO_ID,
+                    android.provider.ContactsContract.Contacts.PHOTO_THUMBNAIL_URI),
+                "${android.provider.ContactsContract.Contacts.PHOTO_ID} > 0", null, null,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val lookup = c.getString(0) ?: continue
+                    val photoId = c.getLong(1)
+                    val data = photoCache[photoId] ?: c.getString(2)?.let { shrink(Uri.parse(it)) }?.also { photoCache[photoId] = it } ?: continue
+                    out[lookup] = data
+                }
+            }
+        }
+        return out
+    }
+
+    private fun shrink(uri: Uri): String? = runCatching {
+        val src = ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } ?: return null
+        val side = minOf(src.width, src.height)
+        val square = android.graphics.Bitmap.createBitmap(src, (src.width - side) / 2, (src.height - side) / 2, side, side)
+        val small = if (side > PHOTO_PX) android.graphics.Bitmap.createScaledBitmap(square, PHOTO_PX, PHOTO_PX, true) else square
+        val bytes = java.io.ByteArrayOutputStream().also { small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+        android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+    }.getOrNull()
 
     private suspend fun pull(st: SyncState, files: List<DocumentFile>): Int {
         val ops = ArrayList<Op>()
@@ -482,6 +518,10 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
     }
 
     companion object {
+        /** Contact photos are sent as squares this many pixels wide, about 3 KB each. */
+        private const val PHOTO_PX = 96
+        /** Shrunk photos by the contact photo's id, which changes when the photo does. Only used under [lock]. */
+        private val photoCache = HashMap<Long, String>()
         private const val KEY_FOLDER = "sync_folder"
         private const val KEY_DEVICE = "sync_device"
         private const val KEY_LAST = "sync_last"
