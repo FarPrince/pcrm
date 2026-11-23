@@ -10,7 +10,7 @@ fun newUid(): String = UUID.randomUUID().toString().replace("-", "").take(20)
 
 /** How a contact happened. Stored by name. */
 enum class Channel(val label: String) {
-    CALL("Call"), SMS("SMS"), WHATSAPP("WhatsApp"), INSTAGRAM("Instagram"),
+    CALL("Call"), SMS("Messages"), WHATSAPP("WhatsApp"), INSTAGRAM("Instagram"),
     IN_PERSON("In person"), OTHER("Other")
 }
 
@@ -36,6 +36,7 @@ data class Person(
     /** Last time you contacted them (outgoing only). */
     val lastContactAt: Long? = null,
     val lastChannel: Channel? = null,
+    /** Their Instagram usernames as stored and synced, comma-separated; read and change it through [igUsernames]. */
     val igUsername: String? = null,
     val note: String = "",
     val nextTime: String = "",
@@ -79,6 +80,23 @@ data class Plan(
     val ours: Boolean = true,
     /** The event in this phone's calendar; ids differ between devices, so it is not synced. */
     val eventId: Long? = null,
+)
+
+enum class NudgeKind(val label: String) { CALL("Call"), MESSAGE("Message") }
+
+/**
+ * "Remind me to call or message someone": a notification this phone sends at [at], with your own [note].
+ * [done] once it has been sent, so it is not sent twice.
+ */
+@Entity(indices = [Index("personId"), Index("uid", unique = true)])
+data class Nudge(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val uid: String = newUid(),
+    val personId: Long,
+    val kind: NudgeKind,
+    val at: Long,
+    val note: String = "",
+    val done: Boolean = false,
 )
 
 @Entity(indices = [Index("personId"), Index("suffix")])

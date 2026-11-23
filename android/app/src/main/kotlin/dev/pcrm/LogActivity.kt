@@ -1,5 +1,6 @@
 package dev.pcrm
 
+import dev.pcrm.data.igUsernames
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -34,6 +35,10 @@ class LogActivity : ComponentActivity() {
         val go = intent.getStringExtra(EXTRA_GO)?.let { name -> Channel.entries.firstOrNull { it.name == name } }
         val note = intent.getBooleanExtra(EXTRA_NOTE, false) && personId != null
         if (note) dev.pcrm.notif.Reminders.clearAfterCall(this, personId!!)
+        // Opened from a reminder you set: that notification has done its job.
+        intent.data?.takeIf { it.host == "nudge-open" }?.lastPathSegment?.toLongOrNull()?.let {
+            dev.pcrm.notif.Nudges.dismiss(this, it)
+        }
 
         if (note) {
             // Only the note sheet below.
@@ -42,7 +47,7 @@ class LogActivity : ComponentActivity() {
                 val (person, number) = withContext(Dispatchers.IO) {
                     vm.dao.personNow(personId) to vm.dao.phonesNow().firstOrNull { it.personId == personId }?.number
                 }
-                val canOpen = person != null && if (go == Channel.INSTAGRAM) !person.igUsername.isNullOrBlank() else number != null
+                val canOpen = person != null && if (go == Channel.INSTAGRAM) person.igUsernames.isNotEmpty() else number != null
                 if (canOpen) {
                     vm.contactVia(this@LogActivity, person!!, go, number)
                     finish()

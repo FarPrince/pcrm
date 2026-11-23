@@ -58,14 +58,12 @@ import dev.pcrm.LogActivity
 import dev.pcrm.MainActivity
 import dev.pcrm.R
 import dev.pcrm.data.Channel
-import dev.pcrm.data.Latest
 import dev.pcrm.data.PendingItem
 import dev.pcrm.data.PendingKind
 import dev.pcrm.data.Person
 import dev.pcrm.data.Repo
 import dev.pcrm.data.Tier
 import dev.pcrm.data.daysLate
-import dev.pcrm.data.pendingItems
 import dev.pcrm.data.queueOrder
 import dev.pcrm.ui.age
 import dev.pcrm.ui.cadenceLabel
@@ -75,6 +73,7 @@ import dev.pcrm.ui.pendingDetail
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 
@@ -105,28 +104,19 @@ object Widgets {
 
     /** Emits again whenever the data changes, and once a minute so "5m ago" keeps moving. */
     fun data(ctx: Context): Flow<WidgetData> {
-        val dao = Repo.get(ctx).dao
+        val repo = Repo.get(ctx)
+        val dao = repo.dao
         val minute = flow {
             while (true) {
-                emit(Unit)
+                emit(System.currentTimeMillis())
                 delay(60_000)
             }
         }
-        val latest = combine(dao.latest(), dao.lastTextChannels()) { rows, channels ->
-            val ch = channels.associate { it.personId to it.channel }
-            rows.associate { it.personId to Latest(it.personId, it.lastOut, it.lastAnsweredCall, it.lastMissed, it.lastTextIn, ch[it.personId]) }
+        val numbers = dao.phones().map { phones ->
+            HashMap<Long, String>().apply { phones.forEach { putIfAbsent(it.personId, it.number) } }
         }
-        val base = combine(dao.people(), dao.tiers(), latest, dao.marks(), dao.phones()) { people, tiers, last, marks, phones ->
-            val numbers = HashMap<Long, String>()
-            phones.forEach { numbers.putIfAbsent(it.personId, it.number) }
-            Triple(people to tiers, last to marks, numbers)
-        }
-        return combine(base, minute, dao.plans()) { (pt, lm, numbers), _, plans ->
-            val now = System.currentTimeMillis()
-            val (people, tiers) = pt
-            val (last, marks) = lm
-            val pending = pendingItems(people, tiers.associateBy { it.id }, last, marks.associateBy { dev.pcrm.data.MarkKey(it.personId, it.kind, it.ref) }, now, plans = plans)
-            WidgetData(tiers, people, pending, numbers, now)
+        return combine(dao.people(), dao.tiers(), repo.pending(minute), numbers) { people, tiers, pending, numbers ->
+            WidgetData(tiers, people, pending, numbers, System.currentTimeMillis())
         }
     }
 }
@@ -305,7 +295,7 @@ private class PendingWidget : DataWidget() {
 
         if (size.height < 100.dp || size.width < 170.dp) {
             // Smallest sizes: just the number.
-            Frame(GlanceModifier.clickable(openApp(ctx, tab = 2))) {
+            Frame(GlanceModifier.clickable(openApp(ctx, tab = MainActivity.TAB_HOME))) {
                 Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
                     if (size.width >= 110.dp) {
                         Box(GlanceModifier.size(40.dp).cornerRadius(20.dp).background(c.primaryContainer), contentAlignment = Alignment.Center) {
@@ -324,7 +314,7 @@ private class PendingWidget : DataWidget() {
 
         Frame {
             Column(GlanceModifier.fillMaxSize()) {
-                Row(GlanceModifier.fillMaxWidth().height(28.dp).clickable(openApp(ctx, tab = 2)), verticalAlignment = Alignment.CenterVertically) {
+                Row(GlanceModifier.fillMaxWidth().height(28.dp).clickable(openApp(ctx, tab = MainActivity.TAB_HOME)), verticalAlignment = Alignment.CenterVertically) {
                     Text("Pending", style = text(16, bold = true), modifier = GlanceModifier.defaultWeight())
                     Chip(items.size.toString(), 0)
                 }
@@ -387,13 +377,13 @@ private class TierQueueWidget : DataWidget() {
         val chosen = currentState<Preferences>()[Widgets.TIER]
         val tier = data.tiers.firstOrNull { it.uid == chosen } ?: data.tiers.firstOrNull()
         if (tier == null) {
-            Frame(GlanceModifier.clickable(openApp(ctx, tab = 1))) { Hint("No tiers yet") }
+            Frame(GlanceModifier.clickable(openApp(ctx, tab = MainActivity.TAB_TIERS))) { Hint("No tiers yet") }
             return
         }
         val queue = data.queue(tier)
         val first = queue.firstOrNull()
         if (first == null) {
-            Frame(GlanceModifier.clickable(openApp(ctx, tab = 1))) { Hint("No one in ${tier.name} yet") }
+            Frame(GlanceModifier.clickable(openApp(ctx, tab = MainActivity.TAB_TIERS))) { Hint("No one in ${tier.name} yet") }
             return
         }
 
@@ -427,7 +417,7 @@ private class TierQueueWidget : DataWidget() {
 
             else -> Frame {
                 Column(GlanceModifier.fillMaxSize()) {
-                    Row(GlanceModifier.fillMaxWidth().height(28.dp).clickable(openApp(ctx, tab = 1)), verticalAlignment = Alignment.CenterVertically) {
+                    Row(GlanceModifier.fillMaxWidth().height(28.dp).clickable(openApp(ctx, tab = MainActivity.TAB_TIERS)), verticalAlignment = Alignment.CenterVertically) {
                         Text(tier.name, style = text(16, bold = true), maxLines = 1, modifier = GlanceModifier.defaultWeight())
                         Chip(cadenceLabel(tier.cadenceDays), tier.color)
                     }
@@ -545,7 +535,7 @@ private class ReachOutWidget : DataWidget() {
             Column(GlanceModifier.fillMaxSize()) {
                 if (header) {
                     Row(GlanceModifier.fillMaxWidth().height(30.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Reach out", style = text(16, bold = true), modifier = GlanceModifier.defaultWeight().clickable(openApp(ctx, tab = 1)))
+                        Text("Reach out", style = text(16, bold = true), modifier = GlanceModifier.defaultWeight().clickable(openApp(ctx, tab = MainActivity.TAB_TIERS)))
                         Box(GlanceModifier.size(30.dp).clickable(edit), contentAlignment = Alignment.Center) {
                             Image(ImageProvider(R.drawable.ic_w_edit), "Choose tiers", GlanceModifier.size(18.dp), colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant))
                         }

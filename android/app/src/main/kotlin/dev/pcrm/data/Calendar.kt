@@ -19,7 +19,8 @@ import java.util.TimeZone
 data class PhoneCalendar(val id: Long, val name: String, val account: String)
 
 /** One occurrence of an event in the phone's calendar. */
-data class CalendarEvent(val id: Long, val begin: Long, val end: Long, val title: String, val recurring: Boolean)
+/** [color] is the colour the calendar app shows it in: the event's own, else its calendar's (ARGB). */
+data class CalendarEvent(val id: Long, val begin: Long, val end: Long, val title: String, val recurring: Boolean, val color: Int? = null)
 
 /**
  * Keeps plans and the phone's own calendar in step. It talks only to the calendar store on the phone
@@ -40,8 +41,8 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
 
     /** Whether events you add in the calendar yourself are picked up as plans. */
     var pickUp: Boolean
-        get() = prefs.getBoolean(KEY_PICK_UP, true)
-        set(v) = prefs.edit().putBoolean(KEY_PICK_UP, v).apply()
+        get() = Settings.get(ctx).calendarPickUp.value
+        set(v) { Settings.get(ctx).calendarPickUp.value = v }
 
     /** Calendars events can be added to, the account's main one first. */
     fun calendars(): List<PhoneCalendar> {
@@ -82,6 +83,7 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
                 arrayOf(
                     CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END,
                     CalendarContract.Instances.TITLE, CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.RRULE,
+                    CalendarContract.Instances.DISPLAY_COLOR,
                 ),
                 // Not Google's birthdays calendar, filled from your contacts; other birthday events are caught by their titles.
                 "${CalendarContract.Instances.VISIBLE} = 1 AND IFNULL(${CalendarContract.Instances.OWNER_ACCOUNT}, '') NOT LIKE '%#contacts@group.v.calendar.google.com'",
@@ -98,7 +100,7 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
                         begin = local(begin)
                         end = local(end)
                     }
-                    out += CalendarEvent(c.getLong(0), begin, end, title, !c.getString(5).isNullOrEmpty())
+                    out += CalendarEvent(c.getLong(0), begin, end, title, !c.getString(5).isNullOrEmpty(), if (c.isNull(6)) null else c.getInt(6))
                 }
             }
         }
@@ -239,7 +241,6 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
 
     companion object {
         private const val KEY_CALENDAR = "cal_id"
-        private const val KEY_PICK_UP = "cal_pick_up"
         const val REMINDER_MINUTES = 15
     }
 }

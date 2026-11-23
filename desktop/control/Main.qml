@@ -18,11 +18,13 @@ Window {
 
     readonly property Scheme cs: Theme.scheme
     property string message: ""
-    // Code points from Google's Material Icons (Fedora's material-icons-fonts); M3E's Icons lists only its own.
+    // Code points from Google's Material Icons (the Round font in fonts/); M3E's Icons lists only its own.
     readonly property var ic: ({ power: "", login: "", folder: "", key: "", open: "",
                                  sync: "", warn: "", log: "", save: "" })
 
     Binding { target: Theme; property: "schemeJson"; value: Backend.schemeJson }
+    // The icon font ships with PCRM and is loaded for this window only, so it never clashes with other apps' copies.
+    Binding { target: Theme; property: "iconSource"; value: Qt.resolvedUrl("fonts/MaterialIconsRound-Regular.otf") }
     Rectangle { anchors.fill: parent; color: win.cs.surface }   // grabToImage does not include Window.color
 
     function act(result) { win.message = result || ""; if (result) hideMsg.restart() }
@@ -119,11 +121,22 @@ Window {
             Row {
                 spacing: 16
                 width: parent.width
+                // The app's mark, as on Android (a queue, the person at the front largest), in the accent colour.
                 Rectangle {
                     id: logo
-                    width: 64; height: 64; radius: 20
-                    color: win.cs.primaryContainer
-                    Text { anchors.centerIn: parent; text: "P"; color: win.cs.fgPrimaryContainer; font.pixelSize: 30; font.weight: Font.Black }
+                    width: 64; height: 64; radius: 32
+                    color: win.cs.primary  // the desktop's accent, as the web page's tab icon
+                    readonly property real s: width / 72
+                    Repeater {
+                        model: [[22, 13, 1.0], [45, 8, 0.8], [61, 5, 0.6]]
+                        Rectangle {
+                            required property var modelData
+                            x: (modelData[0] - modelData[1]) * logo.s
+                            y: (36 - modelData[1]) * logo.s
+                            width: modelData[1] * 2 * logo.s; height: width; radius: width / 2
+                            color: win.cs.fgPrimary; opacity: modelData[2]
+                        }
+                    }
                 }
                 Column {
                     width: parent.width - logo.width - 16

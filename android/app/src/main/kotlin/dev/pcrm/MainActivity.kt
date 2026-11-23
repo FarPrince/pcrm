@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -89,8 +90,7 @@ class MainActivity : ComponentActivity() {
             vm.open(Screen.Contact(person))
         } else if (tab in 0..3) {
             while (vm.stack.size > 1) vm.back()
-            // Old numbers from widgets and notifications: Recent and Pending are both Home now.
-            vm.tab = when (tab) { 1 -> 1; 3 -> 2; else -> 0 }
+            vm.tab = tab
         }
     }
 
@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
         // Lock on first open and after a minute away. Without a screen lock on the phone there is nothing to lock with.
         val away = SystemClock.elapsedRealtime() - leftAt > RELOCK_MS
         val secure = getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
-        if (vm.lockEnabled && secure && (firstStart || away)) locked = true
+        if (vm.settings.lock.value && secure && (firstStart || away)) locked = true
         firstStart = false
         if (locked) unlock()
     }
@@ -144,6 +144,11 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_PERSON = "person"
         const val EXTRA_TAB = "tab"
+        /** The bottom tabs, in order; widgets, notifications and the tile open them by these. */
+        const val TAB_HOME = 0
+        const val TAB_RECENT = 1
+        const val TAB_TIERS = 2
+        const val TAB_PEOPLE = 3
         private const val RELOCK_MS = 60_000L
     }
 }
@@ -159,6 +164,6 @@ private fun LockScreen(onUnlock: () -> Unit) {
     ) {
         Text("PCRM is locked", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Text("Use your fingerprint, face or screen lock.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(onClick = onUnlock) { Text("Unlock") }
+        Button(shapes = ButtonDefaults.shapes(), onClick = onUnlock) { Text("Unlock") }
     }
 }

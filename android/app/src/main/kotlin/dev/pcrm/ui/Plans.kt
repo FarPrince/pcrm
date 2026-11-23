@@ -2,11 +2,14 @@
 
 package dev.pcrm.ui
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,11 +24,9 @@ import dev.pcrm.data.PlanState
 import dev.pcrm.data.planTitle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
-import java.time.ZoneOffset
 
 /** "Today 18:00", "Tomorrow 09:30", "Fri 20 Nov 18:00". */
 fun planWhen(at: Long, now: Long): String = "${dayLabel(at, now)} ${clock(at)}"
@@ -50,17 +51,17 @@ fun PlansSection(vm: AppViewModel, person: Person, now: Long) {
             },
             trailing = {
                 if (over) {
-                    TextButton(onClick = { vm.closePlan(plan, happened = false) }) { Text("No") }
-                    FilledTonalButton(onClick = { vm.closePlan(plan, happened = true) }) { Text("Yes") }
-                } else TextButton(onClick = { vm.closePlan(plan, happened = false) }) { Text(if (plan.ours) "Cancel" else "Not them") }
+                    TextButton(shapes = ButtonDefaults.shapes(), onClick = { vm.closePlan(plan, happened = false) }) { Text("No") }
+                    FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { vm.closePlan(plan, happened = true) }) { Text("Yes") }
+                } else TextButton(shapes = ButtonDefaults.shapes(), onClick = { vm.closePlan(plan, happened = false) }) { Text(if (plan.ours) "Cancel" else "Not them") }
             },
         )
     }
     Row(Modifier.padding(top = if (mine.isEmpty()) 0.dp else 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilledTonalButton(onClick = { planning = PlanKind.CALL }, modifier = Modifier.weight(1f)) { Text("Plan a call", maxLines = 1) }
-        FilledTonalButton(onClick = { planning = PlanKind.HANGOUT }, modifier = Modifier.weight(1f)) { Text("Plan a hangout", maxLines = 1) }
+        FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { planning = PlanKind.CALL }, modifier = Modifier.weight(1f)) { Text("Plan a call", maxLines = 1) }
+        FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { planning = PlanKind.HANGOUT }, modifier = Modifier.weight(1f)) { Text("Plan a hangout", maxLines = 1) }
     }
-    TextButton(onClick = { linking = true }) { Text("Use an event already in my calendar") }
+    TextButton(shapes = ButtonDefaults.shapes(), onClick = { linking = true }) { Text("Use an event already in my calendar") }
 
     planning?.let { kind -> PlanDialog(person, kind, onPlan = { k, at -> planning = null; vm.plan(person, k, at) }, onDismiss = { planning = null }) }
     if (linking) LinkEventDialog(vm, person) { linking = false }
@@ -85,10 +86,7 @@ internal fun PlanDialog(person: Person, initial: PlanKind, onPlan: (PlanKind, Lo
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Connected(PlanKind.entries.map { it.label }, kind.ordinal, { kind = PlanKind.entries[it] })
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { pickDate = true }, modifier = Modifier.weight(1.4f)) { Text(dayLabel(at, now), maxLines = 1) }
-                    OutlinedButton(onClick = { pickTime = true }, modifier = Modifier.weight(1f)) { Text(clock(at), maxLines = 1) }
-                }
+                WhenButtons(at, now, onDay = { pickDate = true }, onTime = { pickTime = true })
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("Today" to 0L, "Tomorrow" to 1L, "In a week" to 7L).forEach { (label, days) ->
                         AssistChip(onClick = { date = LocalDate.now().plusDays(days) }, label = { Text(label) })
@@ -102,37 +100,11 @@ internal fun PlanDialog(person: Person, initial: PlanKind, onPlan: (PlanKind, Lo
                 )
             }
         },
-        confirmButton = { Button(enabled = at > now, onClick = { onPlan(kind, at) }) { Text("Plan") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { Button(shapes = ButtonDefaults.shapes(), enabled = at > now, onClick = { onPlan(kind, at) }) { Text("Plan") } },
+        dismissButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = onDismiss) { Text("Cancel") } },
     )
-    if (pickDate) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-        DatePickerDialog(
-            onDismissRequest = { pickDate = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let { date = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
-                    pickDate = false
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton(onClick = { pickDate = false }) { Text("Cancel") } },
-        ) { DatePicker(state) }
-    }
-    if (pickTime) {
-        val state = rememberTimePickerState(initialHour = time.hour, initialMinute = time.minute, is24Hour = true)
-        AlertDialog(
-            onDismissRequest = { pickTime = false },
-            title = { Text("Time") },
-            text = { TimeInput(state) },
-            confirmButton = {
-                TextButton(onClick = {
-                    time = LocalTime.of(state.hour, state.minute)
-                    pickTime = false
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton(onClick = { pickTime = false }) { Text("Cancel") } },
-        )
-    }
+    if (pickDate) DayPickerDialog(date, onPick = { date = it }, onDismiss = { pickDate = false }, allowed = { !it.isBefore(LocalDate.now()) })
+    if (pickTime) TimePickerDialog(time, onPick = { time = it }, onDismiss = { pickTime = false })
 }
 
 /** Events from the phone's calendar that are not a plan yet; tapping one makes it a plan with this person. */
@@ -152,24 +124,42 @@ private fun LinkEventDialog(vm: AppViewModel, person: Person, onDismiss: () -> U
                 !allowed -> Text("Allow calendar access under Settings > Calendar first.")
                 list == null -> Text("Reading your calendar…")
                 list.isEmpty() -> Text("No other events from yesterday to two weeks ahead.")
-                else -> LazyColumn(Modifier.heightIn(max = 380.dp)) {
-                    items(list, key = { "${it.id}:${it.begin}" }) { ev ->
-                        Surface(onClick = { vm.linkEvent(person, ev); onDismiss() }, color = Color.Transparent, shape = RoundedCornerShape(Corner.md)) {
-                            Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 52.dp)
-                                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                Text(ev.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                                Text(planWhen(ev.begin, now), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    var q by remember { mutableStateOf("") }
+                    val shown = remember(list, q) { list.filter { q.isBlank() || it.title.contains(q.trim(), ignoreCase = true) } }
+                    // Dialogs sit on surfaceContainerHigh, so the pill takes the next shade up to stand out.
+                    SearchPill(q, { q = it }, "Search ${list.size} events", Modifier.fillMaxWidth(), container = MaterialTheme.colorScheme.surfaceContainerHighest)
+                    if (shown.isEmpty()) Text("No event matches", Modifier.padding(4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                        items(shown, key = { "${it.id}:${it.begin}" }) { ev ->
+                            Surface(onClick = { vm.linkEvent(person, ev); onDismiss() }, color = Color.Transparent, shape = RoundedCornerShape(Corner.md)) {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 52.dp)
+                                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    // A bar in the colour the calendar app gives the event.
+                                    Box(
+                                        Modifier
+                                            .width(4.dp)
+                                            .height(40.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(ev.color?.let { Color(it).copy(alpha = 1f) } ?: MaterialTheme.colorScheme.outlineVariant),
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column {
+                                        Text(ev.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                                        Text(planWhen(ev.begin, now), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = onDismiss) { Text("Close") } },
     )
 }

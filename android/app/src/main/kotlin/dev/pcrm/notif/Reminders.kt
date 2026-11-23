@@ -46,7 +46,8 @@ object Reminders {
     fun allowed(ctx: Context): Boolean =
         ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    private fun manager(ctx: Context): NotificationManager {
+    /** Every channel the app posts to, created on each use (cheap once they exist). */
+    internal fun manager(ctx: Context): NotificationManager {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         fun channel(id: String, name: String, importance: Int) = NotificationChannel(id, name, importance).apply {
             setSound(null, null)
@@ -60,15 +61,17 @@ object Reminders {
                 channel(DATES, "Birthdays and dates", NotificationManager.IMPORTANCE_DEFAULT),
                 channel(DIGEST, "Morning summary", NotificationManager.IMPORTANCE_LOW),
                 channel(OVERDUE, "Overdue people", NotificationManager.IMPORTANCE_LOW),
+                // The one channel with the phone's sound: you asked to be reminded at that moment.
+                NotificationChannel(Nudges.CHANNEL, "Reminders you set", NotificationManager.IMPORTANCE_HIGH),
             )
         )
         return nm
     }
 
-    private fun activity(ctx: Context, intent: Intent): PendingIntent =
+    internal fun activity(ctx: Context, intent: Intent): PendingIntent =
         PendingIntent.getActivity(ctx, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-    private fun builder(ctx: Context, channel: String, title: String, text: String): Notification.Builder =
+    internal fun builder(ctx: Context, channel: String, title: String, text: String): Notification.Builder =
         Notification.Builder(ctx, channel)
             .setSmallIcon(R.drawable.ic_w_bell)
             .setContentTitle(title)
@@ -149,7 +152,7 @@ object Reminders {
                 n(PendingKind.REACH_OUT).takeIf { it > 0 }?.let { "$it to reach out to" },
             )
             val open = Intent(ctx, MainActivity::class.java).setData(Uri.parse("pcrm://open/0/2"))
-                .putExtra(MainActivity.EXTRA_TAB, 2).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             nm.notify("digest", 1, builder(ctx, DIGEST, "Today", parts.joinToString(", ")).setContentIntent(activity(ctx, open)).build())
         }
         if (overdue) overdue(ctx, repo, pending, nm)

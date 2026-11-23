@@ -53,6 +53,7 @@ class ImportJob : JobService() {
             val result = repo.importAll()
             repo.endedCalls(System.currentTimeMillis()).forEach { Reminders.afterCall(ctx, it.person) }
             Reminders.daily(ctx)
+            runCatching { Nudges.schedule(ctx) } // in case an alarm was lost, e.g. after the app was force-stopped
             // Stored changes redraw the widgets and sync a moment later; stay alive for that.
             if (result.calls + result.sms > 0) delay(5000)
         }

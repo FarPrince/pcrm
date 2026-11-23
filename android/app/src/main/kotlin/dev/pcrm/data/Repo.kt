@@ -14,6 +14,9 @@ import kotlinx.coroutines.channels.Channel as Signal
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -47,8 +50,12 @@ class Repo private constructor(private val ctx: Context) {
 
     init {
         scope.launch {
-            db.invalidationTracker.createFlow("Person", "Phone", "Tier", "Interaction", "Account", "PendingMark", "Plan", emitInitialState = false)
+            db.invalidationTracker.createFlow("Person", "Phone", "Tier", "Interaction", "Account", "PendingMark", "Plan", "Nudge", emitInitialState = false)
                 .collect { changed.trySend(Unit) }
+        }
+        // Reminder alarms follow the reminders themselves, straight away, whether changed here or by a sync.
+        scope.launch {
+            db.invalidationTracker.createFlow("Nudge").collect { runCatching { dev.pcrm.notif.Nudges.schedule(ctx) } }
         }
         scope.launch {
             for (signal in changed) {
@@ -71,8 +78,10 @@ class Repo private constructor(private val ctx: Context) {
     suspend fun ensureDefaultTiers() {
         if (dao.tierCount() > 0) return
         dao.upsert(Tier(name = "Inner circle", cadenceDays = 7, color = 0, sort = 0))
-        dao.upsert(Tier(name = "Friends", cadenceDays = 14, color = 1, sort = 1))
-        dao.upsert(Tier(name = "Family", cadenceDays = 30, color = 2, sort = 2))
+        // Colours from the wallpaper's main hue (primary, secondary, neutral), not its tertiary, which is often a
+        // purple or pink unrelated to the rest of the theme.
+        dao.upsert(Tier(name = "Friends", cadenceDays = 14, color = 2, sort = 1))
+        dao.upsert(Tier(name = "Family", cadenceDays = 30, color = 3, sort = 2))
         dao.upsert(Tier(name = "Colleagues", cadenceDays = 0, color = 3, sort = 3))
     }
 
@@ -129,6 +138,16 @@ class Repo private constructor(private val ctx: Context) {
         dao.planNow(planId)?.let { dao.update(it.copy(state = PlanState.OPEN)) }
     }
 
+    /** Sets or changes a reminder to call or message someone; the Nudge table watcher sets its alarm. */
+    suspend fun saveNudge(n: Nudge) {
+        dao.upsert(n.copy(done = false))
+    }
+
+    suspend fun deleteNudge(n: Nudge) {
+        dao.delete(n)
+        dev.pcrm.notif.Nudges.cancel(ctx, n.id)
+    }
+
     /** Links an event already in the calendar to a person, as a plan. */
     suspend fun linkEvent(personId: Long, ev: CalendarEvent) {
         val kind = if (Regex("""\b(call|phone|ring)\b""").containsMatchIn(ev.title.lowercase())) PlanKind.CALL else PlanKind.HANGOUT
@@ -169,17 +188,27 @@ class Repo private constructor(private val ctx: Context) {
 
     suspend fun restore(mark: PendingMark) = dao.upsert(mark)
 
-    /** The Pending list as of now, for notifications sent while the app is closed. */
-    suspend fun pendingNow(now: Long): List<PendingItem> {
-        val channels = dao.lastTextChannels().first().associate { it.personId to it.channel }
-        val latest = dao.latest().first().associate {
-            it.personId to Latest(it.personId, it.lastOut, it.lastAnsweredCall, it.lastMissed, it.lastTextIn, channels[it.personId])
+    /** Newest call and message times per person, kept current. */
+    val latest: Flow<Map<Long, Latest>> = combine(dao.latest(), dao.lastTextChannels()) { rows, channels -> latestByPerson(rows, channels) }
+
+    /**
+     * The Pending list, recomputed whenever the data, the "only people in a tier" setting or [now] changes. The app,
+     * the widgets and the notifications all take it from here. A caller that already watches people, tiers, the
+     * latest contacts or plans passes its own flows, so the same queries do not run twice.
+     */
+    fun pending(
+        now: Flow<Long>,
+        people: Flow<List<Person>> = dao.people(),
+        tiers: Flow<List<Tier>> = dao.tiers(),
+        latest: Flow<Map<Long, Latest>> = this.latest,
+        plans: Flow<List<Plan>> = dao.plans(),
+    ): Flow<List<PendingItem>> =
+        combine(people, tiers, latest, combine(dao.marks(), plans, Settings.get(ctx).tieredOnly.flow, ::Triple), now) { people, tiers, latest, (marks, plans, only), now ->
+            pendingItems(people, tiers.associateBy { it.id }, latest, marks.associateBy { MarkKey(it.personId, it.kind, it.ref) }, now, plans = plans, tieredOnly = only)
         }
-        return pendingItems(
-            dao.peopleNow(), dao.tiersNow().associateBy { it.id }, latest,
-            dao.marksNow().associateBy { MarkKey(it.personId, it.kind, it.ref) }, now, plans = dao.plansNow(),
-        )
-    }
+
+    /** The Pending list as of now, for notifications sent while the app is closed. */
+    suspend fun pendingNow(now: Long): List<PendingItem> = pending(flowOf(now)).first()
 
     /**
      * Calls with people in a tier from the last three hours that have not been reported before.
@@ -234,7 +263,8 @@ class Repo private constructor(private val ctx: Context) {
         dao.update(a.copy(personId = personId, isGroup = false, ignored = false))
         dao.assignAccountInteractions(accountId, personId)
         if (personId != null && !igUsername.isNullOrBlank()) {
-            dao.personNow(personId)?.let { dao.update(it.copy(igUsername = igUsername.trim().removePrefix("@"))) }
+            // Added to the usernames they already have: one person can have several accounts.
+            dao.personNow(personId)?.let { dao.update(it.withIgUsernames(it.igUsernames + igHandles(igUsername))) }
         }
     }
 
@@ -251,6 +281,11 @@ class Repo private constructor(private val ctx: Context) {
         val sms = if (has(Manifest.permission.READ_SMS)) importSms() else 0
         ImportResult(contacts, calls, sms)
     }
+
+    /** The phone's country, for formatting numbers that have no country code. */
+    private val country: String
+        get() = ctx.getSystemService(android.telephony.TelephonyManager::class.java)?.networkCountryIso?.uppercase()?.ifEmpty { null }
+            ?: java.util.Locale.getDefault().country
 
     private data class RawContact(
         val lookup: String, val name: String, val photo: String?,
@@ -270,7 +305,10 @@ class Repo private constructor(private val ctx: Context) {
             null, null, null,
         )?.use { c ->
             while (c.moveToNext()) {
-                val name = c.getString(2)?.trim().orEmpty()
+                // A contact named only by its number reads better spaced out as the phone shows numbers.
+                val name = c.getString(2)?.trim().orEmpty().let { n ->
+                    if (isNumberName(n)) android.telephony.PhoneNumberUtils.formatNumber(n, country) ?: n else n
+                }
                 val lookup = c.getString(1)
                 if (name.isEmpty() || lookup == null) continue
                 raw[c.getLong(0)] = RawContact(lookup, name, c.getString(3))

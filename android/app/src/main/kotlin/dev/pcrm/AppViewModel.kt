@@ -1,5 +1,7 @@
 package dev.pcrm
 
+import dev.pcrm.data.igUsernames
+import dev.pcrm.data.Settings
 import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -23,9 +25,7 @@ import dev.pcrm.data.QuickLog
 import dev.pcrm.data.QuickMode
 import dev.pcrm.data.Direction
 import dev.pcrm.notif.Reminders
-import dev.pcrm.data.Latest
 import dev.pcrm.data.PendingItem
-import dev.pcrm.data.MarkKey
 import dev.pcrm.data.PendingKind
 import dev.pcrm.data.Person
 import dev.pcrm.data.Repo
@@ -33,13 +33,12 @@ import dev.pcrm.data.Source
 import dev.pcrm.data.Tier
 import dev.pcrm.data.UndoToken
 import dev.pcrm.data.exportCsv
-import dev.pcrm.data.pendingItems
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -58,7 +57,6 @@ enum class SwipeAction(val label: String, val short: String) {
 /** How much of the row's width a swipe has to cover to count. */
 enum class SwipeDistance(val label: String, val fraction: Float) { SHORT("Short", 0.25f), MEDIUM("Medium", 0.35f), LONG("Long", 0.5f) }
 
-private inline fun <reified E : Enum<E>> enumValueOrNull(name: String?): E? = enumValues<E>().firstOrNull { it.name == name }
 
 sealed interface Screen {
     data object Home : Screen
@@ -70,6 +68,9 @@ sealed interface Screen {
     data object Settings : Screen
 }
 
+/** What the "Remind me" sheet is open for: a person (or null to pick one), or a reminder to change. */
+data class NudgeTarget(val personId: Long?, val editing: dev.pcrm.data.Nudge? = null)
+
 /**
  * What the log sheet is open for. A null person means "pick someone first".
  * [done] is a birthday or date reminder to clear once the contact has been logged; [toReply] opens the
@@ -77,8 +78,11 @@ sealed interface Screen {
  */
 data class LogTarget(val personId: Long?, val channel: Channel? = null, val done: PendingItem? = null, val toReply: Boolean = false)
 
-/** A short message at the bottom of the screen, with Undo when there is something to undo. */
-class Notice(val message: String, val undo: (() -> Unit)? = null)
+/** A message at the bottom of the screen; [long] keeps it up a little longer, for changes to several people at once. */
+class Notice(val message: String, val long: Boolean = false, val undo: (() -> Unit)? = null)
+
+/** How long a row shows its check after Done before it leaves the list. */
+const val DONE_CHECK_MS = 450L
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     val repo = Repo.get(app)
@@ -88,6 +92,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val stack = mutableStateListOf<Screen>(Screen.Home)
     var tab by mutableIntStateOf(0)
     var logTarget by mutableStateOf<LogTarget?>(null)
+    var nudgeTarget by mutableStateOf<NudgeTarget?>(null)
     var resumeTick by mutableIntStateOf(0)
     var importStatus by mutableStateOf("")
     var notice by mutableStateOf<Notice?>(null)
@@ -111,61 +116,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }.state(System.currentTimeMillis())
 
     /** Newest call and message times per person. */
-    val latest = combine(dao.latest(), dao.lastTextChannels()) { rows, channels ->
-        val ch = channels.associate { it.personId to it.channel }
-        rows.associate { it.personId to Latest(it.personId, it.lastOut, it.lastAnsweredCall, it.lastMissed, it.lastTextIn, ch[it.personId]) }
-    }.state(emptyMap())
+    val latest = repo.latest.state(emptyMap())
 
     val plans = dao.plans().state(emptyList())
+    val nudges = dao.nudges().state(emptyList())
 
-    val pending: StateFlow<List<PendingItem>> =
-        combine(people, tiers, latest, combine(dao.marks(), plans) { m, p -> m to p }, now) { people, tiers, latest, (marks, plans), now ->
-            pendingItems(people, tiers.associateBy { it.id }, latest, marks.associateBy { MarkKey(it.personId, it.kind, it.ref) }, now, plans = plans)
-        }.state(emptyList())
+
+    val settings = Settings.get(app)
+
+    /** Section headers folded away on Home and Recent, by key; kept while the app is open. */
+    val collapsed = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+
+    /** People just marked done: their row stays a moment showing a check before it leaves the list. */
+    val justDone = androidx.compose.runtime.mutableStateListOf<Long>()
+
+    val pending: StateFlow<List<PendingItem>> = repo.pending(now, people, tiers, latest, plans).state(emptyList())
 
     init {
         viewModelScope.launch(Dispatchers.IO) { repo.ensureDefaultTiers() }
     }
 
-    private val prefs = app.getSharedPreferences("pcrm", Context.MODE_PRIVATE)
-    var lockEnabled by mutableStateOf(prefs.getBoolean("lock", true))
-        private set
     var exportStatus by mutableStateOf("")
-
-    fun setLock(on: Boolean) {
-        lockEnabled = on
-        prefs.edit().putBoolean("lock", on).apply()
-    }
-
-    /** What swiping a Pending row right and left does, and how far you swipe; see Settings. */
-    var swipeRight by mutableStateOf(enumValueOrNull<SwipeAction>(prefs.getString("swipeRight", null)) ?: SwipeAction.DONE)
-        private set
-    var swipeLeft by mutableStateOf(enumValueOrNull<SwipeAction>(prefs.getString("swipeLeft", null)) ?: SwipeAction.SNOOZE_TOMORROW)
-        private set
-    var swipeDistance by mutableStateOf(enumValueOrNull<SwipeDistance>(prefs.getString("swipeDistance", null)) ?: SwipeDistance.MEDIUM)
-        private set
-
-    fun setSwipe(right: Boolean, action: SwipeAction) {
-        if (right) swipeRight = action else swipeLeft = action
-        prefs.edit().putString(if (right) "swipeRight" else "swipeLeft", action.name).apply()
-    }
-
-    fun chooseSwipeDistance(d: SwipeDistance) {
-        swipeDistance = d
-        prefs.edit().putString("swipeDistance", d.name).apply()
-    }
-
-    /** Settings restored from a backup or brought by sync. */
-    private fun loadSettings() {
-        lockEnabled = prefs.getBoolean("lock", true)
-        swipeRight = enumValueOrNull<SwipeAction>(prefs.getString("swipeRight", null)) ?: SwipeAction.DONE
-        swipeLeft = enumValueOrNull<SwipeAction>(prefs.getString("swipeLeft", null)) ?: SwipeAction.SNOOZE_TOMORROW
-        swipeDistance = enumValueOrNull<SwipeDistance>(prefs.getString("swipeDistance", null)) ?: SwipeDistance.MEDIUM
-    }
-
-    init {
-        viewModelScope.launch { repo.sync.settingsChanged.collect { if (it > 0) loadSettings() } }
-    }
 
     /** Remembers the folder Syncthing shares and keeps the right to use it across restarts. */
     fun setSyncFolder(uri: Uri?) {
@@ -259,7 +230,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun logContact(
         personId: Long, channel: Channel, at: Long = System.currentTimeMillis(), source: Source = Source.MANUAL,
         direction: Direction = Direction.OUT, done: PendingItem? = null,
-    ) = viewModelScope.launch(Dispatchers.IO) {
+    ): kotlinx.coroutines.Job {
+        // Done on a pending row: the list keeps the row a moment to show its check (see HomeScreen), but the contact
+        // is saved straight away.
+        if (direction == Direction.OUT && pending.value.any { it.person.id == personId }) {
+            justDone += personId
+            viewModelScope.launch {
+                delay(DONE_CHECK_MS)
+                justDone -= personId
+            }
+        }
+        // Not tied to the screen: the quick log sheet closes as soon as you tap, and the contact must still be saved.
+        return viewModelScope.launch(Dispatchers.IO + NonCancellable) { save(personId, channel, at, source, direction, done) }
+    }
+
+    private suspend fun save(personId: Long, channel: Channel, at: Long, source: Source, direction: Direction, done: PendingItem?) {
         repo.logContact(personId, channel, at, source, direction)
         Reminders.clearOverdue(getApplication(), personId)
         // A birthday or date reminder is cleared only now that the contact is really logged.
@@ -314,6 +299,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- Reminders you set ----
+
+    fun saveNudge(n: dev.pcrm.data.Nudge, name: String) = viewModelScope.launch(Dispatchers.IO) {
+        repo.saveNudge(n)
+        notice = Notice("I'll remind you to ${n.kind.label.lowercase()} $name · ${dev.pcrm.ui.planWhen(n.at, System.currentTimeMillis())}" +
+            if (!dev.pcrm.notif.Reminders.allowed(getApplication())) " · allow notifications in Settings first" else "")
+    }
+
+    fun deleteNudge(n: dev.pcrm.data.Nudge) = viewModelScope.launch(Dispatchers.IO) {
+        repo.deleteNudge(n)
+        notice = Notice("Reminder removed") { viewModelScope.launch(Dispatchers.IO) { repo.saveNudge(n.copy(id = 0)) } }
+    }
+
     fun linkEvent(person: Person, ev: CalendarEvent) = viewModelScope.launch(Dispatchers.IO) { repo.linkEvent(person.id, ev) }
 
     fun calendarChanged() {
@@ -332,18 +330,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Puts someone in a tier (or none). Joining a tier restarts the count for someone never contacted. */
-    fun setTier(person: Person, tierId: Long?, tierName: String? = null) {
-        edit(person.id) { it.copy(tierId = tierId, skipped = false, tieredAt = if (tierId != null) System.currentTimeMillis() else 0) }
-        if (tierName != null) notice = Notice("${person.name} → $tierName") {
-            edit(person.id) { it.copy(tierId = person.tierId, skipped = person.skipped, tieredAt = person.tieredAt) }
+    fun setTier(person: Person, tierId: Long?, tierName: String? = null) =
+        applyTier(listOf(person), tierId, tierName?.let { "${person.name} → $it" })
+
+    /** Puts several people in one tier (or none) at once, with one Undo for all of them. */
+    fun setTier(people: List<Person>, tierId: Long?, tierName: String) =
+        applyTier(people, tierId, "${dev.pcrm.data.peopleCount(people.size)} → $tierName")
+
+    /** The tier change with its Undo; no notice without [label]. */
+    private fun applyTier(people: List<Person>, tierId: Long?, label: String?) {
+        val at = System.currentTimeMillis()
+        people.forEach { p -> edit(p.id) { it.copy(tierId = tierId, skipped = false, tieredAt = if (tierId != null) at else 0) } }
+        if (label != null) notice = Notice(label, long = people.size > 1) {
+            people.forEach { p -> edit(p.id) { it.copy(tierId = p.tierId, skipped = p.skipped, tieredAt = p.tieredAt) } }
         }
     }
 
-    /** "Not someone I want to keep up with": out of the sorting list and of reminders. */
-    fun skip(person: Person, skipped: Boolean = true) {
-        edit(person.id) { it.copy(skipped = skipped, tierId = if (skipped) null else it.tierId) }
-        if (skipped) notice = Notice("Skipped ${person.name}") { edit(person.id) { it.copy(skipped = false, tierId = person.tierId) } }
+    /** Skips several people at once, or brings them back, with one Undo. */
+    fun skip(people: List<Person>, skipped: Boolean, label: String? = (if (skipped) "Skipped " else "Brought back ") + dev.pcrm.data.peopleCount(people.size)) {
+        people.forEach { p -> edit(p.id) { it.copy(skipped = skipped, tierId = if (skipped) null else it.tierId) } }
+        if (label != null) notice = Notice(label, long = people.size > 1) {
+            people.forEach { p -> edit(p.id) { it.copy(skipped = p.skipped, tierId = p.tierId) } }
+        }
     }
+
+
+    /** "Not someone I want to keep up with": out of the sorting list and of reminders. */
+    fun skip(person: Person, skipped: Boolean = true) =
+        skip(listOf(person), skipped, if (skipped) "Skipped ${person.name}" else null)
 
     /** Which of the app's notifications are on; see [Reminders]. */
     val reminders = androidx.compose.runtime.mutableStateMapOf<String, Boolean>().apply {
@@ -394,12 +408,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * WhatsApp and Instagram cannot report what you send, so opening the chat is logged as contact
      * (with Undo). Calls and SMS are not logged here; they are read from the phone's own logs.
      */
-    fun contactVia(ctx: Context, person: Person, channel: Channel, number: String?) {
+    fun contactVia(ctx: Context, person: Person, channel: Channel, number: String?, ig: String? = null) {
         val uri = when (channel) {
             Channel.CALL -> "tel:" + Uri.encode(number ?: return)
             Channel.SMS -> "smsto:" + Uri.encode(number ?: return)
             Channel.WHATSAPP -> "https://wa.me/" + international(ctx, number ?: return)
-            Channel.INSTAGRAM -> "https://ig.me/m/" + Uri.encode(person.igUsername ?: return)
+            Channel.INSTAGRAM -> "https://ig.me/m/" + Uri.encode(ig ?: person.igUsernames.firstOrNull() ?: return)
             else -> return
         }
         val action = when (channel) {

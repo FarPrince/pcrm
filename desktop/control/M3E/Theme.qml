@@ -61,7 +61,7 @@ QtObject {
     readonly property int labelLarge: 14
     readonly property int labelSmall: 11
 
-    // ── icons: Google's Material Icons fonts (dnf install material-icons-fonts), the Round style by default as it
+    // ── icons: Google's Material Icons fonts, the Round style by default as it
     // suits Expressive's rounded shapes; or a font file set in [iconSource] (Flutter's copy has other code points) ──
     property string iconFamily: "Material Icons Round"
     property url iconSource: ""

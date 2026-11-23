@@ -46,9 +46,16 @@ data class LatestRow(
     @ColumnInfo(name = "lastAnsweredCall") val lastAnsweredCall: Long?,
     @ColumnInfo(name = "lastMissed") val lastMissed: Long?,
     @ColumnInfo(name = "lastTextIn") val lastTextIn: Long?,
+    @ColumnInfo(name = "lastManualIn") val lastManualIn: Long? = null,
 )
 
 data class TextInRow(val personId: Long, val channel: Channel, val at: Long)
+
+/** Each person's newest times, from [AppDao.latest] and the channel of their newest text from [AppDao.lastTextChannels]. */
+fun latestByPerson(rows: List<LatestRow>, channels: List<TextInRow>): Map<Long, Latest> {
+    val ch = channels.associate { it.personId to it.channel }
+    return rows.associate { it.personId to Latest(it.personId, it.lastOut, it.lastAnsweredCall, it.lastMissed, it.lastTextIn, ch[it.personId], it.lastManualIn) }
+}
 
 data class TalkRow(val personId: Long, val at: Long)
 
@@ -156,7 +163,8 @@ interface PcrmDao {
                   MAX(CASE WHEN $CONTACT THEN at END) AS lastOut,
                   MAX(CASE WHEN $ANSWERED THEN at END) AS lastAnsweredCall,
                   MAX(CASE WHEN direction = 'MISSED' THEN at END) AS lastMissed,
-                  MAX(CASE WHEN direction = 'IN' AND NOT $ANSWERED THEN at END) AS lastTextIn
+                  MAX(CASE WHEN direction = 'IN' AND NOT $ANSWERED THEN at END) AS lastTextIn,
+                  MAX(CASE WHEN direction = 'IN' AND source = 'MANUAL' THEN at END) AS lastManualIn
            FROM Interaction WHERE personId IS NOT NULL GROUP BY personId"""
     )
     fun latest(): Flow<List<LatestRow>>
@@ -255,6 +263,28 @@ interface PcrmDao {
     @Insert
     suspend fun insert(p: Plan): Long
 
+    // Reminders you set yourself
+    @Query("SELECT * FROM Nudge ORDER BY at")
+    fun nudges(): Flow<List<Nudge>>
+
+    @Query("SELECT * FROM Nudge")
+    suspend fun nudgesNow(): List<Nudge>
+
+    @Query("SELECT * FROM Nudge WHERE done = 0")
+    suspend fun nudgesPendingNow(): List<Nudge>
+
+    @Query("SELECT * FROM Nudge WHERE id = :id")
+    suspend fun nudgeNow(id: Long): Nudge?
+
+    @Query("SELECT * FROM Nudge WHERE uid = :uid")
+    suspend fun nudgeByUid(uid: String): Nudge?
+
+    @Upsert
+    suspend fun upsert(n: Nudge): Long
+
+    @Delete
+    suspend fun delete(n: Nudge)
+
     @Update
     suspend fun update(p: Plan)
 
@@ -300,8 +330,8 @@ interface PcrmDao {
 }
 
 @Database(
-    entities = [Person::class, Phone::class, Tier::class, Interaction::class, Account::class, PendingMark::class, SyncRow::class, Outbox::class, Plan::class],
-    version = 8,
+    entities = [Person::class, Phone::class, Tier::class, Interaction::class, Account::class, PendingMark::class, SyncRow::class, Outbox::class, Plan::class, Nudge::class],
+    version = 9,
     exportSchema = false,
 )
 abstract class PcrmDb : RoomDatabase() {
@@ -355,6 +385,12 @@ abstract class PcrmDb : RoomDatabase() {
                     }, object : androidx.room.migration.Migration(7, 8) {
                         override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                             db.execSQL("ALTER TABLE Person ADD COLUMN nickname TEXT NOT NULL DEFAULT ''")
+                        }
+                    }, object : androidx.room.migration.Migration(8, 9) {
+                        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                            db.execSQL("CREATE TABLE IF NOT EXISTS Nudge (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, uid TEXT NOT NULL, personId INTEGER NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, note TEXT NOT NULL, done INTEGER NOT NULL)")
+                            db.execSQL("CREATE INDEX IF NOT EXISTS index_Nudge_personId ON Nudge (personId)")
+                            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_Nudge_uid ON Nudge (uid)")
                         }
                     })
                     .build()

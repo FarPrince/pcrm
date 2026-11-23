@@ -49,7 +49,7 @@ class OverdueTile : TileService() {
     override fun onClick() {
         super.onClick()
         val open = Intent(this, MainActivity::class.java)
-            .putExtra(MainActivity.EXTRA_TAB, 0)
+            .putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_HOME)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         startActivityAndCollapse(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
     }

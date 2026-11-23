@@ -2,6 +2,22 @@
 
 package dev.pcrm.ui
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.automirrored.filled.CallMade
+import androidx.compose.material.icons.automirrored.filled.CallMissed
+import androidx.compose.material.icons.automirrored.filled.CallReceived
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.People
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.combinedClickable
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.LruCache
@@ -16,7 +32,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
@@ -24,7 +43,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
@@ -36,10 +57,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import dev.pcrm.data.DAY_MS
@@ -70,11 +94,101 @@ fun Modifier.sharedAvatar(key: String?): Modifier {
 @Composable
 fun PcrmTheme(content: @Composable () -> Unit) {
     val ctx = LocalContext.current
-    val scheme = if (isSystemInDarkTheme()) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+    val dark = isSystemInDarkTheme()
+    val black = dev.pcrm.data.Settings.get(ctx).pureBlack.value
+    val scheme = remember(dark, black, ctx.resources.configuration) {
+        val base = if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+        if (dark && black) base.pureBlack() else base
+    }
     MaterialExpressiveTheme(colorScheme = scheme, content = content)
 }
 
+/**
+ * Black behind everything, for OLED screens and black themes. Cards and sheets stay a step above black, with the
+ * same steps between them as before, so they still stand apart; the accent colours are untouched.
+ */
+private fun ColorScheme.pureBlack(): ColorScheme {
+    val step = { level: Float -> lerp(Color.Black, onSurface, level) }
+    return copy(
+        background = Color.Black, surface = Color.Black, surfaceDim = Color.Black,
+        surfaceContainerLowest = Color.Black, surfaceContainerLow = step(.07f), surfaceContainer = step(.09f),
+        surfaceContainerHigh = step(.12f), surfaceContainerHighest = step(.16f), surfaceBright = step(.2f),
+    )
+}
+
 const val TIER_COLOR_COUNT = 5
+
+/**
+ * A calendar for picking one day. [allowed] limits which days can be picked. The picker works in UTC midnights;
+ * this turns them into plain dates both ways, so no caller has to.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+/** The day and time of a plan or reminder, each a button that opens its picker. */
+@Composable
+fun WhenButtons(at: Long, now: Long, onDay: () -> Unit, onTime: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onDay, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1.4f)) {
+            Icon(androidx.compose.material.icons.Icons.Default.DateRange, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(dayLabel(at, now), maxLines = 1)
+        }
+        OutlinedButton(onClick = onTime, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+            Icon(androidx.compose.material.icons.Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(clock(at), maxLines = 1)
+        }
+    }
+}
+
+@Composable
+fun DayPickerDialog(
+    initial: java.time.LocalDate,
+    onPick: (java.time.LocalDate) -> Unit,
+    onDismiss: () -> Unit,
+    allowed: (java.time.LocalDate) -> Boolean = { true },
+    title: String? = null,
+    confirm: String = "OK",
+) {
+    val utc = java.time.ZoneOffset.UTC
+    val day = { ms: Long -> java.time.Instant.ofEpochMilli(ms).atZone(utc).toLocalDate() }
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = initial.atStartOfDay(utc).toInstant().toEpochMilli(),
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = allowed(day(utcTimeMillis))
+        },
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(shapes = ButtonDefaults.shapes(), onClick = {
+                state.selectedDateMillis?.let { onPick(day(it)) }
+                onDismiss()
+            }) { Text(confirm) }
+        },
+        dismissButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = onDismiss) { Text("Cancel") } },
+    ) {
+        if (title == null) DatePicker(state) else DatePicker(state, title = { Text(title, Modifier.padding(start = 24.dp, top = 16.dp)) })
+    }
+}
+
+/** A 24-hour time entry in a dialog, starting at [initial]. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TimePickerDialog(initial: java.time.LocalTime, onPick: (java.time.LocalTime) -> Unit, onDismiss: () -> Unit) {
+    val state = androidx.compose.material3.rememberTimePickerState(initialHour = initial.hour, initialMinute = initial.minute, is24Hour = true)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Time") },
+        text = { androidx.compose.material3.TimeInput(state) },
+        confirmButton = {
+            TextButton(shapes = ButtonDefaults.shapes(), onClick = {
+                onPick(java.time.LocalTime.of(state.hour, state.minute))
+                onDismiss()
+            }) { Text("OK") }
+        },
+        dismissButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = onDismiss) { Text("Cancel") } },
+    )
+}
 
 /** Container and content colour for a tier's colour index; null or unknown gives neutral. */
 @Composable
@@ -97,7 +211,8 @@ fun tierColors(index: Int?): Pair<Color, Color> {
 fun initials(name: String): String =
     name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "?" }
 
-fun firstName(name: String): String = name.substringBefore(' ')
+/** The first word of their name; a number-only name stays whole. */
+fun firstName(name: String): String = if (dev.pcrm.data.isNumberName(name)) name else name.substringBefore(' ')
 
 private val photoCache = LruCache<String, ImageBitmap>(300)
 
@@ -132,6 +247,8 @@ fun Avatar(name: String, colorIndex: Int?, size: Dp = 44.dp, photo: String? = nu
         contentAlignment = Alignment.Center,
     ) {
         if (bitmap != null) Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        // Someone saved with only a number has no initials: a person shape instead.
+        else if (dev.pcrm.data.isNumberName(name)) Icon(Icons.Default.Person, null, tint = fg, modifier = Modifier.size(size * 0.5f))
         else Text(initials(name), color = fg, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.36f).sp)
     }
 }
@@ -153,9 +270,19 @@ fun lateColors(late: Int, cadenceDays: Int, tierColor: Int?): Pair<Color, Color>
     val c = MaterialTheme.colorScheme
     return when {
         late == 0 -> tierColors(tierColor)
-        late > 0 && (late <= 3 || late * 4 <= cadenceDays) -> c.tertiaryContainer to c.onTertiaryContainer
+        littleLate(late, cadenceDays) -> c.tertiaryContainer to c.onTertiaryContainer
         else -> c.errorContainer to c.onErrorContainer
     }
+}
+
+private fun littleLate(late: Int, cadenceDays: Int) = late > 0 && (late <= 3 || late * 4 <= cadenceDays)
+
+/** The same scale as [lateColors], for lateness written as plain text. */
+@Composable
+fun lateTextColor(late: Int, cadenceDays: Int): Color = when {
+    late == 0 -> MaterialTheme.colorScheme.onSurfaceVariant
+    littleLate(late, cadenceDays) -> MaterialTheme.colorScheme.tertiary
+    else -> MaterialTheme.colorScheme.error
 }
 
 @Composable
@@ -182,16 +309,327 @@ fun CountPill(n: Int, container: Color = MaterialTheme.colorScheme.secondaryCont
  * rows the section holds.
  */
 @Composable
-fun PinnedHeader(title: String, count: Int?, modifier: Modifier = Modifier, urgent: Boolean = false) {
+fun PinnedHeader(
+    title: String, count: Int?, modifier: Modifier = Modifier, urgent: Boolean = false,
+    /** Given, the header folds its section away on a tap and shows a chevron saying which way it is. */
+    collapsed: Boolean? = null, onToggle: (() -> Unit)? = null,
+) {
     val c = MaterialTheme.colorScheme
-    Surface(color = c.surface, modifier = modifier.fillMaxWidth()) {
+    val haptic = LocalHapticFeedback.current
+    val tint = if (urgent) c.error else c.primary
+    Surface(
+        color = c.surface,
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (onToggle == null) Modifier else Modifier.clickable(onClickLabel = if (collapsed == true) "Show" else "Hide") {
+                haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                onToggle()
+            }),
+    ) {
         Row(Modifier.padding(start = 6.dp, end = 4.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                title, style = MaterialTheme.typography.titleSmallEmphasized,
-                color = if (urgent) c.error else c.primary, modifier = Modifier.weight(1f),
-            )
+            if (collapsed != null) {
+                val turn by animateFloatAsState(if (collapsed) -90f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "fold")
+                Icon(Icons.Default.ExpandMore, null, tint = tint, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = turn })
+                Spacer(Modifier.width(4.dp))
+            }
+            Text(title, style = MaterialTheme.typography.titleSmallEmphasized, color = tint, modifier = Modifier.weight(1f))
             if (count != null) {
                 if (urgent) CountPill(count, c.errorContainer, c.onErrorContainer) else CountPill(count)
+            }
+        }
+    }
+}
+
+/** The way a call or message went, as the phone app shows it: ↗ out, ↙ in, and a red broken arrow for a missed call. */
+@Composable
+fun DirectionIcon(direction: dev.pcrm.data.Direction, modifier: Modifier = Modifier) {
+    val (icon, label) = when (direction) {
+        dev.pcrm.data.Direction.OUT -> Icons.AutoMirrored.Filled.CallMade to "Outgoing"
+        dev.pcrm.data.Direction.IN -> Icons.AutoMirrored.Filled.CallReceived to "Incoming"
+        dev.pcrm.data.Direction.MISSED -> Icons.AutoMirrored.Filled.CallMissed to "Missed"
+    }
+    Icon(
+        icon, label, modifier = modifier.size(16.dp),
+        tint = if (direction == dev.pcrm.data.Direction.MISSED) MaterialTheme.colorScheme.error else LocalContentColor.current,
+    )
+}
+
+/** Each channel's own mark; [call] is the phone icon, filled in list rows and outlined on buttons. */
+@Composable
+fun channelPainter(channel: dev.pcrm.data.Channel, call: ImageVector = Icons.Default.Call): androidx.compose.ui.graphics.painter.Painter = when (channel) {
+    dev.pcrm.data.Channel.CALL -> androidx.compose.ui.graphics.vector.rememberVectorPainter(call)
+    dev.pcrm.data.Channel.SMS -> painterResource(dev.pcrm.R.drawable.ic_ch_messages)
+    dev.pcrm.data.Channel.WHATSAPP -> painterResource(dev.pcrm.R.drawable.ic_ch_whatsapp)
+    dev.pcrm.data.Channel.INSTAGRAM -> painterResource(dev.pcrm.R.drawable.ic_ch_instagram)
+    dev.pcrm.data.Channel.IN_PERSON -> androidx.compose.ui.graphics.vector.rememberVectorPainter(Icons.Default.People)
+    dev.pcrm.data.Channel.OTHER -> androidx.compose.ui.graphics.vector.rememberVectorPainter(Icons.Default.Forum)
+}
+
+/** Each channel's own mark, small, for list rows. */
+@Composable
+fun ChannelIcon(channel: dev.pcrm.data.Channel, modifier: Modifier = Modifier) {
+    val label = when (channel) {
+        dev.pcrm.data.Channel.CALL -> "Call"
+        dev.pcrm.data.Channel.SMS -> "Messages"
+        dev.pcrm.data.Channel.WHATSAPP -> "WhatsApp"
+        dev.pcrm.data.Channel.INSTAGRAM -> "Instagram"
+        dev.pcrm.data.Channel.IN_PERSON -> "In person"
+        dev.pcrm.data.Channel.OTHER -> "Other"
+    }
+    Icon(channelPainter(channel), label, modifier.size(16.dp))
+}
+
+/** An avatar that turns into a check while [done]. */
+@Composable
+fun DoneAvatar(done: Boolean, size: Dp = 44.dp, label: String = "Done", avatar: @Composable () -> Unit) {
+    val pop = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    androidx.compose.animation.AnimatedContent(
+        done,
+        transitionSpec = {
+            (androidx.compose.animation.scaleIn(pop, initialScale = 0.5f) + androidx.compose.animation.fadeIn(fade)) togetherWith
+                androidx.compose.animation.fadeOut(fade)
+        },
+        label = "done",
+    ) { d ->
+        if (!d) avatar()
+        else Box(
+            Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Default.Check, contentDescription = label, tint = MaterialTheme.colorScheme.onPrimary) }
+    }
+}
+
+/** A switch that ticks as it flips, like the phone's own settings. */
+@Composable
+fun HapticSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val haptic = LocalHapticFeedback.current
+    Switch(
+        checked = checked, enabled = enabled, modifier = modifier,
+        onCheckedChange = {
+            haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+            onCheckedChange(it)
+        },
+    )
+}
+
+/**
+ * The floating buttons at the bottom of a tab, as in Google Messages. [content] gets whether the list is scrolled
+ * down: at the top the tab's main button is wide with its words; once you scroll it shrinks to its icon and
+ * another button may widen in its place. A round ↑ appears above them at the same moment, to go back to the top.
+ * A tab with a single button keeps it wide.
+ *
+ * While [open] (a menu or search grown out of one of the buttons) the ↑ hides, the list behind dims, and tapping
+ * it or going back calls [onClose].
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BoxScope.TabPills(
+    list: androidx.compose.foundation.lazy.LazyListState,
+    visible: Boolean = true,
+    open: Boolean = false,
+    onClose: () -> Unit = {},
+    /** Dim the list while open; a menu does, a search does not, so you can see what it finds. */
+    scrim: Boolean = true,
+    content: @Composable RowScope.(scrolled: Boolean) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val scrolled by remember(list) { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 0 } }
+    val motion = MaterialTheme.motionScheme
+    androidx.activity.compose.BackHandler(enabled = open && visible, onBack = onClose)
+    // Read only while drawing, so the dimming doesn't recompose the buttons on every frame of the menu growing.
+    val dim = animateFloatAsState(if (open && visible && scrim) 0.32f else 0f, motion.defaultEffectsSpec(), label = "dim")
+    val scrimColor = MaterialTheme.colorScheme.scrim
+    Box(
+        Modifier
+            .matchParentSize()
+            .drawBehind { if (dim.value > 0f) drawRect(scrimColor.copy(alpha = dim.value)) }
+            .then(if (open && visible && scrim) Modifier.clickable(interactionSource = null, indication = null, onClick = onClose) else Modifier),
+    )
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible,
+        enter = androidx.compose.animation.fadeIn(motion.defaultEffectsSpec()) + androidx.compose.animation.slideInVertically(motion.defaultSpatialSpec()) { it },
+        exit = androidx.compose.animation.fadeOut(motion.fastEffectsSpec()) + androidx.compose.animation.slideOutVertically(motion.fastSpatialSpec()) { it },
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .imePadding()
+            .padding(start = 11.dp, end = 11.dp, bottom = 16.dp + if (WindowInsets.isImeVisible) 0.dp else LocalNavClearance.current),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            androidx.compose.animation.AnimatedVisibility(
+                scrolled && !open,
+                enter = androidx.compose.animation.scaleIn(motion.fastSpatialSpec()) + androidx.compose.animation.fadeIn(motion.fastEffectsSpec()),
+                exit = androidx.compose.animation.scaleOut(motion.fastSpatialSpec()) + androidx.compose.animation.fadeOut(motion.fastEffectsSpec()),
+            ) {
+                Pill(Icons.Default.ArrowUpward, "Back to the top", { scope.launch { list.animateScrollToItem(0) } }, small = true)
+            }
+            // No spacing here: each PillSlot carries its own share of the gap, so it folds away with the button
+            // instead of vanishing in one step at the end and jolting the rest sideways.
+            Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.Bottom) { content(scrolled) }
+        }
+    }
+}
+
+/** Room a floating bar below takes, so [TabPills] sit above it; none while the keyboard covers it. */
+val LocalNavClearance = androidx.compose.runtime.staticCompositionLocalOf { 0.dp }
+
+/**
+ * One button's place in [TabPills], with half the gap on each side. A button beside an open menu or search steps
+ * aside, folding away sideways with its gap, and comes back when it closes. Every button in a row of two or more
+ * goes in one.
+ */
+@Composable
+fun RowScope.PillSlot(shown: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val motion = MaterialTheme.motionScheme
+    androidx.compose.animation.AnimatedVisibility(
+        shown, modifier = modifier,
+        enter = androidx.compose.animation.expandHorizontally(motion.defaultSpatialSpec()) + androidx.compose.animation.fadeIn(motion.defaultEffectsSpec()),
+        exit = androidx.compose.animation.shrinkHorizontally(motion.defaultSpatialSpec()) + androidx.compose.animation.fadeOut(motion.fastEffectsSpec()),
+    ) { Box(Modifier.padding(horizontal = 5.dp)) { content() } }
+}
+
+/** The colours of a floating button: the main one in the primary container, the others a raised surface. */
+@Composable
+private fun pillColors(primary: Boolean): Pair<Color, Color> {
+    val c = MaterialTheme.colorScheme
+    return if (primary) c.primaryContainer to c.onPrimaryContainer else c.surfaceContainerHighest to c.onSurface
+}
+
+/** The inside of a floating button: its icon, and its words beside it while [expanded]. */
+@Composable
+private fun PillFace(icon: ImageVector, label: String, expanded: Boolean, small: Boolean = false) {
+    Row(
+        Modifier
+            .height(if (small) 48.dp else 56.dp)
+            .padding(horizontal = if (small) 12.dp else 16.dp)
+            .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = if (expanded) null else label)
+        if (expanded) {
+            Spacer(Modifier.width(10.dp))
+            Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+        }
+    }
+}
+
+/** One floating button for [TabPills]: round with only its icon, or wide with [label] beside it while [expanded]. */
+@Composable
+fun Pill(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false, expanded: Boolean = false, small: Boolean = false) {
+    val haptic = LocalHapticFeedback.current
+    val (bg, fg) = pillColors(primary)
+    Surface(
+        onClick = { haptic.performHapticFeedback(HapticFeedbackType.VirtualKey); onClick() },
+        shape = CircleShape, shadowElevation = 3.dp, color = bg, contentColor = fg, modifier = modifier,
+    ) { PillFace(icon, label, expanded, small) }
+}
+
+/** One choice in a [MenuPill]. */
+class PillChoice(val label: String, val icon: (@Composable () -> Unit)? = null)
+
+/**
+ * A floating button that grows into its own menu: the same surface widens and rises into a card listing
+ * [choices], with the one in use marked, and shrinks back into the button once you pick or tap away.
+ */
+@Composable
+fun MenuPill(
+    icon: ImageVector, label: String, choices: List<PillChoice>, selected: Int, onSelect: (Int) -> Unit,
+    open: Boolean, onOpen: (Boolean) -> Unit, expanded: Boolean, primary: Boolean = false,
+) {
+    val haptic = LocalHapticFeedback.current
+    val motion = MaterialTheme.motionScheme
+    val c = MaterialTheme.colorScheme
+    val (pillBg, pillFg) = pillColors(primary)
+    // The colour is drawn behind rather than handed to the Surface, so it changes without recomposing the menu.
+    val bg = androidx.compose.animation.animateColorAsState(if (open) c.surfaceContainerHigh else pillBg, motion.defaultEffectsSpec(), label = "menuBg")
+    val fg = if (open) c.onSurface else pillFg
+    val spatial = motion.defaultSpatialSpec<androidx.compose.ui.unit.IntSize>()
+    val fadeIn = motion.defaultEffectsSpec<Float>()
+    val fadeOut = motion.fastEffectsSpec<Float>()
+    Surface(shape = RoundedCornerShape(28.dp), shadowElevation = 3.dp, color = Color.Transparent, contentColor = fg) {
+        Box(Modifier.drawBehind { drawRect(bg.value) }) {
+        androidx.compose.animation.AnimatedContent(
+            open,
+            transitionSpec = {
+                (androidx.compose.animation.fadeIn(fadeIn) togetherWith androidx.compose.animation.fadeOut(fadeOut))
+                    .using(androidx.compose.animation.SizeTransform(clip = true) { _, _ -> spatial })
+            },
+            contentAlignment = Alignment.BottomCenter,
+            label = "menuPill",
+        ) { o ->
+            if (!o) Box(Modifier.clickable { haptic.performHapticFeedback(HapticFeedbackType.VirtualKey); onOpen(true) }) {
+                PillFace(icon, label, expanded)
+            }
+            // A fixed width: measuring the widest choice on every frame of the growing made it stutter.
+            else Column(
+                Modifier
+                    .width(240.dp)
+                    .padding(8.dp),
+            ) {
+                choices.forEachIndexed { i, ch ->
+                    val on = i == selected
+                    Surface(
+                        onClick = { haptic.performHapticFeedback(HapticFeedbackType.VirtualKey); onSelect(i); onOpen(false) },
+                        shape = RoundedCornerShape(20.dp),
+                        color = if (on) c.secondaryContainer else Color.Transparent,
+                        contentColor = if (on) c.onSecondaryContainer else c.onSurface,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (ch.icon != null) { Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { ch.icon.invoke() }; Spacer(Modifier.width(12.dp)) }
+                            Text(ch.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (on) { Spacer(Modifier.width(12.dp)); Icon(Icons.Default.Check, contentDescription = "In use", Modifier.size(20.dp)) }
+                        }
+                    }
+                }
+            }
+        }
+        }
+    }
+}
+
+/**
+ * A Search button that grows into a search bar along the bottom, above the keyboard. Leave it with the ✕ or
+ * back when it is empty; the ✕ clears it first when it is not.
+ */
+@Composable
+fun SearchMorphPill(open: Boolean, onOpen: (Boolean) -> Unit, q: String, onQ: (String) -> Unit, placeholder: String, expanded: Boolean) {
+    val haptic = LocalHapticFeedback.current
+    val motion = MaterialTheme.motionScheme
+    val (bg, fg) = pillColors(false)
+    val spatial = motion.defaultSpatialSpec<androidx.compose.ui.unit.IntSize>()
+    val fadeIn = motion.defaultEffectsSpec<Float>()
+    val fadeOut = motion.fastEffectsSpec<Float>()
+    Surface(
+        shape = CircleShape, shadowElevation = if (open) 6.dp else 3.dp, color = bg, contentColor = fg,
+        modifier = if (open) Modifier.fillMaxWidth() else Modifier,
+    ) {
+        androidx.compose.animation.AnimatedContent(
+            open,
+            transitionSpec = {
+                (androidx.compose.animation.fadeIn(fadeIn) togetherWith androidx.compose.animation.fadeOut(fadeOut))
+                    .using(androidx.compose.animation.SizeTransform(clip = true) { _, _ -> spatial })
+            },
+            contentAlignment = Alignment.CenterStart,
+            label = "searchPill",
+        ) { o ->
+            if (!o) Box(Modifier.clickable { haptic.performHapticFeedback(HapticFeedbackType.VirtualKey); onOpen(true) }) {
+                PillFace(Icons.Default.Search, "Search", expanded)
+            }
+            else {
+                val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                SearchPill(
+                    q, onQ, placeholder,
+                    Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focus),
+                    container = Color.Transparent,
+                    onClose = { onOpen(false) },
+                )
             }
         }
     }
@@ -290,10 +728,15 @@ fun SegRow(
     headline: String,
     supporting: String? = null,
     supportingColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    /** Small icons before [supporting], such as a direction arrow and a channel mark. */
+    supportingLead: @Composable (RowScope.() -> Unit)? = null,
     trailing: @Composable (RowScope.() -> Unit)? = null,
     below: @Composable (ColumnScope.() -> Unit)? = null,
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.surfaceContainer,
+    onLongClick: (() -> Unit)? = null,
+    /** How many lines [supporting] may take; Settings lets its explanations run in full. */
+    supportingLines: Int = 2,
 ) {
     val body: @Composable () -> Unit = {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -304,8 +747,11 @@ fun SegRow(
                 }
                 Column(Modifier.weight(1f)) {
                     Text(headline, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (supporting != null) {
-                        Text(supporting, style = MaterialTheme.typography.bodyMedium, color = supportingColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (supportingLead != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CompositionLocalProvider(LocalContentColor provides supportingColor) { supportingLead() }
+                        if (!supporting.isNullOrEmpty()) Text(supporting, style = MaterialTheme.typography.bodyMedium, color = supportingColor, maxLines = supportingLines, overflow = TextOverflow.Ellipsis)
+                    } else if (supporting != null) {
+                        Text(supporting, style = MaterialTheme.typography.bodyMedium, color = supportingColor, maxLines = supportingLines, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (trailing != null) {
@@ -328,19 +774,24 @@ fun SegRow(
         .fillMaxWidth()
         .padding(bottom = SegGap)
         .graphicsLayer { scaleX = sink; scaleY = sink }
-    if (onClick != null) Surface(onClick = onClick, color = color, shape = segShape(top, bottom), interactionSource = interaction, modifier = outer, content = body)
-    else Surface(color = color, shape = segShape(top, bottom), modifier = outer, content = body)
+    val shape = segShape(top, bottom)
+    Surface(
+        color = color, shape = shape, content = body,
+        modifier = if (onClick == null) outer else outer.clip(shape)
+            .combinedClickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onClick, onLongClick = onLongClick),
+    )
 }
 
 /** Connected button group for picking one option. [fill] spreads the buttons across the width. */
 @Composable
 fun Connected(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, fill: Boolean = true) {
+    val haptic = LocalHapticFeedback.current
     val row = if (fill) modifier.fillMaxWidth() else modifier.horizontalScroll(rememberScrollState())
     Row(row, horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         options.forEachIndexed { i, label ->
             ToggleButton(
                 checked = i == selected,
-                onCheckedChange = { onSelect(i) },
+                onCheckedChange = { haptic.performHapticFeedback(HapticFeedbackType.VirtualKey); onSelect(i) },
                 shapes = when (i) {
                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                     options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -371,9 +822,16 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
  * picked leaves the list, and a check with their name pops up so you can see it worked.
  */
 @Composable
-fun PersonPickerDialog(title: String, people: List<Person>, tiers: List<Tier>, onPick: (Person) -> Unit, onDismiss: () -> Unit, many: Boolean = false) {
+fun PersonPickerDialog(
+    title: String, people: List<Person>, tiers: List<Tier>, onPick: (Person) -> Unit, onDismiss: () -> Unit, many: Boolean = false,
+    hint: String = "Name or nickname",
+    /** Shown above the search for what is typed; returns whether it showed anything, which hides "No one matches". */
+    extra: @Composable ColumnScope.(q: String) -> Boolean = { false },
+) {
     var q by remember { mutableStateOf("") }
-    val shown = remember(q, people) { people.filter { dev.pcrm.data.nameHit(it, q) } }
+    // The people you pick most often come first, so the usual few are at the top without typing.
+    val settings = dev.pcrm.data.Settings.get(LocalContext.current)
+    val shown = remember(q, people) { settings.byPicks(people.filter { dev.pcrm.data.nameHit(it, q) }) }
     val added = remember { mutableStateListOf<String>() }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Dialog(onDismissRequest = onDismiss) {
@@ -382,13 +840,15 @@ fun PersonPickerDialog(title: String, people: List<Person>, tiers: List<Tier>, o
                 Text(title, style = MaterialTheme.typography.headlineSmallEmphasized)
                 androidx.compose.animation.AnimatedVisibility(
                     visible = added.isNotEmpty(),
-                    enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+                    enter = androidx.compose.animation.expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + androidx.compose.animation.fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
                 ) {
+                    val pop = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+                    val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
                     androidx.compose.animation.AnimatedContent(
                         targetState = added.size,
                         transitionSpec = {
-                            (androidx.compose.animation.scaleIn(initialScale = 0.6f, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 500f)) +
-                                androidx.compose.animation.fadeIn()) togetherWith androidx.compose.animation.fadeOut()
+                            (androidx.compose.animation.scaleIn(pop, initialScale = 0.6f) +
+                                androidx.compose.animation.fadeIn(fade)) togetherWith androidx.compose.animation.fadeOut(fade)
                         },
                         label = "added",
                     ) { n ->
@@ -409,12 +869,6 @@ fun PersonPickerDialog(title: String, people: List<Person>, tiers: List<Tier>, o
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = q, onValueChange = { q = it }, singleLine = true,
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    placeholder = { Text("Name or nickname") }, modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
                 LazyColumn(Modifier.heightIn(max = 380.dp)) {
                     items(shown, key = { it.id }) { p ->
                         val tier = tiers.firstOrNull { it.id == p.tierId }
@@ -425,6 +879,7 @@ fun PersonPickerDialog(title: String, people: List<Person>, tiers: List<Tier>, o
                                     added += firstName(p.name)
                                     q = ""
                                 }
+                                settings.picked(p.id)
                                 onPick(p)
                             },
                             color = Color.Transparent, shape = RoundedCornerShape(Corner.md), modifier = Modifier.animateItem(),
@@ -450,8 +905,15 @@ fun PersonPickerDialog(title: String, people: List<Person>, tiers: List<Tier>, o
                         }
                     }
                 }
-                if (shown.isEmpty()) Text("No one matches.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text(if (many && added.isNotEmpty()) "Done" else "Cancel") }
+                val extraShown = extra(q)
+                if (shown.isEmpty() && !extraShown) Text("No one matches.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // The search sits at the bottom, under your thumb, as on People.
+                Spacer(Modifier.height(12.dp))
+                // Focused on opening, so the keyboard is up and you can type a name straight away.
+                val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                SearchPill(q, { q = it }, hint, Modifier.fillMaxWidth().focusRequester(focus), container = MaterialTheme.colorScheme.surfaceContainerHighest)
+                LaunchedEffect(Unit) { focus.requestFocus() }
+                TextButton(shapes = ButtonDefaults.shapes(), onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text(if (many && added.isNotEmpty()) "Done" else "Cancel") }
             }
         }
     }
@@ -480,7 +942,7 @@ fun TierPickerDialog(tiers: List<Tier>, current: Long?, onPick: (Long?) -> Unit,
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = onDismiss) { Text("Close") } },
     )
 }
 
@@ -492,6 +954,9 @@ private val dateFmt = DateTimeFormatter.ofPattern("EEE d MMM")
 private fun localDate(at: Long): LocalDate = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
 
 fun clock(at: Long): String = clockFmt.format(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))
+
+/** "14:02–14:31" for a run of messages; one time when they all fall in the same minute. */
+fun clockSpan(from: Long, to: Long): String = clock(from).let { a -> clock(to).let { b -> if (a == b) a else "$a–$b" } }
 
 fun dayLabel(at: Long, now: Long): String {
     val d = localDate(at)
@@ -519,6 +984,11 @@ fun age(at: Long, now: Long): String {
     }
 }
 
+/** "Last contacted 3d ago", or "Not contacted yet"; [lower] for use mid-sentence. */
+fun contactedLine(p: Person, now: Long, lower: Boolean = false): String =
+    (if (p.lastContactAt == null) "Not contacted yet" else "Last contacted ${lastContacted(p, now)}")
+        .let { if (lower) it.replaceFirstChar(Char::lowercase) else it }
+
 fun lastContacted(p: Person, now: Long): String =
     p.lastContactAt?.let { if (now - it < 60_000) "just now" else "${age(it, now)} ago" } ?: "never"
 
@@ -544,21 +1014,35 @@ fun cadenceLabel(days: Int): String = when (days) {
 }
 
 /** The search field used on People and in the log sheet: a filled pill with no underline. */
+/** An icon on a 44dp tile shaped like [Avatar], so rows with an icon line up with rows with a person. */
+@Composable
+fun IconBadge(content: @Composable () -> Unit) {
+    Box(
+        Modifier.size(44.dp).clip(RoundedCornerShape(44.dp * 0.3f)).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
 @Composable
 fun SearchPill(
     value: String, onValueChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier,
+    container: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    /** When set, the ✕ shows even when empty, and closes the search then. */
+    onClose: (() -> Unit)? = null,
 ) {
     TextField(
         value = value, onValueChange = onValueChange, singleLine = true,
         placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-        trailingIcon = if (value.isNotEmpty()) ({
-            IconButton(onClick = { onValueChange("") }) { Icon(Icons.Default.Close, contentDescription = "Clear search") }
+        trailingIcon = if (value.isNotEmpty() || onClose != null) ({
+            IconButton(shapes = IconButtonDefaults.shapes(), onClick = { if (value.isNotEmpty()) onValueChange("") else onClose?.invoke() }) {
+                Icon(Icons.Default.Close, contentDescription = if (value.isNotEmpty()) "Clear search" else "Close search")
+            }
         }) else null,
         shape = CircleShape,
         colors = TextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedContainerColor = container,
+            unfocusedContainerColor = container,
             focusedIndicatorColor = Color.Transparent,
             unfocusedIndicatorColor = Color.Transparent,
         ),

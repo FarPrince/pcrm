@@ -39,20 +39,36 @@ DAY_MS = 24 * 60 * 60 * 1000
 BIRTHDAY_LEAD_DAYS = 3
 HERE = Path(__file__).resolve().parent
 
-# What the desktop may change. Names, numbers and birthdays belong to the phone's contacts.
-EDITABLE = {
-    "t": {"name", "cadenceDays", "color", "sort"},
-    "p": {"tier", "ig", "note", "nextTime", "cadence", "pausedUntil", "skip", "tieredAt"},
-    "i": {"person", "account", "channel", "direction", "at", "source", "extKey"},
-    "a": {"person", "isGroup", "ignored"},
-    "m": {"dismissedAt", "snoozeUntil"},
-    "e": {"person", "kind", "at", "end", "title", "state", "ours"},  # a planned call or hangout
+# Every kind of synced record, by the letter that starts its id ("p:<uid>"), in the order a backup lists them;
+# the phone's copy of this table is Kind in Sync.kt. "editable": what the desktop may change (names, numbers and
+# birthdays belong to the phone's contacts). "deletable": the desktop may delete one.
+KINDS = {
+    "t": {"editable": {"name", "cadenceDays", "color", "sort"}, "deletable": True},
+    "p": {"editable": {"tier", "ig", "note", "nextTime", "cadence", "pausedUntil", "skip", "tieredAt"}},
+    "a": {"editable": {"person", "isGroup", "ignored"}},
+    "i": {"editable": {"person", "account", "channel", "direction", "at", "source", "extKey"}, "deletable": True},
+    "e": {"editable": {"person", "kind", "at", "end", "title", "state", "ours"}},  # a planned call or hangout
+    # "remind me to call or message"; the phone sends the notification
+    "r": {"editable": {"person", "kind", "at", "note", "done"}, "deletable": True},
+    "m": {"editable": {"dismissedAt", "snoozeUntil"}},
+    "s": {"editable": {"tieredOnly"}},  # the one phone setting the desktop can change
 }
+EDITABLE = {k: v["editable"] for k, v in KINDS.items()}
+DELETABLE = {k for k, v in KINDS.items() if v.get("deletable")}
+KIND_ORDER = "".join(KINDS)
+
+
+def record_id(longest):
+    """The pattern of a record id of any kind, with an id part up to `longest` characters."""
+    return re.compile("[" + KIND_ORDER + r"]:[A-Za-z0-9_:\-]{1,%d}" % longest)
+
+
+EDIT_ID, RECORD_ID = record_id(80), record_id(120)
+SETTINGS_ID = "s:settings"
 CADENCE_AUTO = -1   # "remind me when it has been longer than usual for us"
 PLAN_ASK_DAYS = 14  # how long after a plan has ended "did it happen?" keeps being asked
 # Birthdays and anniversaries an older phone version took from the calendar as plans; the phone's isOccasion
 OCCASION = re.compile(r"\b(birthday|bday|b-day|anniversary|geburtstag|cumpleaños|anniversaire|compleanno|verjaardag)\b|🎂|🎉")
-DELETABLE = {"t", "i"}
 CHANNELS = {"CALL", "SMS", "WHATSAPP", "INSTAGRAM", "IN_PERSON", "OTHER"}
 
 
@@ -412,8 +428,7 @@ class State:
         """Everything known, the phone's settings included, as the same backup file the phone makes."""
         with self.lock:
             self.reload()
-            order = "tpaiems"
-            ops = sorted(snapshot_of(self.entities), key=lambda o: (order.find(o["id"][0]), o["id"], o["ts"]))
+            ops = sorted(snapshot_of(self.entities), key=lambda o: (KIND_ORDER.find(o["id"][0]), o["id"], o["ts"]))
         head = json.dumps({"format": BACKUP_FORMAT, "version": 1, "exportedAt": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
                            "device": DEVICE}, ensure_ascii=False)[:-1]
         lines = ",\n".join(json.dumps(o, ensure_ascii=False, separators=(",", ":")) for o in ops)
@@ -486,6 +501,8 @@ class State:
                     l["answered"] = max(at, l.get("answered", 0))
                 elif d == "IN" and at > l.get("textIn", 0):
                     l["textIn"], l["textChannel"] = at, ch
+                if d == "IN" and x.get("source") == "MANUAL":
+                    l["manualIn"] = max(at, l.get("manualIn", 0))
 
             plans = sorted(
                 ({"id": i, "person": "p:" + f["person"], "kind": f.get("kind"), "at": f["at"], "end": f.get("end") or f["at"],
@@ -517,13 +534,21 @@ class State:
                 ({"id": i, "name": f["name"], "cadenceDays": f.get("cadenceDays") or 0, "color": f.get("color") or 0, "sort": f.get("sort") or 0}
                  for i, f in tiers.items()), key=lambda t: (t["sort"], t["id"]))
             inter.sort(key=lambda x: -x["at"])
+            e = self.entities.get(SETTINGS_ID)
+            settings = {k: v[0] for k, v in e["f"].items()} if e and e["d"] is None else {}
+            tiered_only = settings.get("tieredOnly") is True
             index = name_index(out_people)  # each contact's name split once, not once per account
             return {
                 "version": self.version, "now": now, "folder": str(self.folder), "accent": desktop_accent(),
                 "github": {"repo": self.github.repo, "error": self.github.error, "lastAt": self.github.last} if self.github else None,
                 "devices": self.devices, "tiers": tier_rows, "people": out_people,
+                "nudges": sorted(
+                    ({"id": i, "person": "p:" + f["person"], "kind": f.get("kind"), "at": f["at"], "note": f.get("note") or ""}
+                     for i, f in self.live("r") if isinstance(f.get("at"), int) and f.get("done") is not True
+                     and "p:" + str(f.get("person")) in people), key=lambda x: x["at"]),
                 "plans": [x for x in plans if x["state"] == "OPEN" and x["end"] > now - PLAN_ASK_DAYS * DAY_MS],
-                "pending": pending(out_people, {t["id"]: t for t in tier_rows}, latest, marks, now, plans),
+                "settings": {"tieredOnly": tiered_only},
+                "pending": pending(out_people, {t["id"]: t for t in tier_rows}, latest, marks, now, plans, tiered_only),
                 "recent": [
                     {"id": x["id"], "person": "p:" + x["person"] if x.get("person") else None,
                      "account": "a:" + x["account"] if x.get("account") else None,
@@ -660,8 +685,9 @@ def cadence_of(p, tier):
     return own
 
 
-def pending(people, tiers, latest, marks, now, plans=()):
-    """Same rules as pendingItems in the Android app's Logic.kt."""
+def pending(people, tiers, latest, marks, now, plans=(), tiered_only=False):
+    """Same rules as pendingItems in the Android app's Logic.kt. With tiered_only, people without a tier only show
+    for an "I need to reply" you added and for plans."""
     today = dt.date.fromtimestamp(now / 1000)
     out = []
     open_plans = {}
@@ -676,18 +702,20 @@ def pending(people, tiers, latest, marks, now, plans=()):
     for p in people:
         l = latest.get(p["id"], {})
         last_out = l.get("out", 0)
+        ignored = tiered_only and not p["tier"]
         missed = l.get("missed")
-        if missed and missed > last_out and missed > l.get("answered", 0) and visible(p, "CALL_BACK", missed):
+        if not ignored and missed and missed > last_out and missed > l.get("answered", 0) and visible(p, "CALL_BACK", missed):
             out.append({"person": p["id"], "kind": "CALL_BACK", "since": missed, "channel": "CALL"})
-        text_in = l.get("textIn")
+        text_in = l.get("manualIn") if ignored else l.get("textIn")
         if text_in and text_in > last_out and visible(p, "TEXT_BACK", text_in):
-            out.append({"person": p["id"], "kind": "TEXT_BACK", "since": text_in, "channel": l.get("textChannel")})
+            out.append({"person": p["id"], "kind": "TEXT_BACK", "since": text_in,
+                        "channel": l.get("textChannel") if text_in == l.get("textIn") else None})
         planned = open_plans.get(p["id"], [])
         for x in planned:  # a planned call or hangout that has ended: did it happen?
             if x["end"] <= now:
                 out.append({"person": p["id"], "kind": "PLAN", "plan": x["id"], "since": x["at"], "title": x["title"],
                             "channel": "CALL" if x["kind"] == "CALL" else "IN_PERSON"})
-        if p.get("skip"):
+        if p.get("skip") or ignored:
             continue  # skipped people get no reach-out or date reminders
         cadence = cadence_of(p, tiers.get(p["tier"]))
         start = last_out or p.get("tieredAt") or 0  # never contacted: count from when they joined the tier
@@ -715,7 +743,7 @@ def check(state, changes):
     out = []
     for c in changes:
         id_ = c.get("id") if isinstance(c, dict) else None
-        if not isinstance(id_, str) or not re.fullmatch(r"[tpiame]:[A-Za-z0-9_:\-]{1,80}", id_):
+        if not isinstance(id_, str) or not EDIT_ID.fullmatch(id_):
             raise ValueError("bad record id")
         kind = id_[0]
         fields = c.get("f") or {}
@@ -753,6 +781,18 @@ def check(state, changes):
                     raise ValueError("bad plan")
             elif set(fields) != {"state"} or fields["state"] not in ("OPEN", "DONE", "NO"):
                 raise ValueError("a plan can only be answered or cancelled here")
+        if kind == "r":
+            # A new reminder, or one moved to another time (which also sends it again if it had been sent).
+            if existing is None and set(fields) != EDITABLE["r"]:
+                raise ValueError("bad reminder")
+            if (("person" in fields and (existing is not None or "p:" + str(fields["person"]) not in state.entities))
+                    or ("kind" in fields and fields["kind"] not in ("CALL", "MESSAGE"))
+                    or ("at" in fields and (not isinstance(fields["at"], int) or isinstance(fields["at"], bool)))
+                    or ("note" in fields and (not isinstance(fields["note"], str) or len(fields["note"]) > 2000))
+                    or ("done" in fields and fields["done"] is not False)):
+                raise ValueError("bad reminder")
+        if kind == "s" and (id_ != SETTINGS_ID or any(not isinstance(v, bool) for v in fields.values())):
+            raise ValueError("bad setting")
         if kind in "pa" and existing is None:
             raise ValueError("people and accounts come from the phone")
         if fields:
@@ -785,7 +825,7 @@ def parse_backup(body):
     ops = []
     for r in records:
         if not (isinstance(r, dict) and isinstance(r.get("ts"), int) and not isinstance(r.get("ts"), bool) and isinstance(r.get("dev"), str)
-                and len(r["dev"]) <= 64 and isinstance(r.get("id"), str) and re.fullmatch(r"[tpiames]:[A-Za-z0-9_:\-]{1,120}", r["id"])):
+                and len(r["dev"]) <= 64 and isinstance(r.get("id"), str) and RECORD_ID.fullmatch(r["id"])):
             continue
         f = r.get("f") or {}
         if not isinstance(f, dict) or not all(isinstance(k, str) and (v is None or isinstance(v, (str, int, bool, float))) for k, v in f.items()):
@@ -885,17 +925,50 @@ class Handler(BaseHTTPRequestHandler):
             self.send(400, {"error": str(e)})
 
 
-_accent = {"sig": None, "hex": None}
+_accent = {"sig": None, "hex": None, "icon": False, "gen": 0}
+
+# The app's mark, as on Android: a queue, the person at the front largest, on the desktop's accent colour.
+MARK_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72"><circle cx="54" cy="54" r="36" fill="{}"/>'
+            '<circle cx="40" cy="54" r="13" fill="#FFFFFF"/><circle cx="63" cy="54" r="8" fill="#FFFFFF" fill-opacity="0.8"/>'
+            '<circle cx="79" cy="54" r="5" fill="#FFFFFF" fill-opacity="0.6"/></svg>\n')
+ICON_NAME = "dev.pcrm.Control"
+
+
+def user_icon_path():
+    data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    return data / "icons" / "hicolor" / "scalable" / "apps" / (ICON_NAME + ".svg")
+
+
+def write_user_icon(hex_):
+    """Puts the app icon in the accent colour in the user's own icon folder, where it takes the place of the
+    packaged blue one in the launcher and the panel. With no accent known, the packaged one is used again."""
+    path = user_icon_path()
+    try:
+        if hex_ is None:
+            if path.exists():
+                path.unlink()
+        else:
+            svg = MARK_SVG.format(hex_)
+            if path.exists() and path.read_text() == svg:
+                return
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(svg)
+            tmp.replace(path)
+        # Plasma notices new icons when the theme folder's time changes.
+        os.utime(path.parents[2])
+    except OSError:
+        pass
 
 
 def desktop_accent():
     """The desktop's accent colour as #rrggbb, or None. Asks the settings portal (KDE Plasma 6, GNOME 47+), else reads
-    kdeglobals. Asked again when kdeglobals changes and once a minute, so a new accent reaches the page."""
-    cfg = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kdeglobals"
+    kdeglobals. Asked again only when kdeglobals changes or the portal says the accent changed (see watch_accent)."""
+    cfg = kdeglobals()
     try:
-        sig = (cfg.stat().st_mtime_ns, now_ms() // 60_000)
+        sig = (cfg.stat().st_mtime_ns, _accent["gen"])
     except OSError:
-        sig = (0, now_ms() // 60_000)
+        sig = (0, _accent["gen"])
     if sig == _accent["sig"]:
         return _accent["hex"]
     rgb = None
@@ -924,8 +997,50 @@ def desktop_accent():
                     break
         except OSError:
             pass
-    _accent["sig"], _accent["hex"] = sig, ("#%02x%02x%02x" % tuple(rgb)) if rgb else None
+    hex_ = ("#%02x%02x%02x" % tuple(rgb)) if rgb else None
+    if _accent["icon"] and (hex_ != _accent["hex"] or _accent["sig"] is None):
+        write_user_icon(hex_)
+    _accent["sig"], _accent["hex"] = sig, hex_
     return _accent["hex"]
+
+
+def kdeglobals():
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kdeglobals"
+
+
+def watch_accent():
+    """Keeps the accent (and the icon drawn in it) current while the program runs, also with no page open. Listens to
+    the settings portal's SettingChanged signal; where gdbus is missing or the portal ends, checks kdeglobals' time
+    every few seconds instead, which costs one stat."""
+    def changed():
+        _accent["gen"] += 1
+        desktop_accent()
+    try:
+        mon = subprocess.Popen(["gdbus", "monitor", "--session", "--dest", "org.freedesktop.portal.Desktop",
+                                "--object-path", "/org/freedesktop/portal/desktop"],
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        for line in mon.stdout:
+            if "SettingChanged" in line and "accent-color" in line:
+                changed()
+    except OSError:
+        pass
+    last = None
+    while True:
+        try:
+            m = kdeglobals().stat().st_mtime_ns
+        except OSError:
+            m = None
+        if m != last:
+            last = m
+            desktop_accent()
+        time.sleep(5)
+
+
+def follow_accent_icon():
+    """From now on, keep the app icon in the accent colour (the program and the PCRM window; not the tests)."""
+    _accent["icon"] = True
+    _accent["sig"] = None
+    desktop_accent()
 
 
 _photo_tags = {}
@@ -1014,6 +1129,9 @@ def main():
 
     folder = Path(args.folder).expanduser()
     folder.mkdir(parents=True, exist_ok=True)
+    follow_accent_icon()
+
+    threading.Thread(target=watch_accent, daemon=True).start()
     github = open_github(args.github, args.forget_passphrase) if args.github else None
     Handler.state = State(folder, github)
     if github:

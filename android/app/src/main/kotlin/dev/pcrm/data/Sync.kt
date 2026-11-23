@@ -24,6 +24,22 @@ data class SyncStatus(
 data class GitHubStatus(val repo: String? = null, val lastAt: Long = 0, val error: String? = null, val waiting: Int = 0)
 
 /**
+ * Every kind of synced record, by the letter that starts its id ("p:<uid>"), in the order a backup lists them.
+ * [deletable]: the row leaves the database when deleted, so a record missing from it is a deletion.
+ * The computer's copy of this table is KINDS in desktop/pcrm_desktop.py.
+ */
+private enum class Kind(val letter: Char, val deletable: Boolean = false) {
+    TIER('t', true), PERSON('p'), ACCOUNT('a'), INTERACTION('i', true), PLAN('e'), REMINDER('r', true), MARK('m'), SETTINGS('s');
+
+    companion object {
+        fun of(id: String): Kind? = if (id.length > 1 && id[1] == ':') entries.firstOrNull { it.letter == id[0] } else null
+        val ID = Regex("[" + entries.joinToString("") { it.letter.toString() } + "]:[A-Za-z0-9_:\\-]{1,120}")
+    }
+}
+
+private fun appendOnly(id: String) = Kind.of(id)?.deletable == true
+
+/**
  * Two-way sync. This device publishes its changes as lines (see [SyncState] for the merge rules) to
  * either or both of:
  *  - a folder that Syncthing (a separate app) keeps identical on the phone and the computer, where it
@@ -38,9 +54,6 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
     val status = MutableStateFlow(
         SyncStatus(folder = folderName(), lastAt = prefs.getLong(KEY_LAST, 0), github = GitHubStatus(repo = gitHubRepo(), lastAt = prefs.getLong(KEY_GH_LAST, 0)))
     )
-
-    /** Goes up whenever settings arrive from a backup or another device, so the screen can show them. */
-    val settingsChanged = MutableStateFlow(0)
 
     val device: String
         get() = prefs.getString(KEY_DEVICE, null) ?: ("phone-" + newUid().take(4)).also { prefs.edit().putString(KEY_DEVICE, it).apply() }
@@ -226,7 +239,7 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
     // ---- This device to the folder ----
 
     private suspend fun push(st: SyncState, dir: DocumentFile?, existing: DocumentFile?, name: String, toGitHub: Boolean): Int {
-        val ops = st.diff(current(), System.currentTimeMillis(), device) { it.startsWith("t:") || it.startsWith("i:") }
+        val ops = st.diff(current(), System.currentTimeMillis(), device, ::appendOnly)
         if (ops.isEmpty()) return 0
         if (dir != null) append(dir, existing, name, ops.joinToString("") { it.toJson() + "\n" }.toByteArray())
         // Only once the lines are safely in the file, and queued for GitHub, are they treated as published.
@@ -293,13 +306,17 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
                 "title" to pl.title, "state" to pl.state.name, "ours" to pl.ours,
             )
         }
+        for (n in dao.nudgesNow()) {
+            val uid = personUid[n.personId] ?: continue
+            out["r:${n.uid}"] = mapOf("person" to uid, "kind" to n.kind.name, "at" to n.at, "note" to n.note, "done" to n.done)
+        }
         for (m in dao.marksNow()) {
             val uid = personUid[m.personId] ?: continue
             out["m:$uid:${m.kind.name}" + (if (m.ref.isEmpty()) "" else ":${m.ref}")] = mapOf("dismissedAt" to m.dismissedAt, "snoozeUntil" to m.snoozeUntil)
         }
         // The app's settings travel as one record, so a backup or a new install brings them back.
-        out[SETTINGS_ID] = SETTINGS.associate { (key, default) ->
-            key to if (default is Boolean) prefs.getBoolean(key, default) else prefs.getString(key, null)
+        out[SETTINGS_ID] = Settings.get(ctx).synced.associate { s ->
+            s.key to if (s.default is Boolean) prefs.getBoolean(s.key, s.default) else prefs.getString(s.key, null)
         }
         return out
     }
@@ -520,6 +537,21 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
                 if (row == null) dao.insert(next) else if (next != row) dao.update(next)
             }
 
+            "r" -> {
+                val row = dao.nudgeByUid(uid)
+                if (e.deleted != null) {
+                    row?.let { dao.delete(it) }
+                    return
+                }
+                val person = e.str("person")?.let { dao.personByUid(it) } ?: return
+                val next = (row ?: Nudge(uid = uid, personId = person.id, kind = NudgeKind.CALL, at = 0)).copy(
+                    personId = person.id, kind = enumOrNull<NudgeKind>(e.str("kind")) ?: return,
+                    at = e.num("at"), note = e.str("note").orEmpty(), done = e.flag("done"),
+                )
+                // The alarm for it is set once the change settles; see Repo.
+                if (next != row) dao.upsert(next)
+            }
+
             "m" -> {
                 // "<person>:<KIND>", or "<person>:DATE:<MM-dd>" for one date of that person.
                 val parts = uid.split(':', limit = 3)
@@ -530,17 +562,17 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
 
             "s" -> {
                 if (id != SETTINGS_ID) return
+                // Each changed setting reaches the screens through Settings' preference listener.
                 prefs.edit().apply {
-                    for ((key, default) in SETTINGS) {
-                        val v = e.value(key)
+                    for (s in Settings.get(ctx).synced) {
+                        val v = e.value(s.key)
                         when {
-                            default is Boolean && v is Boolean -> putBoolean(key, v)
-                            default !is Boolean && v is String -> putString(key, v)
-                            default !is Boolean && v == null && e.fields.containsKey(key) -> remove(key)
+                            s.default is Boolean && v is Boolean -> putBoolean(s.key, v)
+                            s.default !is Boolean && v is String -> putString(s.key, v)
+                            s.default !is Boolean && v == null && e.fields.containsKey(s.key) -> remove(s.key)
                         }
                     }
                 }.commit()
-                settingsChanged.value++
             }
         }
     }
@@ -554,9 +586,8 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
      */
     suspend fun backup(): Pair<String, Int> = lock.withLock {
         val st = load()
-        st.diff(current(), System.currentTimeMillis(), device) { it.startsWith("t:") || it.startsWith("i:") }.forEach { st.apply(it) }
-        val order = "tpaiems"
-        val ops = st.snapshot().sortedWith(compareBy<Op>({ order.indexOf(it.id[0]) }, { it.id }, { it.ts }))
+        st.diff(current(), System.currentTimeMillis(), device, ::appendOnly).forEach { st.apply(it) }
+        val ops = st.snapshot().sortedWith(compareBy<Op>({ Kind.of(it.id)?.ordinal ?: Int.MAX_VALUE }, { it.id }, { it.ts }))
         val head = JSONObject().put("format", BACKUP_FORMAT).put("version", 1)
             .put("exportedAt", java.time.Instant.now().toString()).put("device", device).toString().dropLast(1)
         // One record per line keeps a large file readable and easy to compare.
@@ -612,7 +643,7 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
         if (root.optInt("version", 0) > 1) throw IllegalArgumentException("This backup is from a newer version of PCRM. Update the app first.")
         val records = root.optJSONArray("records") ?: throw IllegalArgumentException("This backup has no records in it.")
         return (0 until records.length()).mapNotNull { i ->
-            records.optJSONObject(i)?.let { Op.parse(it.toString()) }?.takeIf { it.id.matches(RECORD_ID) }
+            records.optJSONObject(i)?.let { Op.parse(it.toString()) }?.takeIf { it.id.matches(Kind.ID) }
         }
     }
 
@@ -622,12 +653,7 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
         /** Shrunk photos by the contact photo's id, which changes when the photo does. Only used under [lock]. */
         private val photoCache = HashMap<Long, String>()
         const val BACKUP_FORMAT = "pcrm-backup"
-        private val RECORD_ID = Regex("[tpiames]:[A-Za-z0-9_:\\-]{1,120}")
         private const val SETTINGS_ID = "s:settings"
-        /** Settings kept in backups and sync, with their defaults; a String default of null means unset. */
-        private val SETTINGS: List<Pair<String, Any?>> = listOf(
-            "lock" to true, "swipeRight" to null, "swipeLeft" to null, "swipeDistance" to null, "cal_pick_up" to true,
-        )
         private const val KEY_FOLDER = "sync_folder"
         private const val KEY_DEVICE = "sync_device"
         private const val KEY_LAST = "sync_last"

@@ -2,6 +2,14 @@
 
 package dev.pcrm.ui
 
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.AllInclusive
+import androidx.compose.material.icons.filled.Reorder
+import dev.pcrm.data.igUsernames
+import androidx.compose.material.icons.filled.PersonOff
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.runtime.getValue
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.platform.LocalDensity
@@ -26,7 +34,15 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.animation.animateContentSize
+import androidx.compose.runtime.CompositionLocalProvider
 import dev.pcrm.data.PlanKind
+import dev.pcrm.data.bursts
+import dev.pcrm.data.burstLabel
+import dev.pcrm.data.groupsAsMessages
 import dev.pcrm.data.cadenceDays
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Inbox
@@ -47,6 +63,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -63,6 +80,7 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
@@ -84,6 +102,7 @@ import androidx.compose.material.icons.filled.Send
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import kotlin.math.roundToInt
@@ -109,6 +128,7 @@ import dev.pcrm.data.Person
 import dev.pcrm.data.Source
 import dev.pcrm.data.Tier
 import dev.pcrm.data.daysLate
+import dev.pcrm.data.nextDue
 import dev.pcrm.data.MarkKey
 import dev.pcrm.data.dateLine
 import dev.pcrm.data.queueOrder
@@ -121,6 +141,7 @@ import java.time.ZoneId
 @Composable
 fun PcrmRoot(vm: AppViewModel) {
     val snackbar = remember { SnackbarHostState() }
+    val haptic = LocalHapticFeedback.current
     val undo by vm.undo.collectAsState()
     LaunchedEffect(undo) {
         val token = undo ?: return@LaunchedEffect
@@ -135,8 +156,15 @@ fun PcrmRoot(vm: AppViewModel) {
     val notice = vm.notice
     LaunchedEffect(notice) {
         val n = notice ?: return@LaunchedEffect
-        val result = snackbar.showSnackbar(n.message, actionLabel = if (n.undo != null) "Undo" else null, duration = SnackbarDuration.Short)
-        if (result == SnackbarResult.ActionPerformed) n.undo?.invoke()
+        // Short is 4 s; a change to several people stays up for 6 s, to give time to read it and undo.
+        val result = withTimeoutOrNull(if (n.long) 6_000 else Long.MAX_VALUE) {
+            snackbar.showSnackbar(n.message, actionLabel = n.undo?.let { "Undo" }, duration = if (n.long) SnackbarDuration.Indefinite else SnackbarDuration.Short)
+        }
+        if (result == null) snackbar.currentSnackbarData?.dismiss()
+        if (result == SnackbarResult.ActionPerformed) {
+            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+            n.undo?.invoke()
+        }
         if (vm.notice === n) vm.notice = null
     }
     // Predictive back: while you swipe, the screen underneath shows through and the one on top shrinks
@@ -186,12 +214,11 @@ fun PcrmRoot(vm: AppViewModel) {
                 }
             }
         }
-        // Above the navigation bar on Home, and above the Log contact button too when it is showing.
-        val onHome = vm.stack.last() == Screen.Home
+        // Above the tab bar and the pills over it on Home, and above the floating toolbar on a contact's page.
         val lift by androidx.compose.animation.core.animateDpAsState(
-            when {
-                onHome && vm.tab == 0 -> 160.dp
-                onHome -> 88.dp
+            when (vm.stack.last()) {
+                Screen.Home -> 160.dp
+                is Screen.Contact -> 96.dp
                 else -> 16.dp
             },
             motion.defaultSpatialSpec(), label = "snackbar",
@@ -205,16 +232,65 @@ fun PcrmRoot(vm: AppViewModel) {
         )
     }
     vm.logTarget?.let { LogSheet(vm, it) }
+    vm.nudgeTarget?.let { NudgeSheet(vm, it) }
 }
 
 private class Dest(val title: String, val selected: ImageVector, val unselected: ImageVector)
 
-/** Home holds what used to be Recent and Pending; widgets and notifications still ask for the old tab numbers. */
+/** In the order of MainActivity.TAB_*, which widgets and notifications use to open a tab. */
 private val dests = listOf(
     Dest("Home", Icons.Filled.Home, Icons.Outlined.Home),
+    Dest("Recent", Icons.Filled.History, Icons.Outlined.History),
     Dest("Tiers", Icons.Filled.Layers, Icons.Outlined.Layers),
     Dest("People", Icons.Filled.People, Icons.Outlined.People),
 )
+
+/** Room the floating tab bar takes at the bottom: its height and the gap under it. */
+private val NavClearance = 80.dp
+
+/**
+ * The tabs as a floating pill centred at the bottom, as in M3 Expressive: the tab you are on is a filled pill
+ * with its name, the others just their icons, and the filled pill slides and grows as you switch.
+ */
+@Composable
+private fun FloatingTabs(tab: Int, badge: Int, go: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    Surface(shape = CircleShape, color = c.surfaceContainerHighest, shadowElevation = 3.dp, modifier = modifier) {
+        Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            dests.forEachIndexed { i, d ->
+                val selected = tab == i
+                val bg by androidx.compose.animation.animateColorAsState(if (selected) c.secondaryContainer else Color.Transparent, motion.defaultEffectsSpec(), label = "tabBg")
+                Surface(
+                    onClick = { go(i) }, shape = CircleShape, color = bg,
+                    contentColor = if (selected) c.onSecondaryContainer else c.onSurfaceVariant,
+                    modifier = Modifier.semantics { this.selected = selected; role = Role.Tab },
+                ) {
+                    Row(
+                        // Sized around the padding, since resizing clips to its bounds and the count pokes past the icon.
+                        Modifier
+                            .animateContentSize(motion.defaultSpatialSpec())
+                            .height(48.dp)
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // The count overlaps the icon's corner but stays inside the pill, which clips anything past its edge.
+                        Box {
+                            Icon(if (selected) d.selected else d.unselected, contentDescription = if (selected) null else d.title)
+                            if (i == 0 && badge > 0) Badge(Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-4).dp)) {
+                                Text(if (badge > 99) "99+" else badge.toString())
+                            }
+                        }
+                        if (selected) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(d.title, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun HomeScreen(vm: AppViewModel) {
@@ -226,86 +302,40 @@ private fun HomeScreen(vm: AppViewModel) {
     val scope = rememberCoroutineScope()
     val bar = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var q by rememberSaveable { mutableStateOf("") }
-    var fabOpen by rememberSaveable { mutableStateOf(false) }
     var planPick by remember { mutableStateOf(false) }
     var planFor by remember { mutableStateOf<Person?>(null) }
-    BackHandler(fabOpen) { fabOpen = false }
+    val haptic = LocalHapticFeedback.current
     fun go(i: Int) {
-        fabOpen = false
+        haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
         if (vm.tab == i) scope.launch { lists[i].animateScrollToItem(0) }
         else vm.tab = i
     }
     Scaffold(
         modifier = Modifier.nestedScroll(bar.nestedScrollConnection),
         topBar = {
-            if (vm.tab == 2) {
-                // People: the search is the bar itself, with Settings outside it.
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SearchPill(q, { q = it }, "Search ${people.size} people", Modifier.weight(1f))
-                    IconButton(onClick = { vm.open(Screen.Settings) }, shapes = IconButtonDefaults.shapes()) {
-                        Icon(Icons.Outlined.Settings, contentDescription = "Settings")
-                    }
-                }
-            } else MediumFlexibleTopAppBar(
-                title = { Text(dests[vm.tab].title) },
-                subtitle = if (vm.tab == 0 && pending.isNotEmpty()) ({ Text("${pending.size} waiting on you") }) else null,
+            // The same bar on every tab, so each one starts at the same place and Settings never moves.
+            MediumFlexibleTopAppBar(
+                title = { FadeText(dests[vm.tab].title) },
+                // Every tab has a line under its title, so the bar is the same height and lists start at the same place.
+                subtitle = {
+                    FadeText(
+                        when (vm.tab) {
+                            0 -> if (pending.isEmpty()) "All caught up" else "${pending.size} waiting on you"
+                            1 -> "Calls and messages, newest first"
+                            2 -> "${tiers.size} tiers · ${people.count { it.tierId != null }} people"
+                            else -> dev.pcrm.data.peopleCount(people.size)
+                        },
+                    )
+                },
                 actions = {
                     IconButton(onClick = { vm.open(Screen.Settings) }, shapes = IconButtonDefaults.shapes()) {
                         Icon(Icons.Outlined.Settings, contentDescription = "Settings")
                     }
                 },
                 scrollBehavior = bar,
+                // One flat colour whether scrolled or not, like the rest of the page, with no edge under the bar.
+                colors = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surface),
             )
-        },
-        bottomBar = {
-            ShortNavigationBar {
-                dests.forEachIndexed { i, d ->
-                    val selected = vm.tab == i
-                    ShortNavigationBarItem(
-                        selected = selected, onClick = { go(i) },
-                        icon = {
-                            BadgedBox(badge = { if (i == 0 && pending.isNotEmpty()) Badge { Text(pending.size.toString()) } }) {
-                                Icon(if (selected) d.selected else d.unselected, contentDescription = null)
-                            }
-                        },
-                        label = { Text(d.title) },
-                    )
-                }
-            }
-        },
-        floatingActionButton = {
-            // Only Home has it. It opens a short menu of what you might want to note down.
-            FloatingActionButtonMenu(
-                expanded = fabOpen,
-                button = {
-                    ToggleFloatingActionButton(
-                        checked = fabOpen, onCheckedChange = { fabOpen = it },
-                        modifier = Modifier.animateFloatingActionButton(visible = vm.tab == 0, alignment = Alignment.BottomEnd),
-                    ) {
-                        val icon by remember { derivedStateOf { if (checkedProgress > 0.5f) Icons.Filled.Close else Icons.Filled.Add } }
-                        Icon(icon, contentDescription = if (fabOpen) "Close menu" else "Add", modifier = Modifier.graphicsLayer { rotationZ = checkedProgress * 90f })
-                    }
-                },
-            ) {
-                FloatingActionButtonMenuItem(
-                    onClick = { fabOpen = false; planPick = true },
-                    icon = { Icon(Icons.Default.DateRange, contentDescription = null) }, text = { Text("Plan a call or hangout") },
-                )
-                FloatingActionButtonMenuItem(
-                    onClick = { fabOpen = false; vm.logTarget = LogTarget(null, toReply = true) },
-                    icon = { Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = null) }, text = { Text("I need to reply") },
-                )
-                FloatingActionButtonMenuItem(
-                    onClick = { fabOpen = false; vm.logTarget = LogTarget(null) },
-                    icon = { Icon(Icons.Default.Edit, contentDescription = null) }, text = { Text("Log contact") },
-                )
-            }
         },
     ) { pad ->
         // Pull down to read the phone's logs again, with the expressive loading indicator.
@@ -315,10 +345,14 @@ private fun HomeScreen(vm: AppViewModel) {
             indicator = {
                 PullToRefreshDefaults.LoadingIndicator(state = pull, isRefreshing = vm.refreshing, modifier = Modifier.align(Alignment.TopCenter))
             },
+            // The bars below are already accounted for, so the keyboard lifts the pills only by what it covers beyond them.
             modifier = Modifier
                 .padding(pad)
+                .consumeWindowInsets(pad)
                 .fillMaxSize(),
         ) {
+          // The tabs float as one pill over the bottom of the page, and the tab buttons sit above it.
+          CompositionLocalProvider(LocalNavClearance provides NavClearance) {
             // Fade through between tabs: the old one sinks away quickly, the new one rises in.
             AnimatedContent(
                 targetState = vm.tab,
@@ -331,11 +365,14 @@ private fun HomeScreen(vm: AppViewModel) {
                 modifier = Modifier.fillMaxSize(),
             ) { tab ->
                 when (tab) {
-                    0 -> HomeTab(vm, pending, lists[0])
-                    1 -> TiersTab(vm, lists[1])
-                    else -> PeopleTab(vm, q, lists[2])
+                    0 -> HomeTab(vm, withLeaving(pending, vm.justDone), lists[0], onPlan = { planPick = true })
+                    1 -> RecentTab(vm, lists[1])
+                    2 -> TiersTab(vm, lists[2])
+                    else -> PeopleTab(vm, q, { q = it }, lists[3])
                 }
             }
+          }
+            FloatingTabs(vm.tab, pending.size, ::go, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
         }
     }
     if (planPick) PersonPickerDialog("Plan with", people, tiers, onPick = { planFor = it; planPick = false }, onDismiss = { planPick = false })
@@ -344,25 +381,45 @@ private fun HomeScreen(vm: AppViewModel) {
     }
 }
 
+/** Words that cross-fade when they change, for the bar's title and subtitle as you switch tabs. */
+@Composable
+private fun FadeText(text: String) {
+    val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    AnimatedContent(text, transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) }, label = "barText") { Text(it, maxLines = 1) }
+}
+
 private val EmphasizedDecelerate = androidx.compose.animation.core.CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 private val EmphasizedAccelerate = androidx.compose.animation.core.CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 
-// ---- Home: due soon, pending, then recent ----
+// ---- Home: due soon, then pending ----
+
+/**
+ * [pending] as Home shows it: a row just marked done is already saved and gone from [pending], but stays while its
+ * person is in [leaving] so its check can play; then it leaves. The sections sort rows themselves, so order is free.
+ */
+@Composable
+private fun withLeaving(pending: List<PendingItem>, leaving: List<Long>): List<PendingItem> {
+    var last by remember { mutableStateOf(pending) }
+    val shown = if (leaving.isEmpty()) pending
+    else pending + last.filter { it.person.id in leaving && it !in pending }
+    SideEffect { last = shown }
+    return shown
+}
 
 private val recentFilters = listOf<Pair<String, Channel?>>(
-    "All" to null, "Calls" to Channel.CALL, "SMS" to Channel.SMS,
+    "All" to null, "Calls" to Channel.CALL, "Messages" to Channel.SMS,
     "WhatsApp" to Channel.WHATSAPP, "Instagram" to Channel.INSTAGRAM,
 )
 
-private fun describe(r: InteractionRow): String {
-    val what = when {
-        r.source == Source.TAP -> "Opened chat"
-        r.source == Source.MANUAL && r.direction == Direction.IN -> "To reply"
-        r.direction == Direction.OUT -> "Outgoing"
-        r.direction == Direction.IN -> "Incoming"
-        else -> "Missed"
+/** What a swipe on a Pending row offers, for a Due soon card, which is not in the list to swipe. */
+@Composable
+private fun CarouselMenu(vm: AppViewModel, item: PendingItem, open: Boolean, onClose: () -> Unit) {
+    DropdownMenu(expanded = open, onDismissRequest = onClose, shape = RoundedCornerShape(Corner.lg)) {
+        listOf(SwipeAction.DONE, SwipeAction.SNOOZE_LATER, SwipeAction.SNOOZE_TOMORROW, SwipeAction.SNOOZE_WEEK, SwipeAction.DISMISS).forEach { a ->
+            val s = swipeFor(vm, a, item) ?: return@forEach
+            DropdownMenuItem(text = { Text(a.label) }, leadingIcon = { Icon(s.icon, null) }, onClick = { onClose(); s.action() })
+        }
     }
-    return "${r.channel.label} · $what"
 }
 
 /** Who goes in the Due soon carousel, most pressing first: calls and messages to return, today's dates, then the latest. */
@@ -379,49 +436,72 @@ private fun dueSoon(pending: List<PendingItem>, tiers: Map<Long, Tier>, now: Lon
             }.thenByDescending { if (it.kind == PendingKind.REACH_OUT) daysLate(it.person, tiers[it.person.tierId ?: -1], now) else -it.since }
         )
         .distinctBy { it.person.id }
-        .take(8)
+        .take(5)
 
 @Composable
-private fun HomeTab(vm: AppViewModel, pending: List<PendingItem>, list: LazyListState) {
+private fun HomeTab(vm: AppViewModel, pending: List<PendingItem>, list: LazyListState, onPlan: () -> Unit) {
+    val tiers by vm.tiers.collectAsState()
+    val now by vm.now.collectAsState()
+    val scope = rememberCoroutineScope()
+    val tierById = remember(tiers) { tiers.associateBy { it.id } }
+    val soon = remember(pending, tierById, now) { dueSoon(pending, tierById, now) }
+    // Whoever is in the carousel is not listed again below it; long-press a card for what a swipe does.
+    val rest = remember(pending, soon) { soon.toSet().let { shown -> pending.filter { it !in shown } } }
+
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(state = list, contentPadding = TabPadding) {
+        if (soon.isNotEmpty()) {
+            item(key = "soonhead") {
+                Row(Modifier.padding(start = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Due soon", style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.weight(1f))
+                    if (rest.isNotEmpty()) TextButton(shapes = ButtonDefaults.shapes(), onClick = { scope.launch { list.animateScrollToItem(2) } }) { Text("${rest.size} more") }
+                }
+            }
+            item(key = "soon") { DueSoonCarousel(vm, soon, tierById, now) }
+        }
+        pendingSections(vm, rest, now, showEmpty = soon.isEmpty())
+    }
+    // At the top Log contact is the wide one; scrolled down it shrinks and Remind me widens instead.
+    TabPills(list) { scrolled ->
+        PillSlot(true) { Pill(Icons.Default.Notifications, "Remind me", { vm.nudgeTarget = dev.pcrm.NudgeTarget(null) }, expanded = scrolled) }
+        PillSlot(true) { Pill(Icons.AutoMirrored.Filled.Reply, "I need to reply", { vm.logTarget = LogTarget(null, toReply = true) }) }
+        PillSlot(true) { Pill(Icons.Default.DateRange, "Plan a call or hangout", onPlan) }
+        PillSlot(true) { Pill(Icons.Default.Edit, "Log contact", { vm.logTarget = LogTarget(null) }, primary = true, expanded = !scrolled) }
+    }
+    }
+}
+
+/** Where every tab's list starts and ends: the same start under the bar, and room at the bottom for the pills. */
+private val TabPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 200.dp)
+
+/** Recent: everyone's calls and messages, newest first, a run of messages with someone as one entry. */
+@Composable
+private fun RecentTab(vm: AppViewModel, list: LazyListState) {
     val recent by vm.recent.collectAsState()
     val accounts by vm.accounts.collectAsState()
     val people by vm.people.collectAsState()
     val tiers by vm.tiers.collectAsState()
     val now by vm.now.collectAsState()
     var filter by rememberSaveable { mutableIntStateOf(0) }
-    val scope = rememberCoroutineScope()
-    val tierById = remember(tiers) { tiers.associateBy { it.id } }
 
     val unmatched = accounts.count { it.personId == null && !it.isGroup && !it.ignored }
     val channel = recentFilters[filter].second
-    val rows = remember(recent, channel) { recent.filter { channel == null || it.channel == channel } }
-    val groups = remember(rows, now) { rows.groupBy { dayLabel(it.at, now) } }
+    val rows = remember(recent, channel) {
+        val shown = recent.filter { channel == null || it.channel == channel }
+        bursts(shown, { it.at }) { r ->
+            if (groupsAsMessages(r.channel, r.source)) Triple(r.personId, if (r.personId == null) r.accountId else null, r.channel) else null
+        }
+    }
+    val groups = remember(rows, now) { rows.groupBy { dayLabel(it.first().at, now) } }
     val tierColor = remember(people, tiers) {
         val byTier = tiers.associate { it.id to it.color }
         people.associate { it.id to it.tierId?.let { t -> byTier[t] } }
     }
     val photos = remember(people) { people.associate { it.id to it.photoUri } }
-    val soon = remember(pending, tierById, now) { dueSoon(pending, tierById, now) }
 
-    LazyColumn(state = list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp)) {
-        if (soon.isNotEmpty()) {
-            item(key = "soonhead") {
-                Row(Modifier.padding(start = 6.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Due soon", style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { scope.launch { list.animateScrollToItem(2) } }) { Text("All ${pending.size}") }
-                }
-            }
-            item(key = "soon") { DueSoonCarousel(vm, soon, tierById, now) }
-        }
-        pendingSections(vm, pending, now)
-
-        item(key = "recenthead") {
-            Text(
-                "Recent", style = MaterialTheme.typography.titleLargeEmphasized,
-                modifier = Modifier.padding(start = 6.dp, top = 24.dp, bottom = 8.dp),
-            )
-            Connected(recentFilters.map { it.first }, filter, { filter = it }, fill = false)
-        }
+    var sources by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(state = list, contentPadding = TabPadding) {
         if (unmatched > 0) {
             item(key = "unmatched") {
                 Surface(
@@ -432,7 +512,7 @@ private fun HomeTab(vm: AppViewModel, pending: List<PendingItem>, list: LazyList
                     modifier = Modifier
                         .animateItem()
                         .fillMaxWidth()
-                        .padding(top = 12.dp),
+                        .padding(bottom = 4.dp),
                 ) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -452,15 +532,26 @@ private fun HomeTab(vm: AppViewModel, pending: List<PendingItem>, list: LazyList
             item(key = "empty") {
                 EmptyState(
                     Icons.Outlined.History, "Nothing here yet",
-                    "Calls and SMS appear once you allow access. WhatsApp and Instagram appear from the moment notification access is on.",
+                    "Calls and Messages appear once you allow access. WhatsApp and Instagram appear from the moment notification access is on.",
                     shape = MaterialShapes.Cookie9Sided,
                 ) { Button(onClick = { vm.open(Screen.Settings) }, shapes = ButtonDefaults.shapes()) { Text("Set up access") } }
             }
         }
         groups.forEach { (day, list) ->
-            stickyHeader(key = "h$day") { PinnedHeader(day, list.size) }
-            itemsIndexed(list, key = { _, r -> r.id }) { i, r ->
+            val fold = "r$day"
+            val folded = vm.collapsed[fold] == true
+            stickyHeader(key = "h$day") { PinnedHeader(day, list.size, collapsed = folded, onToggle = { vm.collapsed[fold] = !folded }) }
+            if (!folded) itemsIndexed(list, key = { _, b -> b.first().id }) { i, b ->
+                val r = b.first()
                 val name = r.personName ?: r.accountName ?: "Unknown"
+                // The arrow and the channel say what happened; words only for what icons cannot.
+                val what = when {
+                    b.size > 1 -> burstLabel(b.map { it.direction }, "")
+                    r.source == Source.TAP -> "Opened chat"
+                    r.source == Source.MANUAL && r.direction == Direction.IN -> "To reply"
+                    r.source == Source.MANUAL -> "Logged"
+                    else -> ""
+                }
                 SegRow(
                     index = i, count = list.size, modifier = Modifier.animateItem(),
                     onClick = { if (r.personId != null) vm.open(Screen.Contact(r.personId, from = "r${r.id}")) else vm.open(Screen.Match) },
@@ -471,25 +562,39 @@ private fun HomeTab(vm: AppViewModel, pending: List<PendingItem>, list: LazyList
                         )
                     },
                     headline = name,
-                    supporting = if (r.personId == null) "${describe(r)} · not matched" else describe(r),
-                    trailing = { Text(clock(r.at), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    supportingLead = { DirectionIcon(r.direction); ChannelIcon(r.channel) },
+                    supporting = if (r.personId == null) listOf(what, "not matched").filter { it.isNotEmpty() }.joinToString(" · ") else what,
+                    trailing = { Text(clockSpan(b.last().at, r.at), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) },
                 )
             }
         }
+    }
+    // The only button here, so it stays wide while you scroll.
+    TabPills(list, open = sources, onClose = { sources = false }) {
+        MenuPill(
+            Icons.Default.FilterList, if (filter == 0) "All sources" else recentFilters[filter].first,
+            recentFilters.mapIndexed { i, (label, ch) ->
+                PillChoice(if (i == 0) "All sources" else label) {
+                    if (ch != null) ChannelIcon(ch, Modifier.size(22.dp)) else Icon(Icons.Default.AllInclusive, null)
+                }
+            },
+            selected = filter, onSelect = { filter = it }, open = sources, onOpen = { sources = it }, expanded = true, primary = true,
+        )
+    }
     }
 }
 
 /** Ring back a missed call, or open the chat they wrote in; null when neither is possible. */
 private fun replyChannel(item: PendingItem, number: String?): Channel? = when {
     item.kind == PendingKind.CALL_BACK && number != null -> Channel.CALL
-    item.kind == PendingKind.TEXT_BACK && item.channel == Channel.INSTAGRAM && !item.person.igUsername.isNullOrBlank() -> Channel.INSTAGRAM
+    item.kind == PendingKind.TEXT_BACK && item.channel == Channel.INSTAGRAM && item.person.igUsernames.isNotEmpty() -> Channel.INSTAGRAM
     item.kind == PendingKind.TEXT_BACK && item.channel in listOf(Channel.SMS, Channel.WHATSAPP) && number != null -> item.channel
     else -> null
 }
 
 /** For reaching out or a date: the way you last got in touch, else a call. */
 private fun reachChannel(person: Person, number: String?): Channel? = when {
-    person.lastChannel == Channel.INSTAGRAM && !person.igUsername.isNullOrBlank() -> Channel.INSTAGRAM
+    person.lastChannel == Channel.INSTAGRAM && person.igUsernames.isNotEmpty() -> Channel.INSTAGRAM
     person.lastChannel in listOf(Channel.SMS, Channel.WHATSAPP) && number != null -> person.lastChannel
     number != null -> Channel.CALL
     else -> null
@@ -519,7 +624,7 @@ private fun DueSoonCarousel(vm: AppViewModel, soon: List<PendingItem>, tiers: Ma
         (if (tiers[item.person.tierId ?: -1] != null) chip + 6.dp else 0.dp) +
         (if (item.person.nextTime.isNotBlank()) note + 2.dp else 0.dp)
     // As tall as the big card needs: it grows or shrinks as another card becomes the big one.
-    val height by animateDpAsState(needs(soon[state.currentItem.coerceIn(0, soon.lastIndex)]), label = "soon height")
+    val height by animateDpAsState(needs(soon[state.currentItem.coerceIn(0, soon.lastIndex)]), MaterialTheme.motionScheme.defaultSpatialSpec(), label = "soon height")
     HorizontalMultiBrowseCarousel(
         state = state, preferredItemWidth = 224.dp, itemSpacing = 8.dp, minSmallItemWidth = 40.dp,
         modifier = Modifier
@@ -532,7 +637,7 @@ private fun DueSoonCarousel(vm: AppViewModel, soon: List<PendingItem>, tiers: Ma
         val late = daysLate(item.person, tier, now)
         val (bg, fg) = when (item.kind) {
             PendingKind.REACH_OUT -> lateColors(late, cadence, tier?.color)
-            PendingKind.CALL_BACK, PendingKind.TEXT_BACK -> c.tertiaryContainer to c.onTertiaryContainer
+            PendingKind.CALL_BACK, PendingKind.TEXT_BACK -> c.secondaryContainer to c.onSecondaryContainer
             else -> c.primaryContainer to c.onPrimaryContainer
         }
         val words = when (item.kind) {
@@ -553,12 +658,19 @@ private fun DueSoonCarousel(vm: AppViewModel, soon: List<PendingItem>, tiers: Ma
             else -> null
         }
         val info = carouselItemDrawInfo
+        var menu by remember { mutableStateOf(false) }
+        val haptic = LocalHapticFeedback.current
         Surface(
-            onClick = { vm.open(Screen.Contact(item.person.id)) }, color = bg, contentColor = fg,
+            color = bg, contentColor = fg,
             modifier = Modifier
                 .fillMaxSize()
-                .maskClip(RoundedCornerShape(Corner.xl)),
+                .maskClip(RoundedCornerShape(Corner.xl))
+                .combinedClickable(
+                    onClick = { vm.open(Screen.Contact(item.person.id)) },
+                    onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true },
+                ),
         ) {
+            CarouselMenu(vm, item, menu) { menu = false }
             // The item is laid out at full width and the carousel masks it. Lay the content out in the visible part
             // only, from its left edge, so a narrow card keeps its padding and its text ends in an ellipsis.
             BoxWithConstraints(
@@ -624,47 +736,48 @@ private fun TiersTab(vm: AppViewModel, list: LazyListState) {
     val byTier = remember(people) { people.groupBy { it.tierId } }
     val untiered = people.count { it.tierId == null && !it.skipped }
     var reordering by rememberSaveable { mutableStateOf(false) }
-    if (reordering) {
-        BackHandler { reordering = false }
-        ReorderTiers(vm, tiers, byTier) { reordering = false }
-        return
-    }
+    BackHandler(enabled = reordering) { reordering = false }
+    val reorderList = rememberLazyListState()
+    val motion = MaterialTheme.motionScheme
+    val appear = motion.defaultEffectsSpec<Float>()
+    val vanish = motion.fastEffectsSpec<Float>()
+    val grow = motion.defaultSpatialSpec<Float>()
 
-    LazyColumn(
-        state = list,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        items(tiers, key = { it.id }) { tier ->
-            TierCard(vm, tier, queueOrder(byTier[tier.id].orEmpty(), now), now, Modifier.animateItem())
-        }
-        item(key = "tools") {
-            if (untiered > 0) {
+    Box(Modifier.fillMaxSize()) {
+    // The tier cards and the reorder list swap in place: the new one fades in as it settles from slightly smaller.
+    AnimatedContent(
+        reordering,
+        transitionSpec = { (fadeIn(appear) + scaleIn(grow, initialScale = 0.94f)) togetherWith fadeOut(vanish) },
+        label = "reorder",
+    ) { r ->
+        if (r) ReorderTiers(vm, tiers, byTier, reorderList)
+        else LazyColumn(state = list, contentPadding = TabPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(tiers, key = { it.id }) { tier ->
+                TierCard(vm, tier, queueOrder(byTier[tier.id].orEmpty(), now), now, Modifier.animateItem())
+            }
+            if (untiered > 0) item(key = "untiered") {
                 SegRow(
-                    index = 0, count = 2, onClick = { vm.open(Screen.Assign) },
+                    index = 0, count = 1, onClick = { vm.open(Screen.Assign) },
                     headline = if (untiered == 1) "1 person without a tier" else "$untiered people without a tier",
                     supporting = "Sort them into tiers, one tap each",
+                    modifier = Modifier.animateItem(),
                 )
             }
-            val rows = (if (untiered > 0) 1 else 0) + 1 + (if (tiers.size > 1) 1 else 0)
-            val first = if (untiered > 0) 1 else 0
-            SegRow(
-                index = first, count = rows, onClick = { vm.newTier() },
-                leading = { Icon(Icons.Default.Add, contentDescription = null) },
-                headline = "New tier",
-            )
-            if (tiers.size > 1) SegRow(
-                index = first + 1, count = rows, onClick = { reordering = true },
-                leading = { Icon(Icons.Default.Menu, contentDescription = null) },
-                headline = "Reorder tiers",
-            )
         }
+    }
+    // At the top New tier is the wide one; scrolled down Reorder widens instead. While reordering both step
+    // aside for a single Done.
+    TabPills(if (reordering) reorderList else list) { scrolled ->
+        PillSlot(!reordering && tiers.size > 1) { Pill(Icons.Default.Reorder, "Reorder", { reordering = true }, expanded = scrolled) }
+        PillSlot(!reordering) { Pill(Icons.Default.Add, "New tier", { vm.newTier() }, primary = true, expanded = !scrolled || tiers.size <= 1) }
+        PillSlot(reordering) { Pill(Icons.Default.Check, "Done", { reordering = false }, primary = true, expanded = true) }
+    }
     }
 }
 
 /** Hold a tier and drag it, or use the arrows. The new order is saved when you let go. */
 @Composable
-private fun ReorderTiers(vm: AppViewModel, tiers: List<Tier>, byTier: Map<Long?, List<Person>>, onDone: () -> Unit) {
+private fun ReorderTiers(vm: AppViewModel, tiers: List<Tier>, byTier: Map<Long?, List<Person>>, state: LazyListState) {
     var order by remember { mutableStateOf(tiers) }
     // Renames or new tiers from sync while this is open: keep the order you made, take the rest as it comes.
     LaunchedEffect(tiers) {
@@ -673,23 +786,22 @@ private fun ReorderTiers(vm: AppViewModel, tiers: List<Tier>, byTier: Map<Long?,
     }
     var dragKey by remember { mutableStateOf<Long?>(null) }
     var dragDy by remember { mutableFloatStateOf(0f) }
-    val state = rememberLazyListState()
     val haptic = LocalHapticFeedback.current
     fun move(from: Int, to: Int) {
         if (from == to || to !in order.indices) return
         order = order.toMutableList().apply { add(to, removeAt(from)) }
     }
 
-    LazyColumn(state = state, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+    LazyColumn(state = state, contentPadding = TabPadding) {
         item(key = "head") {
-            Row(Modifier.padding(start = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Hold and drag, or use the arrows", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = onDone) { Text("Done") }
-            }
+            Text(
+                "Hold and drag, or use the arrows", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 12.dp),
+            )
         }
         itemsIndexed(order, key = { _, t -> t.id }) { i, t ->
             val lifted = dragKey == t.id
-            val scale by animateFloatAsState(if (lifted) 1.03f else 1f, label = "lift")
+            val scale by animateFloatAsState(if (lifted) 1.03f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "lift")
             val n = byTier[t.id].orEmpty().size
             Box(
                 (if (lifted) Modifier.zIndex(1f) else Modifier.animateItem())
@@ -715,7 +827,7 @@ private fun ReorderTiers(vm: AppViewModel, tiers: List<Tier>, byTier: Map<Long?,
                                 if (over != null) {
                                     move(order.indexOfFirst { it.id == dragKey }, order.indexOfFirst { it.id == over.key })
                                     dragDy += cur.offset - over.offset
-                                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
                                 }
                             },
                             onDragEnd = { dragKey = null; dragDy = 0f; vm.reorderTiers(order.map { it.id }) },
@@ -728,13 +840,13 @@ private fun ReorderTiers(vm: AppViewModel, tiers: List<Tier>, byTier: Map<Long?,
                     color = if (lifted) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer,
                     leading = { Icon(Icons.Default.Menu, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                     headline = t.name,
-                    supporting = "${cadenceLabel(t.cadenceDays)} · $n ${if (n == 1) "person" else "people"}",
+                    supporting = "${cadenceLabel(t.cadenceDays)} · ${dev.pcrm.data.peopleCount(n)}",
                     trailing = {
                         TierChip(t.copy(name = "${i + 1}"))
-                        IconButton(enabled = i > 0, onClick = { move(i, i - 1); vm.reorderTiers(order.map { it.id }) }) {
+                        IconButton(shapes = IconButtonDefaults.shapes(), enabled = i > 0, onClick = { move(i, i - 1); vm.reorderTiers(order.map { it.id }) }) {
                             Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Move ${t.name} up")
                         }
-                        IconButton(enabled = i < order.lastIndex, onClick = { move(i, i + 1); vm.reorderTiers(order.map { it.id }) }) {
+                        IconButton(shapes = IconButtonDefaults.shapes(), enabled = i < order.lastIndex, onClick = { move(i, i + 1); vm.reorderTiers(order.map { it.id }) }) {
                             Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Move ${t.name} down")
                         }
                     },
@@ -753,7 +865,7 @@ private fun TierCard(vm: AppViewModel, tier: Tier, queue: List<Person>, now: Lon
                 Column(Modifier.weight(1f)) {
                     Text(tier.name, style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        "${cadenceLabel(tier.cadenceDays)} · ${queue.size} ${if (queue.size == 1) "person" else "people"}",
+                        "${cadenceLabel(tier.cadenceDays)} · ${dev.pcrm.data.peopleCount(queue.size)}",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -790,12 +902,12 @@ private fun TierCard(vm: AppViewModel, tier: Tier, queue: List<Person>, now: Lon
                                     when {
                                         now < p.pausedUntil -> "paused"
                                         late > 0 -> "${late}d late"
-                                        p.lastContactAt == null -> "never"
+                                        p.lastContactAt == null -> "not yet"
                                         else -> age(p.lastContactAt, now)
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (late != 0) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (late != 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = lateTextColor(late, tier.cadenceDays),
                                     maxLines = 1,
                                 )
                             }
@@ -837,7 +949,8 @@ private fun snoozeOptions(now: Long): List<Pair<String, Long>> {
 }
 
 /** The Pending sections, each under a header that stays pinned while you scroll through it. */
-private fun androidx.compose.foundation.lazy.LazyListScope.pendingSections(vm: AppViewModel, pending: List<PendingItem>, now: Long) {
+/** [showEmpty]: say "All caught up" when [pending] is empty; off when the carousel above still has people. */
+private fun androidx.compose.foundation.lazy.LazyListScope.pendingSections(vm: AppViewModel, pending: List<PendingItem>, now: Long, showEmpty: Boolean = true) {
     val sections = listOf(
         "Did it happen?" to listOf(PendingKind.PLAN),
         "Call back" to listOf(PendingKind.CALL_BACK),
@@ -846,11 +959,15 @@ private fun androidx.compose.foundation.lazy.LazyListScope.pendingSections(vm: A
         "Overdue" to listOf(PendingKind.REACH_OUT),
     )
     item(key = "planned") { PlannedSection(vm, now) }
-    if (pending.isEmpty()) {
+    if (pending.isEmpty() && showEmpty) {
         item(key = "caughtup") {
+            val people by vm.people.collectAsState()
+            val tiers by vm.tiers.collectAsState()
+            val next = remember(people, tiers, now) { nextDue(people, tiers.associateBy { it.id }, now) }
             EmptyState(
                 Icons.Default.Check, "All caught up",
-                "No calls to return, messages to answer, birthdays or dates coming up, or people overdue.",
+                "No calls to return, messages to answer, birthdays or dates coming up, or people overdue." +
+                    (next?.let { (p, at) -> "\n\nNext up: ${p.name}, ${dayLabel(at, now).let { d -> if (d == "Today" || d == "Tomorrow") d.lowercase() else "on $d" }}." } ?: ""),
                 shape = MaterialShapes.Sunny, modifier = Modifier.animateItem(),
             )
         }
@@ -865,8 +982,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.pendingSections(vm: A
             }
         }
         if (list.isNotEmpty()) {
-            stickyHeader(key = "h$kind") { PinnedHeader(title, list.size, urgent = kind == PendingKind.REACH_OUT) }
-            itemsIndexed(list, key = { _, it -> "${it.kind}${it.person.id}${it.ref}" }) { i, item ->
+            val fold = "h$kind"
+            val folded = vm.collapsed[fold] == true
+            stickyHeader(key = fold) {
+                PinnedHeader(title, list.size, urgent = kind == PendingKind.REACH_OUT, collapsed = folded, onToggle = { vm.collapsed[fold] = !folded })
+            }
+            if (!folded) itemsIndexed(list, key = { _, it -> "${it.kind}${it.person.id}${it.ref}" }) { i, item ->
                 PendingRow(vm, item, i, list.size, now, Modifier.animateItem())
             }
         }
@@ -891,7 +1012,7 @@ private fun PlannedSection(vm: AppViewModel, now: Long) {
                 leading = { Avatar(p?.name ?: "?", tiers.firstOrNull { it.id == p?.tierId }?.color, photo = p?.photoUri) },
                 headline = p?.name ?: plan.title,
                 supporting = "${plan.title} · ${planWhen(plan.at, now)}" + if (p == null || p.nextTime.isBlank()) "" else "\nNext time: ${p.nextTime}",
-                trailing = { TextButton(onClick = { vm.closePlan(plan, happened = false) }) { Text("Cancel") } },
+                trailing = { TextButton(shapes = ButtonDefaults.shapes(), onClick = { vm.closePlan(plan, happened = false) }) { Text("Cancel") } },
             )
         }
     }
@@ -906,7 +1027,7 @@ private fun PendingRow(vm: AppViewModel, item: PendingItem, i: Int, count: Int, 
     var expanded by rememberSaveable(item.person.id, item.kind, item.ref) { mutableStateOf(false) }
     val plan = item.plan
     if (plan != null) return SwipeRow(
-        index = i, count = count, modifier = modifier, distance = vm.swipeDistance.fraction,
+        index = i, count = count, modifier = modifier, distance = vm.settings.swipeDistance.value.fraction,
         start = Swipe("Yes", Icons.Default.Check) { vm.closePlan(plan, happened = true) },
         end = Swipe("No", Icons.Default.Close) { vm.closePlan(plan, happened = false) },
     ) {
@@ -915,25 +1036,36 @@ private fun PendingRow(vm: AppViewModel, item: PendingItem, i: Int, count: Int, 
             leading = { Avatar(item.person.name, tier?.color, photo = item.person.photoUri) },
             headline = item.person.name, supporting = pendingDetail(item, tier, now),
             trailing = {
-                TextButton(onClick = { vm.closePlan(plan, happened = false) }) { Text("No") }
-                FilledTonalButton(onClick = { vm.closePlan(plan, happened = true) }) { Text("Yes") }
+                TextButton(shapes = ButtonDefaults.shapes(), onClick = { vm.closePlan(plan, happened = false) }) { Text("No") }
+                FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { vm.closePlan(plan, happened = true) }) { Text("Yes") }
             },
         )
     }
     val reach = item.kind == PendingKind.REACH_OUT
     val late = if (reach) daysLate(item.person, tier, now) else 0
+    // Done: the avatar turns into a check for a moment, with a firm tap, before the row leaves.
+    val done = item.person.id in vm.justDone
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(done) { if (done) haptic.performHapticFeedback(HapticFeedbackType.Confirm) }
+    // Calls and messages to return say how they came with icons, as the phone app does: the arrow, then the channel.
+    val lead: (@Composable RowScope.() -> Unit)? = when (item.kind) {
+        PendingKind.CALL_BACK -> ({ DirectionIcon(Direction.MISSED); ChannelIcon(Channel.CALL) })
+        PendingKind.TEXT_BACK -> ({ DirectionIcon(Direction.IN); ChannelIcon(item.channel ?: Channel.SMS) })
+        else -> null
+    }
     SwipeRow(
-        index = i, count = count, modifier = modifier, distance = vm.swipeDistance.fraction,
+        index = i, count = count, modifier = modifier, distance = vm.settings.swipeDistance.value.fraction,
         // What each way does is set in Settings.
-        start = swipeFor(vm, vm.swipeRight, item),
-        end = swipeFor(vm, vm.swipeLeft, item),
+        start = swipeFor(vm, vm.settings.swipeRight.value, item),
+        end = swipeFor(vm, vm.settings.swipeLeft.value, item),
     ) {
         SegRow(
             index = i, count = count,
             onClick = { expanded = !expanded },
-            leading = { Avatar(item.person.name, tier?.color, photo = item.person.photoUri) },
+            leading = { DoneAvatar(done) { Avatar(item.person.name, tier?.color, photo = item.person.photoUri) } },
             headline = item.person.name,
-            supporting = (if (reach) reachOutLine(item, tier) else pendingDetail(item, tier, now)) +
+            supportingLead = lead,
+            supporting = (if (reach) reachOutLine(item, tier) else if (lead != null) ago(item.since, now) else pendingDetail(item, tier, now)) +
                 if (item.person.nextTime.isBlank()) "" else "\nNext time: ${item.person.nextTime}",
             trailing = {
                 if (reach) LateChip(late, cadenceDays(item.person, tier), tier?.color)
@@ -1016,7 +1148,7 @@ private fun SwipeRow(index: Int, count: Int, start: Swipe?, end: Swipe?, modifie
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val armed = state.targetValue != SwipeToDismissBoxValue.Settled
-    LaunchedEffect(armed) { if (armed) haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick) }
+    LaunchedEffect(armed) { if (armed) haptic.performHapticFeedback(HapticFeedbackType.VirtualKey) }
     SwipeToDismissBox(
         state = state,
         modifier = modifier,
@@ -1037,7 +1169,7 @@ private fun SwipeRow(index: Int, count: Int, start: Swipe?, end: Swipe?, modifie
                     !armed -> c.secondaryContainer
                     fromStart -> c.primary
                     else -> c.tertiary
-                }, label = "swipe",
+                }, MaterialTheme.motionScheme.fastEffectsSpec(), label = "swipe",
             )
             val fg = if (!armed) c.onSecondaryContainer else if (fromStart) c.onPrimary else c.onTertiary
             val iconScale by animateFloatAsState(if (armed) 1.15f else 0.9f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "icon")
@@ -1086,8 +1218,8 @@ private fun PendingActions(vm: AppViewModel, item: PendingItem, now: Long) {
             .padding(top = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TextButton(onClick = { vm.open(Screen.Contact(item.person.id)) }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Open", maxLines = 1) }
-        TextButton(onClick = { vm.dismiss(item) }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Dismiss", maxLines = 1) }
+        TextButton(shapes = ButtonDefaults.shapes(), onClick = { vm.open(Screen.Contact(item.person.id)) }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Open", maxLines = 1) }
+        TextButton(shapes = ButtonDefaults.shapes(), onClick = { vm.dismiss(item) }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Dismiss", maxLines = 1) }
         Spacer(Modifier.weight(1f))
         Box {
             SplitButtonLayout(
@@ -1106,7 +1238,7 @@ private fun PendingActions(vm: AppViewModel, item: PendingItem, now: Long) {
                         checked = menu, onCheckedChange = { menu = it },
                         modifier = Modifier.semantics { contentDescription = "Snooze options" },
                     ) {
-                        val turn by animateFloatAsState(if (menu) 180f else 0f, label = "turn")
+                        val turn by animateFloatAsState(if (menu) 180f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "turn")
                         Icon(
                             Icons.Default.KeyboardArrowDown, contentDescription = null,
                             modifier = Modifier
@@ -1131,42 +1263,30 @@ private fun PendingActions(vm: AppViewModel, item: PendingItem, now: Long) {
         }
     }
     if (pickDate) {
-        val zone = ZoneId.systemDefault()
-        val state = rememberDatePickerState(
-            initialSelectedDateMillis = now + DAY_MS,
-            selectableDates = object : SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis > now
-            },
+        val today = java.time.LocalDate.now()
+        DayPickerDialog(
+            initial = today.plusDays(1), allowed = { it.isAfter(today) }, confirm = "Snooze", onDismiss = { pickDate = false },
+            onPick = { vm.snooze(item, it.atTime(LocalTime.of(9, 0)).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()) },
         )
-        DatePickerDialog(
-            onDismissRequest = { pickDate = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    pickDate = false
-                    val day = state.selectedDateMillis?.let { Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate() } ?: return@TextButton
-                    vm.snooze(item, day.atTime(LocalTime.of(9, 0)).atZone(zone).toInstant().toEpochMilli())
-                }) { Text("Snooze") }
-            },
-            dismissButton = { TextButton(onClick = { pickDate = false }) { Text("Cancel") } },
-        ) { DatePicker(state) }
     }
 }
 
 // ---- People ----
 
 @Composable
-private fun PeopleTab(vm: AppViewModel, q: String, list: LazyListState) {
+private fun PeopleTab(vm: AppViewModel, q: String, onQ: (String) -> Unit, list: LazyListState) {
     val people by vm.people.collectAsState()
     val tiers by vm.tiers.collectAsState()
     val now by vm.now.collectAsState()
     var filter by rememberSaveable { mutableIntStateOf(0) }
-    // All, one per tier, then "No tier" and "Skipped".
-    val labels = listOf("All") + tiers.map { it.name } + listOf("No tier", "Skipped")
+    // Everyone in a tier, one per tier, then "No tier" and "Skipped".
+    val labels = listOf("All tiers") + tiers.map { it.name } + listOf("No tier", "Skipped")
     val index = filter.coerceIn(0, labels.lastIndex)
     val shown = remember(people, tiers, q, index) {
         people.filter { p ->
             searchHit(p, q) != null && when {
-                index == 0 -> true
+                // A search looks through everyone; otherwise "All tiers" is only people you put in one.
+                index == 0 -> q.isNotBlank() || p.tierId != null
                 index <= tiers.size -> p.tierId == tiers[index - 1].id
                 index == tiers.size + 1 -> p.tierId == null && !p.skipped
                 else -> p.skipped
@@ -1178,12 +1298,23 @@ private fun PeopleTab(vm: AppViewModel, q: String, list: LazyListState) {
         shown.groupBy { p -> p.name.firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() }?.toString() ?: "#" }
     }
     val tierById = remember(tiers) { tiers.associateBy { it.id } }
+    // Long-press a row to start choosing several people; then tapping rows adds or removes them.
+    var selected by rememberSaveable { mutableStateOf(listOf<Long>()) }
+    val choosing = selected.isNotEmpty()
+    var pickTier by remember { mutableStateOf(false) }
+    // A set for the checks below; the list is what survives being saved.
+    val selectedIds = remember(selected) { selected.toSet() }
+    fun toggle(id: Long) { selected = if (id in selectedIds) selected - id else selected + id }
+    BackHandler(enabled = choosing) { selected = emptyList() }
+    val chosen = remember(people, selectedIds) { people.filter { it.id in selectedIds } }
 
-    LazyColumn(state = list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
-        item(key = "filters") {
-            Connected(labels, index, { filter = it }, fill = false)
-            Spacer(Modifier.height(4.dp))
-        }
+    // Search grows out of its button into a bar along the bottom; the tier filter grows into its menu.
+    var searching by rememberSaveable { mutableStateOf(q.isNotEmpty()) }
+    var tierMenu by remember { mutableStateOf(false) }
+    fun closeSearch() { onQ(""); searching = false }
+    Box(Modifier.fillMaxSize()) {
+    // While the keyboard is up, the last results stay above it.
+    LazyColumn(state = list, contentPadding = TabPadding, modifier = Modifier.imePadding()) {
         if (shown.isEmpty()) item(key = "none") {
             EmptyState(
                 Icons.Default.Search, if (people.isEmpty()) "No contacts yet" else "No one matches",
@@ -1196,18 +1327,86 @@ private fun PeopleTab(vm: AppViewModel, q: String, list: LazyListState) {
             itemsIndexed(group, key = { _, p -> p.id }) { i, p ->
                 val tier = p.tierId?.let { tierById[it] }
                 val late = daysLate(p, tier, now)
+                val on = p.id in selectedIds
                 // When the search matched a note rather than the name, show the part that matched.
                 val hit = searchHit(p, q).orEmpty()
                 // Rows slide into place as you type, without fading in and out on every keystroke.
                 SegRow(
-                    index = i, count = group.size, onClick = { vm.open(Screen.Contact(p.id)) },
+                    index = i, count = group.size,
+                    onClick = { if (choosing) toggle(p.id) else vm.open(Screen.Contact(p.id)) },
+                    onLongClick = { toggle(p.id) },
                     modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
-                    leading = { Avatar(p.name, tier?.color, photo = p.photoUri) },
+                    color = if (on) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                    leading = { DoneAvatar(on, label = "Selected") { Avatar(p.name, tier?.color, photo = p.photoUri) } },
                     headline = p.name,
                     supporting = hit.ifEmpty { listOfNotNull(tier?.name ?: if (p.skipped) "Skipped" else null, if (p.lastContactAt == null) "not contacted yet" else "talked ${lastContacted(p, now)}").joinToString(" · ") },
-                    trailing = { if (late != 0) LateChip(late, cadenceDays(p, tier), tier?.color) },
+                    trailing = if (choosing) null else ({ if (late != 0) LateChip(late, cadenceDays(p, tier), tier?.color) }),
                 )
             }
         }
     }
+    // At the top the tier filter is the wide one; scrolled down Search widens instead.
+    TabPills(
+        list, visible = !choosing, open = searching || tierMenu, scrim = !searching,
+        onClose = { if (searching) closeSearch() else tierMenu = false },
+    ) { scrolled ->
+        PillSlot(!tierMenu, if (searching) Modifier.weight(1f) else Modifier) {
+            SearchMorphPill(
+                searching, { if (it) searching = true else closeSearch() }, q, onQ,
+                "Search ${people.size} people", expanded = scrolled,
+            )
+        }
+        PillSlot(!searching) {
+            MenuPill(
+                Icons.Default.FilterList, labels[index],
+                labels.mapIndexed { i, label ->
+                    val t = tiers.getOrNull(i - 1)
+                    PillChoice(label) {
+                        when {
+                            i == 0 -> Icon(Icons.Default.Layers, null)
+                            t != null -> Box(Modifier.size(14.dp).clip(CircleShape).background(tierColors(t.color).second))
+                            i == labels.lastIndex -> Icon(Icons.Default.PersonOff, null)
+                            else -> Icon(Icons.Outlined.People, null)
+                        }
+                    }
+                },
+                selected = index, onSelect = { filter = it }, open = tierMenu, onOpen = { tierMenu = it },
+                expanded = !scrolled, primary = true,
+            )
+        }
+    }
+    // What to do with everyone chosen, floating above the list.
+    androidx.compose.animation.AnimatedVisibility(
+        visible = choosing,
+        enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) + androidx.compose.animation.slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
+        exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + androidx.compose.animation.slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it },
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(bottom = 16.dp + LocalNavClearance.current),
+    ) {
+        HorizontalFloatingToolbar(expanded = true) {
+            IconButton(shapes = IconButtonDefaults.shapes(), onClick = { selected = emptyList() }) { Icon(Icons.Default.Close, contentDescription = "Stop choosing") }
+            Text("${selected.size}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.align(Alignment.CenterVertically).padding(end = 4.dp))
+            val all = shown.all { it.id in selectedIds }
+            IconButton(shapes = IconButtonDefaults.shapes(), onClick = { val ids = shown.map { it.id }; selected = if (all) selected - ids.toSet() else (selectedIds + ids).toList() }) {
+                Icon(Icons.Default.SelectAll, contentDescription = if (all) "Unselect everyone shown" else "Select everyone shown")
+            }
+            val allSkipped = chosen.isNotEmpty() && chosen.all { it.skipped }
+            IconButton(shapes = IconButtonDefaults.shapes(), onClick = { vm.skip(chosen, !allSkipped); selected = emptyList() }) {
+                Icon(if (allSkipped) Icons.Default.PersonAdd else Icons.Default.PersonOff, contentDescription = if (allSkipped) "Bring back" else "Skip")
+            }
+            Spacer(Modifier.width(4.dp))
+            Button(shapes = ButtonDefaults.shapes(), onClick = { pickTier = true }) { Text("Set tier") }
+        }
+    }
+    }
+    if (pickTier) TierPickerDialog(
+        tiers, chosen.map { it.tierId }.distinct().singleOrNull(),
+        onPick = { t ->
+            vm.setTier(chosen, t, tiers.firstOrNull { it.id == t }?.name ?: "No tier")
+            pickTier = false
+            selected = emptyList()
+        },
+        onDismiss = { pickTier = false },
+    )
 }

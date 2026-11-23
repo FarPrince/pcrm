@@ -1,8 +1,8 @@
 Name:           pcrm-desktop
 Version:        1.0.0
-Release:        1%{?dist}
+Release:        7%{?dist}
 Summary:        Personal CRM web app for the computer, synced with the phone
-License:        LicenseRef-Proprietary
+License:        LicenseRef-Proprietary AND Apache-2.0
 BuildArch:      noarch
 
 Source0:        pcrm_desktop.py
@@ -22,7 +22,9 @@ Requires:       python3 >= 3.11
 Requires:       python3-pyside6
 # the PCRM window is Qt Quick (material-3-expressive-qt); QML imports are not ELF dependencies
 Requires:       qt6-qtdeclarative
-Requires:       material-icons-fonts
+Requires:       qt6-qtsvg
+# The icon font (Material Icons Round, Apache-2.0) ships inside the package and only the PCRM window loads it:
+# a system-wide copy overrides other apps' own copies and breaks their icons.
 Requires:       hicolor-icon-theme
 Requires:       git-core
 Requires:       openssl
@@ -70,5 +72,23 @@ install -Dpm 0644 %{SOURCE9} %{buildroot}%{_docdir}/%{name}/README.md
 %doc %{_docdir}/%{name}/README.md
 
 %changelog
+* Mon Nov 23 2026 FarPrince - 1.0.0-7
+- Ship the Material Icons Round font with the PCRM window instead of requiring material-icons-fonts,
+  which clashed with other apps' bundled copies
+
+* Mon Nov 23 2026 FarPrince - 1.0.0-6
+- Recent page; runs of messages within 30 minutes shown as one entry
+- App icon in the accent colour in the launcher, panel and window
+
+* Mon Nov 23 2026 FarPrince - 1.0.0-4
+- "Remind me to call or message": set, see and remove reminders the phone sends
+
+* Mon Nov 23 2026 FarPrince - 1.0.0-3
+- Batch tier and skip on People, log on a chosen day, Pending for tiered people only,
+  several Instagram accounts, icons in the accent colour
+
+* Mon Nov 23 2026 FarPrince - 1.0.0-2
+- Icon matches the Android app
+
 * Mon Nov 23 2026 FarPrince - 1.0.0-1
 - First package: user service enabled at login, PCRM window (Qt Quick, M3E) to turn it on or off

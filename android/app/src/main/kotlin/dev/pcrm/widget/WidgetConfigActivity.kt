@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -127,7 +128,7 @@ class WidgetConfigActivity : ComponentActivity() {
                         } else {
                             Spacer(Modifier.height(16.dp))
                         }
-                        Button(
+                        Button(shapes = ButtonDefaults.shapes(), 
                             onClick = { save(tiers.map { it.uid }) },
                             enabled = loaded && tiers.isNotEmpty() && (!reachOut || chosen.isNotEmpty()),
                             modifier = Modifier

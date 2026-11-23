@@ -1,6 +1,9 @@
 package dev.pcrm
 
 import dev.pcrm.data.Channel
+import dev.pcrm.data.Direction
+import dev.pcrm.data.bursts
+import dev.pcrm.data.burstLabel
 import dev.pcrm.data.DAY_MS
 import dev.pcrm.data.Latest
 import dev.pcrm.data.PendingKind
@@ -226,5 +229,17 @@ class LogicTest {
                 assertTrue("hue drifted for ${Integer.toHexString(c)}", minOf(d, 360 - d) < 6)
             }
         }
+    }
+
+    @Test
+    fun messagesWithinHalfAnHourOfEachOtherAreOneEntry() {
+        val min = 60_000L
+        // Newest first: (who, minute). Hana writes at 100, 80, 55 (a chain), then again at 10; Omar writes in between.
+        val rows = listOf("hana" to 100L, "omar" to 90L, "hana" to 80L, "hana" to 55L, "call" to 50L, "hana" to 10L)
+        val out = bursts(rows, { it.second * min }) { if (it.first == "call") null else it.first }
+        assertEquals(listOf(listOf(100L, 80L, 55L), listOf(90L), listOf(50L), listOf(10L)), out.map { b -> b.map { it.second } })
+        assertEquals("Incoming", burstLabel(listOf(Direction.IN), "Incoming"))
+        assertEquals("3 incoming", burstLabel(List(3) { Direction.IN }, ""))
+        assertEquals("Conversation · 2 in, 1 out", burstLabel(listOf(Direction.IN, Direction.OUT, Direction.IN), ""))
     }
 }

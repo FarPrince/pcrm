@@ -134,6 +134,26 @@ def accent():
         return None
 
 
+def mark_icon(hex_):
+    """The app's mark on the accent colour, for the window and the panel; the packaged icon when no accent is known."""
+    if not hex_:
+        return QIcon.fromTheme("dev.pcrm.Control")
+    from PySide6.QtCore import QByteArray, Qt
+    from PySide6.QtGui import QImage, QPainter, QPixmap
+    from PySide6.QtSvg import QSvgRenderer
+    from pcrm_desktop import MARK_SVG  # importable once accent() has found the accent
+    svg = QSvgRenderer(QByteArray(MARK_SVG.format(hex_).encode()))
+    icon = QIcon()
+    for size in (16, 22, 32, 48, 64, 128, 256):
+        img = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+        img.fill(Qt.GlobalColor.transparent)
+        p = QPainter(img)
+        svg.render(p)
+        p.end()
+        icon.addPixmap(QPixmap.fromImage(img))
+    return icon
+
+
 class Backend(QObject):
     changed = Signal()
     schemeChanged = Signal()
@@ -211,6 +231,7 @@ class Backend(QObject):
         if a != self._accent or not self._scheme:
             self._accent = a
             self.recolour()
+            self._app.setWindowIcon(mark_icon(a))
 
     def recolour(self):
         from PySide6.QtCore import Qt
@@ -290,7 +311,8 @@ def main():
     app.setApplicationName("pcrm-control")
     app.setApplicationDisplayName("PCRM")
     app.setDesktopFileName("dev.pcrm.Control")
-    app.setWindowIcon(QIcon.fromTheme("dev.pcrm.Control"))
+    # The launcher's accent-coloured icon file is kept by the service; this window only shows the mark.
+    app.setWindowIcon(mark_icon(accent()))
     backend = Backend(app)
     engine = QQmlApplicationEngine()
     engine.addImportPath(str(HERE / "control"))

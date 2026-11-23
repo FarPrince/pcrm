@@ -117,6 +117,24 @@ class DesktopTest(unittest.TestCase):
         self.state.write(d.check(self.state, [out]))
         self.assertEqual([], self.kinds("p:omar"))
 
+    def test_only_people_in_a_tier_except_what_you_added(self):
+        # Hana leaves her tier; she has a missed call, and a message from an account linked to her.
+        self.state.write(d.check(self.state, [{"id": "p:hana", "f": {"tier": None, "tieredAt": 0}}]))
+        self.state.write(d.check(self.state, [{"id": "a:acc", "f": {"person": "hana", "isGroup": False, "ignored": False}}]))
+        self.assertEqual(["CALL_BACK", "TEXT_BACK"], self.kinds("p:hana"))
+        self.state.write(d.check(self.state, [{"id": "s:settings", "f": {"tieredOnly": True}}]))
+        self.assertTrue(self.state.view()["settings"]["tieredOnly"])
+        self.assertEqual([], self.kinds("p:hana"))
+        self.assertEqual(["REACH_OUT"], self.kinds("p:omar"))  # still in a tier: unchanged
+        # An "I need to reply" you add yourself still shows.
+        todo = {"id": "i:todo", "f": {"person": "hana", "account": None, "channel": "SMS", "direction": "IN", "at": self.now, "source": "MANUAL", "extKey": None}}
+        self.state.write(d.check(self.state, [todo]))
+        self.assertEqual(["TEXT_BACK"], self.kinds("p:hana"))
+        # Only that one setting, only booleans.
+        for bad in ({"id": "s:settings", "f": {"lock": "no"}}, {"id": "s:other", "f": {"tieredOnly": True}}, {"id": "s:settings", "f": {"tieredOnly": "yes"}}):
+            with self.assertRaises(ValueError):
+                d.check(self.state, [bad])
+
     def test_an_answered_call_counts_as_contact(self):
         # Omar wrote on Instagram, then rang and you picked up: he moves to the back and nothing is pending.
         self.state.write(d.check(self.state, [{"id": "a:acc", "f": {"person": "omar", "isGroup": False, "ignored": False}}]))
@@ -173,6 +191,35 @@ class DesktopTest(unittest.TestCase):
             [{"id": "e:x", "f": {"person": "hana"}}],
             [{"id": "e:plan1", "f": {"title": "Something else"}}],
             [{"id": "e:plan1", "del": True}],
+        ):
+            with self.assertRaises(ValueError):
+                d.check(self.state, bad)
+
+    def test_reminders_you_set(self):
+        hour = 3600_000
+        r = {"person": "hana", "kind": "MESSAGE", "at": self.now + hour, "note": "Ask about the new job", "done": False}
+        self.state.write(d.check(self.state, [{"id": "r:n1", "f": r}]))
+        self.assertEqual([{"id": "r:n1", "person": "p:hana", "kind": "MESSAGE", "at": self.now + hour, "note": "Ask about the new job"}],
+                         self.state.view()["nudges"])
+        # Once the phone has sent it, it is no longer listed; removing one is allowed here.
+        write(self.folder, "phone-a1b2", [{"ts": d.now_ms() + 10_000, "dev": "phone-a1b2", "id": "r:n1", "f": {"done": True}}])
+        self.state.reload()
+        self.assertEqual([], self.state.view()["nudges"])
+        self.state.write(d.check(self.state, [{"id": "r:n2", "f": dict(r, kind="CALL")}]))
+        self.state.write(d.check(self.state, [{"id": "r:n2", "f": {"at": self.now + 2 * hour, "note": ""}}]))
+        self.assertEqual([(self.now + 2 * hour, "")], [(x["at"], x["note"]) for x in self.state.view()["nudges"]])
+        self.state.write(d.check(self.state, [{"id": "r:n2", "del": True}]))
+        self.assertEqual([], self.state.view()["nudges"])
+        # Reminders go into backups.
+        self.assertIn(b"r:n1", self.state.backup())
+        for bad in (
+            [{"id": "r:x", "f": dict(r, person="nobody")}],
+            [{"id": "r:x", "f": dict(r, kind="EMAIL")}],
+            [{"id": "r:x", "f": dict(r, at="soon")}],
+            [{"id": "r:x", "f": dict(r, done=True)}],
+            [{"id": "r:x", "f": {"person": "hana"}}],
+            [{"id": "r:n1", "f": {"person": "omar"}}],
+            [{"id": "r:x", "f": dict(r, note="x" * 2001)}],
         ):
             with self.assertRaises(ValueError):
                 d.check(self.state, bad)

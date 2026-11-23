@@ -85,6 +85,15 @@ fun suggestTier(gap: Int?, tiers: List<Tier>): Tier? {
 /** What the cadence counts from: the last contact, or for someone never contacted, when they joined the tier. */
 private fun dueFrom(p: Person): Long? = p.lastContactAt ?: p.tieredAt.takeIf { it > 0 }
 
+/** Who is due next and when, among people not yet overdue, for "All caught up". */
+fun nextDue(people: List<Person>, tiers: Map<Long, Tier>, now: Long): Pair<Person, Long>? =
+    people.mapNotNull { p ->
+        val tier = p.tierId?.let { tiers[it] }
+        val days = cadenceDays(p, tier)
+        val from = dueFrom(p)
+        if (days <= 0 || p.skipped || from == null) null else p to maxOf(from + days * DAY_MS, p.pausedUntil)
+    }.filter { it.second > now }.minByOrNull { it.second }
+
 fun isOverdue(p: Person, tier: Tier?, now: Long): Boolean {
     val days = cadenceDays(p, tier)
     if (days <= 0 || p.skipped || now < p.pausedUntil) return false
@@ -188,6 +197,30 @@ fun dateRowText(u: Upcoming): String = "${u.entry.label} · ${whenText(u.days)}"
     else -> " · ${yearsText(u.years)}"
 }
 
+/** "1 person" or "N people". */
+fun peopleCount(n: Int): String = if (n == 1) "1 person" else "$n people"
+
+private val IG_SEPARATORS = Regex("[,\\s]+")
+
+/** Instagram usernames kept in one field, separated by commas or spaces (several accounts for one person). */
+fun igHandles(field: String?): List<String> =
+    if (field.isNullOrBlank()) emptyList() else field.split(IG_SEPARATORS).map { it.trim().removePrefix("@") }.filter { it.isNotEmpty() }.distinct()
+
+/** The field again after adding or removing a username; null when none is left. */
+fun igField(handles: List<String>): String? = handles.distinct().joinToString(", ").ifEmpty { null }
+
+/** Their Instagram usernames, without "@". */
+val Person.igUsernames: List<String> get() = igHandles(igUsername)
+
+/** The same person with these Instagram usernames. */
+fun Person.withIgUsernames(handles: List<String>): Person = copy(igUsername = igField(handles))
+
+/** Setting: leave people without a tier out of Pending, except what you added yourself. Synced with the computer. */
+const val TIERED_ONLY = "tieredOnly"
+
+/** A contact saved with only a number for its name, such as "+1 555-0101". */
+fun isNumberName(name: String): Boolean = name.any { it.isDigit() } && name.all { it.isDigit() || it in "+-() ." }
+
 /** Latest timestamps per person, the input to the Pending list. */
 data class Latest(
     val personId: Long,
@@ -197,6 +230,8 @@ data class Latest(
     val lastMissed: Long?,
     val lastTextIn: Long?,
     val lastTextInChannel: Channel? = null,
+    /** Newest "I need to reply" you added yourself. */
+    val lastManualIn: Long? = null,
 )
 
 data class PendingItem(
@@ -225,6 +260,8 @@ data class MarkKey(val personId: Long, val kind: PendingKind, val ref: String = 
  * Skipped people get no reach-out or date reminders.
  * Plan: a planned call or hangout that has ended and is still unanswered ("did it happen?"), for up to
  * [PLAN_ASK_DAYS] days. While a plan with someone is open they are not asked for under Reach out.
+ * With [tieredOnly], people without a tier only show up for what you added yourself: an "I need to reply"
+ * and plans. Their missed calls, messages, reach-outs and dates are left out.
  */
 fun pendingItems(
     people: List<Person>,
@@ -234,6 +271,7 @@ fun pendingItems(
     now: Long,
     zone: ZoneId = ZoneId.systemDefault(),
     plans: List<Plan> = emptyList(),
+    tieredOnly: Boolean = false,
 ): List<PendingItem> {
     val out = ArrayList<PendingItem>()
     val open = plans.filter { it.state == PlanState.OPEN && it.endAt > now - PLAN_ASK_DAYS * DAY_MS }.groupBy { it.personId }
@@ -245,14 +283,16 @@ fun pendingItems(
     for (p in people) {
         val l = latest[p.id]
         val lastOut = l?.lastOut ?: 0
+        val ignored = tieredOnly && p.tierId == null
         val missed = l?.lastMissed
-        if (missed != null && missed > lastOut && missed > (l.lastAnsweredCall ?: 0) &&
+        if (!ignored && missed != null && missed > lastOut && missed > (l.lastAnsweredCall ?: 0) &&
             visible(p.id, PendingKind.CALL_BACK, missed)
         ) out += PendingItem(p, PendingKind.CALL_BACK, missed, Channel.CALL)
 
-        val textIn = l?.lastTextIn
+        // Someone left out still shows when you said yourself that you need to reply.
+        val textIn = if (ignored) l?.lastManualIn else l?.lastTextIn
         if (textIn != null && textIn > lastOut && visible(p.id, PendingKind.TEXT_BACK, textIn)) {
-            out += PendingItem(p, PendingKind.TEXT_BACK, textIn, l.lastTextInChannel)
+            out += PendingItem(p, PendingKind.TEXT_BACK, textIn, if (textIn == l?.lastTextIn) l?.lastTextInChannel else null)
         }
 
         val planned = open[p.id].orEmpty()
@@ -260,6 +300,7 @@ fun pendingItems(
             out += PendingItem(p, PendingKind.PLAN, it.at, if (it.kind == PlanKind.CALL) Channel.CALL else Channel.IN_PERSON, plan = it)
         }
 
+        if (ignored) continue
         val tier = p.tierId?.let { tiers[it] }
         if (planned.isEmpty() && isOverdue(p, tier, now)) {
             // "since" is the moment they became due, so a dismissal lasts until the next contact.
@@ -416,7 +457,7 @@ fun searchHit(p: Person, query: String): String? {
         return label + (if (from > 0) "…" else "") + text.substring(from, to).replace('\n', ' ').trim() + (if (to < text.length) "…" else "")
     }
     return excerpt("Next time: ", p.nextTime) ?: excerpt("Note: ", p.note)
-        ?: p.igUsername?.takeIf { it.contains(q.removePrefix("@"), ignoreCase = true) }?.let { "Instagram: @$it" }
+        ?: p.igUsernames.firstOrNull { it.contains(q.removePrefix("@"), ignoreCase = true) }?.let { "Instagram: @$it" }
 }
 
 // ---- Quick log from a typed phrase ----
@@ -590,4 +631,44 @@ fun argbToHsl(color: Int): Triple<Float, Float, Float> {
         else -> 60 * ((r - g) / d + 4)
     }
     return Triple((h + 360) % 360, s.coerceIn(0f, 1f), l)
+}
+
+/** Messages on one channel with one person, each within this long of the next, show as one history entry. */
+const val BURST_MS = 30 * 60_000L
+
+/**
+ * Groups a newest-first list into bursts: rows with the same [key] where each is at most [BURST_MS] before the
+ * next. Rows whose key is null (calls, entries you added yourself) stay on their own. Each burst is newest first,
+ * and the bursts come in the order of their newest row, so other people's messages in between do not split one.
+ */
+fun <T> bursts(rows: List<T>, at: (T) -> Long, key: (T) -> Any?): List<List<T>> {
+    val out = ArrayList<MutableList<T>>()
+    val open = HashMap<Any, MutableList<T>>()
+    for (r in rows) {
+        val k = key(r)
+        val b = k?.let { open[it] }
+        if (b != null && at(b.last()) - at(r) <= BURST_MS) b.add(r)
+        else {
+            val fresh = mutableListOf(r)
+            out.add(fresh)
+            if (k != null) open[k] = fresh
+        }
+    }
+    return out
+}
+
+/** Only messages that were read from the phone group together; calls, visits and what you added stay single. */
+fun groupsAsMessages(channel: Channel, source: Source) =
+    channel in listOf(Channel.SMS, Channel.WHATSAPP, Channel.INSTAGRAM, Channel.OTHER) && source != Source.TAP && source != Source.MANUAL
+
+/** "Incoming", "6 incoming", "Conversation · 4 in, 2 out", from the directions in one burst (newest first). */
+fun burstLabel(dirs: List<Direction>, single: String): String {
+    if (dirs.size == 1) return single
+    val inn = dirs.count { it == Direction.IN }
+    val out = dirs.count { it == Direction.OUT }
+    return when {
+        out == 0 -> "$inn incoming"
+        inn == 0 -> "$out outgoing"
+        else -> "Conversation · $inn in, $out out"
+    }
 }
