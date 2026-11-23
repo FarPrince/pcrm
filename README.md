@@ -178,6 +178,15 @@ Reach out and Tier queue have a setup screen, reachable again from the widget's 
   a note prompt after a call with someone in a tier, your "next time" line while they ring (needs the
   Phone permission), birthdays and dates on the day for people in a tier, and an optional morning
   summary, off by default. They show names and your own notes, never message text.
+- **Tier cadence**: daily, every 2 or 3 days, weekly, 2 weeks, monthly, 2, 3 or 6 months, yearly, off, or
+  Custom for any number of days. "Daily" means 24 hours after the last contact, not each calendar day.
+- **Tier order and colours**: Tiers > Reorder tiers, then hold and drag or use the arrows. Each tier
+  takes one of the theme's five colours, twelve more, or a custom hue; the shades follow light and dark mode.
+- **Adding people to a tier** keeps the picker open: the search clears, a check names who was added,
+  and they light up in the queue once you close it.
+- **Nicknames** from your phone contacts are searched with names, and help match WhatsApp and Instagram names.
+- **Pending swipes**: right is Done and left snoozes until tomorrow 9:00, with Undo. Both directions
+  and how far you swipe are set in Settings > Swipe on Pending. Plans you're asked about swipe right for Yes, left for No.
 - **Per person**: "Contact every" overrides the tier's cadence, and "Pause reminders" stops reach-out
   reminders for a week, a month or three months.
 - **Someone new to a tier and never contacted** is due one cadence after joining, not immediately.

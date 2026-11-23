@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
@@ -258,6 +259,18 @@ fun SettingsScreen(vm: AppViewModel) {
             }
             if (setup) GitHubDialog(vm, gh.repo.orEmpty()) { setup = false }
 
+            SectionTitle("Swipe on Pending")
+            SwipeSetting(0, "Swipe right", vm.swipeRight) { vm.setSwipe(right = true, action = it) }
+            SwipeSetting(1, "Swipe left", vm.swipeLeft) { vm.setSwipe(right = false, action = it) }
+            SegRow(
+                index = 2, count = 3, headline = "How far to swipe",
+                supporting = "Plans you are asked about always swipe right for Yes and left for No",
+                below = {
+                    Spacer(Modifier.height(8.dp))
+                    Connected(dev.pcrm.SwipeDistance.entries.map { it.label }, vm.swipeDistance.ordinal, { vm.chooseSwipeDistance(dev.pcrm.SwipeDistance.entries[it]) })
+                },
+            )
+
             SectionTitle("Protection")
             SegRow(
                 index = 0, count = 3, headline = "Lock the app",
@@ -318,4 +331,21 @@ private fun GitHubDialog(vm: AppViewModel, current: String, close: () -> Unit) {
         confirmButton = { Button(enabled = !vm.gitHubBusy, onClick = { vm.setGitHub(repo, token, pass, close) }) { Text("Turn on") } },
         dismissButton = { TextButton(enabled = !vm.gitHubBusy, onClick = close) { Text("Cancel") } },
     )
+}
+
+@Composable
+private fun SwipeSetting(index: Int, title: String, current: dev.pcrm.SwipeAction, onPick: (dev.pcrm.SwipeAction) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        SegRow(index = index, count = 3, headline = title, supporting = current.label, onClick = { open = true })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            dev.pcrm.SwipeAction.entries.forEach { a ->
+                DropdownMenuItem(
+                    text = { Text(a.label) },
+                    onClick = { open = false; onPick(a) },
+                    trailingIcon = if (a == current) ({ Icon(androidx.compose.material.icons.Icons.Default.Done, contentDescription = "Selected") }) else null,
+                )
+            }
+        }
+    }
 }

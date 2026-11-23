@@ -138,6 +138,12 @@ private typealias Colors = Pair<ColorProvider, ColorProvider>
 @Composable
 private fun tierColors(index: Int?): Colors {
     val c = GlanceTheme.colors
+    if (index != null && dev.pcrm.data.isCustomColor(index)) {
+        val (dayBg, dayFg) = dev.pcrm.data.customTierTones(index, dark = false)
+        val (nightBg, nightFg) = dev.pcrm.data.customTierTones(index, dark = true)
+        return androidx.glance.color.ColorProvider(day = androidx.compose.ui.graphics.Color(dayBg), night = androidx.compose.ui.graphics.Color(nightBg)) to
+            androidx.glance.color.ColorProvider(day = androidx.compose.ui.graphics.Color(dayFg), night = androidx.compose.ui.graphics.Color(nightFg))
+    }
     return when (index) {
         0 -> c.primaryContainer to c.onPrimaryContainer
         1 -> c.tertiaryContainer to c.onTertiaryContainer

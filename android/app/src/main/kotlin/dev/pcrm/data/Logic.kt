@@ -375,8 +375,9 @@ fun nameMatches(display: String, people: List<Person>, max: Int = 3): List<Perso
         val first = parts.first()
         val last = parts.drop(1).lastOrNull()
         val full = parts.joinToString("")
+        val nicks = p.nickname.split(',').map { nameWords(it, splitCamel = false).joinToString("") }.filter { it.length >= 3 }
         val score = when {
-            full == squashed -> 4
+            full == squashed || squashed in nicks -> 4
             last != null && first in words && last in words -> 3
             last != null && first in words && words.any { it.length == 1 && it[0] == last[0] } -> 2
             last != null && squashed.startsWith(full) -> 2
@@ -393,6 +394,12 @@ fun nameMatches(display: String, people: List<Person>, max: Int = 3): List<Perso
 
 // ---- Search ----
 
+/** Whether a typed search finds this person by name or nickname. */
+fun nameHit(p: Person, query: String): Boolean {
+    val q = query.trim()
+    return q.isEmpty() || p.name.contains(q, ignoreCase = true) || p.nickname.contains(q, ignoreCase = true)
+}
+
 /**
  * Whether a search finds this person: null for no, "" when the name matches, otherwise a short excerpt
  * of the "next time" line or note that matched.
@@ -400,6 +407,7 @@ fun nameMatches(display: String, people: List<Person>, max: Int = 3): List<Perso
 fun searchHit(p: Person, query: String): String? {
     val q = query.trim()
     if (q.isEmpty() || p.name.contains(q, ignoreCase = true)) return ""
+    if (p.nickname.contains(q, ignoreCase = true)) return "Nickname: ${p.nickname}"
     fun excerpt(label: String, text: String): String? {
         val i = text.indexOf(q, ignoreCase = true)
         if (i < 0) return null
@@ -529,4 +537,57 @@ fun parseQuickLog(text: String, people: List<Person>, now: Long, zone: ZoneId = 
     val who = scored.filter { it.second == best }.map { it.first }
         .sortedWith(compareBy<Person> { it.tierId == null }.thenByDescending { it.lastContactAt ?: 0 }.thenBy { it.name.lowercase() })
     return QuickLog(mode, channel, time, who.take(4))
+}
+
+// ---- Tier colours ----
+
+/**
+ * A tier's colour is either a small index into the theme's own colours (0 to 4) or a colour you picked,
+ * stored as opaque ARGB (always negative as an Int). Only its hue and saturation are kept: the shades
+ * shown are worked out here, light or dark to suit the theme, the way the theme's own colours are.
+ */
+fun isCustomColor(color: Int?): Boolean = color != null && (color ushr 24) == 0xFF
+
+/** Extra colours offered besides the theme's, as stored values. */
+val TIER_PRESETS: List<Int> = listOf(
+    // red, orange, amber, lime, green, teal, sky, blue, indigo, purple, pink, brown; the desktop page lists the same.
+    0xDF2020, 0xEC6D13, 0xF2B90D, 0x8CCC33, 0x40BF60, 0x33CCB2, 0x26ACD9, 0x2662D9, 0x4539C6, 0x8B39C6, 0xCC33A6, 0xA67959,
+).map { it or (0xFF shl 24) }
+
+/** Container and content colour, as ARGB, for a picked colour. */
+fun customTierTones(color: Int, dark: Boolean): Pair<Int, Int> {
+    val (h, s, _) = argbToHsl(color)
+    return if (dark) hslToArgb(h, s * 0.75f, 0.30f) to hslToArgb(h, s, 0.90f)
+    else hslToArgb(h, s, 0.87f) to hslToArgb(h, s, 0.16f)
+}
+
+fun hslToArgb(h: Float, s: Float, l: Float): Int {
+    val c = (1 - kotlin.math.abs(2 * l - 1)) * s
+    val hp = ((h % 360 + 360) % 360) / 60f
+    val x = c * (1 - kotlin.math.abs(hp % 2 - 1))
+    val (r, g, b) = when (hp.toInt()) {
+        0 -> Triple(c, x, 0f); 1 -> Triple(x, c, 0f); 2 -> Triple(0f, c, x)
+        3 -> Triple(0f, x, c); 4 -> Triple(x, 0f, c); else -> Triple(c, 0f, x)
+    }
+    val m = l - c / 2
+    fun ch(v: Float) = ((v + m) * 255f + 0.5f).toInt().coerceIn(0, 255)
+    return (0xFF shl 24) or (ch(r) shl 16) or (ch(g) shl 8) or ch(b)
+}
+
+fun argbToHsl(color: Int): Triple<Float, Float, Float> {
+    val r = (color shr 16 and 0xFF) / 255f
+    val g = (color shr 8 and 0xFF) / 255f
+    val b = (color and 0xFF) / 255f
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val l = (max + min) / 2
+    val d = max - min
+    if (d == 0f) return Triple(0f, 0f, l)
+    val s = d / (1 - kotlin.math.abs(2 * l - 1))
+    val h = when (max) {
+        r -> 60 * (((g - b) / d) % 6)
+        g -> 60 * ((b - r) / d + 2)
+        else -> 60 * ((r - g) / d + 4)
+    }
+    return Triple((h + 360) % 360, s.coerceIn(0f, 1f), l)
 }

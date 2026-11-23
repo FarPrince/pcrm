@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.animation.togetherWith
 import dev.pcrm.data.DAY_MS
 import dev.pcrm.data.Person
 import dev.pcrm.data.Tier
@@ -43,6 +45,21 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+
+/** The screen transition in progress, so an avatar can travel from one screen to the next. */
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+val LocalShared = staticCompositionLocalOf<androidx.compose.animation.SharedTransitionScope?> { null }
+val LocalScreenAnim = staticCompositionLocalOf<androidx.compose.animation.AnimatedVisibilityScope?> { null }
+
+/** Marks an avatar that moves between screens under [key]; does nothing outside a screen transition. */
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.sharedAvatar(key: String?): Modifier {
+    val shared = LocalShared.current
+    val anim = LocalScreenAnim.current
+    if (shared == null || anim == null || key == null) return this
+    return with(shared) { this@sharedAvatar.sharedElement(rememberSharedContentState("av-$key"), anim) }
+}
 
 @Composable
 fun PcrmTheme(content: @Composable () -> Unit) {
@@ -57,6 +74,10 @@ const val TIER_COLOR_COUNT = 5
 @Composable
 fun tierColors(index: Int?): Pair<Color, Color> {
     val c = MaterialTheme.colorScheme
+    if (index != null && dev.pcrm.data.isCustomColor(index)) {
+        val (bg, fg) = dev.pcrm.data.customTierTones(index, isSystemInDarkTheme())
+        return Color(bg) to Color(fg)
+    }
     return when (index) {
         0 -> c.primaryContainer to c.onPrimaryContainer
         1 -> c.tertiaryContainer to c.onTertiaryContainer
@@ -96,12 +117,12 @@ fun rememberPhoto(uri: String?): ImageBitmap? {
  * [emphasis] gives the expressive cookie shape used for whoever is next in a queue.
  */
 @Composable
-fun Avatar(name: String, colorIndex: Int?, size: Dp = 44.dp, emphasis: Boolean = false, photo: String? = null) {
+fun Avatar(name: String, colorIndex: Int?, size: Dp = 44.dp, emphasis: Boolean = false, photo: String? = null, modifier: Modifier = Modifier) {
     val (bg, fg) = tierColors(colorIndex)
     val shape: Shape = if (emphasis) MaterialShapes.Cookie9Sided.toShape() else CircleShape
     val bitmap = rememberPhoto(photo)
     Box(
-        Modifier
+        modifier
             .size(size)
             .clip(shape)
             .background(bg),
@@ -144,6 +165,8 @@ fun SegRow(
     supportingColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     trailing: @Composable (RowScope.() -> Unit)? = null,
     below: @Composable (ColumnScope.() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.surfaceContainer,
 ) {
     val body: @Composable () -> Unit = {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -166,12 +189,11 @@ fun SegRow(
             if (below != null) below()
         }
     }
-    val color = MaterialTheme.colorScheme.surfaceContainer
-    val modifier = Modifier
+    val outer = modifier
         .fillMaxWidth()
         .padding(bottom = 3.dp)
-    if (onClick != null) Surface(onClick = onClick, color = color, shape = segShape(index, count), modifier = modifier, content = body)
-    else Surface(color = color, shape = segShape(index, count), modifier = modifier, content = body)
+    if (onClick != null) Surface(onClick = onClick, color = color, shape = segShape(index, count), modifier = outer, content = body)
+    else Surface(color = color, shape = segShape(index, count), modifier = outer, content = body)
 }
 
 /** Connected button group for picking one option. [fill] spreads the buttons across the width. */
@@ -208,25 +230,69 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 }
 
 /** Search-and-pick dialog used wherever a person has to be chosen. */
+/**
+ * Pick a person. With [many], the dialog stays open for the next one: the search clears, the person
+ * picked leaves the list, and a check with their name pops up so you can see it worked.
+ */
 @Composable
-fun PersonPickerDialog(title: String, people: List<Person>, tiers: List<Tier>, onPick: (Person) -> Unit, onDismiss: () -> Unit) {
+fun PersonPickerDialog(title: String, people: List<Person>, tiers: List<Tier>, onPick: (Person) -> Unit, onDismiss: () -> Unit, many: Boolean = false) {
     var q by remember { mutableStateOf("") }
-    val shown = remember(q, people) { people.filter { q.isBlank() || it.name.contains(q.trim(), ignoreCase = true) } }
+    val shown = remember(q, people) { people.filter { dev.pcrm.data.nameHit(it, q) } }
+    val added = remember { mutableStateListOf<String>() }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Column(Modifier.padding(20.dp)) {
                 Text(title, style = MaterialTheme.typography.headlineSmall)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = added.isNotEmpty(),
+                    enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+                ) {
+                    androidx.compose.animation.AnimatedContent(
+                        targetState = added.size,
+                        transitionSpec = {
+                            (androidx.compose.animation.scaleIn(initialScale = 0.6f, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 500f)) +
+                                androidx.compose.animation.fadeIn()) togetherWith androidx.compose.animation.fadeOut()
+                        },
+                        label = "added",
+                    ) { n ->
+                        if (n == 0) return@AnimatedContent
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            shape = RoundedCornerShape(50), modifier = Modifier.padding(top = 10.dp),
+                        ) {
+                            Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(androidx.compose.material.icons.Icons.Default.Check, contentDescription = null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    "Added ${added[n - 1]}" + if (n > 1) " · $n so far" else "",
+                                    style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = q, onValueChange = { q = it }, singleLine = true,
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    placeholder = { Text("Search people") }, modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Name or nickname") }, modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
                 LazyColumn(Modifier.heightIn(max = 380.dp)) {
                     items(shown, key = { it.id }) { p ->
                         val tier = tiers.firstOrNull { it.id == p.tierId }
-                        Surface(onClick = { onPick(p) }, color = Color.Transparent, shape = RoundedCornerShape(12.dp)) {
+                        Surface(
+                            onClick = {
+                                if (many) {
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
+                                    added += firstName(p.name)
+                                    q = ""
+                                }
+                                onPick(p)
+                            },
+                            color = Color.Transparent, shape = RoundedCornerShape(12.dp), modifier = Modifier.animateItem(),
+                        ) {
                             Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -236,14 +302,20 @@ fun PersonPickerDialog(title: String, people: List<Person>, tiers: List<Tier>, o
                             ) {
                                 Avatar(p.name, tier?.color, 36.dp, photo = p.photoUri)
                                 Spacer(Modifier.width(12.dp))
-                                Text(p.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Column(Modifier.weight(1f)) {
+                                    Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (p.nickname.isNotBlank()) Text(
+                                        p.nickname, style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                                 if (tier != null) TierChip(tier)
                             }
                         }
                     }
                 }
                 if (shown.isEmpty()) Text("No one matches.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Cancel") }
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text(if (many && added.isNotEmpty()) "Done" else "Cancel") }
             }
         }
     }

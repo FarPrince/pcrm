@@ -264,7 +264,7 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
             val numbers = JSONArray()
             phones[p.id].orEmpty().sortedBy { it.number }.forEach { numbers.put(JSONArray().put(it.number).put(it.label)) }
             out["p:${p.uid}"] = mapOf(
-                "name" to p.name, "lookup" to p.lookupKey, "phones" to numbers.toString(),
+                "name" to p.name, "nick" to p.nickname, "lookup" to p.lookupKey, "phones" to numbers.toString(),
                 "tier" to p.tierId?.let { tierUid[it] }, "ig" to p.igUsername,
                 "note" to p.note, "nextTime" to p.nextTime, "birthday" to p.birthday, "dates" to p.dates,
                 "cadence" to p.cadenceDays?.toLong(), "pausedUntil" to p.pausedUntil, "skip" to p.skipped, "tieredAt" to p.tieredAt,
@@ -384,7 +384,7 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
                     val name = e.str("name") ?: return
                     val newId = dao.insert(
                         Person(
-                            uid = uid, lookupKey = lookup, name = name, tierId = tierId, igUsername = e.str("ig"),
+                            uid = uid, lookupKey = lookup, name = name, nickname = e.str("nick").orEmpty(), tierId = tierId, igUsername = e.str("ig"),
                             note = e.str("note").orEmpty(), nextTime = e.str("nextTime").orEmpty(), birthday = e.str("birthday"), dates = e.str("dates").orEmpty(),
                             cadenceDays = (e.value("cadence") as? Long)?.toInt(), pausedUntil = e.num("pausedUntil"), skipped = e.flag("skip"), tieredAt = e.num("tieredAt"),
                         )
@@ -397,7 +397,7 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
                         })
                     }
                 } else {
-                    // Name, numbers, birthday and dates belong to the phone's contacts and are not taken from sync.
+                    // Name, nickname, numbers, birthday and dates belong to the phone's contacts and are not taken from sync.
                     val next = row.copy(
                         tierId = tierId, igUsername = e.str("ig")?.ifBlank { null },
                         note = e.str("note").orEmpty(), nextTime = e.str("nextTime").orEmpty(),

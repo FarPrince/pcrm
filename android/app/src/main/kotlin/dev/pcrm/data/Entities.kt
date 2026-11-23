@@ -27,6 +27,8 @@ data class Person(
     /** Android contacts lookup key; null for people created only in this app. */
     val lookupKey: String? = null,
     val name: String,
+    /** Nickname from the phone contact; searched alongside the name. */
+    val nickname: String = "",
     val photoUri: String? = null,
     val tierId: Long? = null,
     /** Queue order inside a tier: lowest first. Set to the contact time when you contact them. */

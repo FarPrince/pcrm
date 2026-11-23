@@ -1,8 +1,16 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class, androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 
 package dev.pcrm.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -13,6 +21,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import kotlinx.coroutines.launch
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Email
@@ -34,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import dev.pcrm.AppViewModel
 import dev.pcrm.LogTarget
 import dev.pcrm.Screen
+import dev.pcrm.SwipeAction
 import dev.pcrm.data.Channel
 import dev.pcrm.data.DAY_MS
 import dev.pcrm.data.Direction
@@ -77,13 +103,33 @@ fun PcrmRoot(vm: AppViewModel) {
     BackHandler(enabled = vm.stack.size > 1) { vm.back() }
 
     Box(Modifier.fillMaxSize()) {
-        when (val screen = vm.stack.last()) {
-            Screen.Home -> HomeScreen(vm)
-            is Screen.Contact -> ContactScreen(vm, screen.id)
-            Screen.Match -> MatchScreen(vm)
-            is Screen.TierEditor -> TierEditorScreen(vm, screen.tierId)
-            Screen.Assign -> AssignScreen(vm)
-            Screen.Settings -> SettingsScreen(vm)
+        // Opening a screen grows it in over the last; going back shrinks it away. A contact opened from a row
+        // brings that row's avatar with it.
+        SharedTransitionLayout {
+            AnimatedContent(
+                targetState = vm.stack.last() to vm.stack.size,
+                contentKey = { it.first },
+                transitionSpec = {
+                    val forward = targetState.second >= initialState.second
+                    val enter = fadeIn(tween(220, delayMillis = 60)) + scaleIn(tween(300), initialScale = if (forward) 0.94f else 1.04f)
+                    val exit = fadeOut(tween(120)) + scaleOut(tween(300), targetScale = if (forward) 1.04f else 0.94f)
+                    (enter togetherWith exit).apply { targetContentZIndex = if (forward) 1f else 0f }
+                },
+                label = "screen",
+            ) { (screen, _) ->
+                CompositionLocalProvider(LocalShared provides this@SharedTransitionLayout, LocalScreenAnim provides this) {
+                    Surface(color = MaterialTheme.colorScheme.surface) {
+                        when (screen) {
+                            Screen.Home -> HomeScreen(vm)
+                            is Screen.Contact -> ContactScreen(vm, screen.id, screen.from)
+                            Screen.Match -> MatchScreen(vm)
+                            is Screen.TierEditor -> TierEditorScreen(vm, screen.tierId)
+                            Screen.Assign -> AssignScreen(vm)
+                            Screen.Settings -> SettingsScreen(vm)
+                        }
+                    }
+                }
+            }
         }
         SnackbarHost(
             snackbar,
@@ -239,8 +285,13 @@ private fun RecentTab(vm: AppViewModel) {
                 val name = r.personName ?: r.accountName ?: "Unknown"
                 SegRow(
                     index = i, count = list.size,
-                    onClick = { if (r.personId != null) vm.open(Screen.Contact(r.personId)) else vm.open(Screen.Match) },
-                    leading = { Avatar(name, r.personId?.let { tierColor[it] }, photo = r.personId?.let { photos[it] }) },
+                    onClick = { if (r.personId != null) vm.open(Screen.Contact(r.personId, from = "r${r.id}")) else vm.open(Screen.Match) },
+                    leading = {
+                        Avatar(
+                            name, r.personId?.let { tierColor[it] }, photo = r.personId?.let { photos[it] },
+                            modifier = Modifier.sharedAvatar(r.personId?.let { "r${r.id}" }),
+                        )
+                    },
                     headline = name,
                     supporting = if (r.personId == null) "${describe(r)} · not matched" else describe(r),
                     trailing = { Text(clock(r.at), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) },
@@ -259,6 +310,12 @@ private fun TiersTab(vm: AppViewModel) {
     val now by vm.now.collectAsState()
     val byTier = remember(people) { people.groupBy { it.tierId } }
     val untiered = people.count { it.tierId == null && !it.skipped }
+    var reordering by rememberSaveable { mutableStateOf(false) }
+    if (reordering) {
+        BackHandler { reordering = false }
+        ReorderTiers(vm, tiers, byTier) { reordering = false }
+        return
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
@@ -275,11 +332,100 @@ private fun TiersTab(vm: AppViewModel) {
                     supporting = "Sort them into tiers, one tap each",
                 )
             }
+            val rows = (if (untiered > 0) 1 else 0) + 1 + (if (tiers.size > 1) 1 else 0)
+            val first = if (untiered > 0) 1 else 0
             SegRow(
-                index = if (untiered > 0) 1 else 0, count = if (untiered > 0) 2 else 1, onClick = { vm.newTier() },
+                index = first, count = rows, onClick = { vm.newTier() },
                 leading = { Icon(Icons.Default.Add, contentDescription = null) },
                 headline = "New tier",
             )
+            if (tiers.size > 1) SegRow(
+                index = first + 1, count = rows, onClick = { reordering = true },
+                leading = { Icon(Icons.Default.Menu, contentDescription = null) },
+                headline = "Reorder tiers",
+            )
+        }
+    }
+}
+
+/** Hold a tier and drag it, or use the arrows. The new order is saved when you let go. */
+@Composable
+private fun ReorderTiers(vm: AppViewModel, tiers: List<Tier>, byTier: Map<Long?, List<Person>>, onDone: () -> Unit) {
+    var order by remember { mutableStateOf(tiers) }
+    // Renames or new tiers from sync while this is open: keep the order you made, take the rest as it comes.
+    LaunchedEffect(tiers) {
+        val byId = tiers.associateBy { it.id }
+        order = order.mapNotNull { byId[it.id] } + tiers.filter { t -> order.none { it.id == t.id } }
+    }
+    var dragKey by remember { mutableStateOf<Long?>(null) }
+    var dragDy by remember { mutableFloatStateOf(0f) }
+    val state = rememberLazyListState()
+    val haptic = LocalHapticFeedback.current
+    fun move(from: Int, to: Int) {
+        if (from == to || to !in order.indices) return
+        order = order.toMutableList().apply { add(to, removeAt(from)) }
+    }
+
+    LazyColumn(state = state, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+        item(key = "head") {
+            Row(Modifier.padding(start = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Hold and drag, or use the arrows", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = onDone) { Text("Done") }
+            }
+        }
+        itemsIndexed(order, key = { _, t -> t.id }) { i, t ->
+            val lifted = dragKey == t.id
+            val scale by animateFloatAsState(if (lifted) 1.03f else 1f, label = "lift")
+            val n = byTier[t.id].orEmpty().size
+            Box(
+                (if (lifted) Modifier.zIndex(1f) else Modifier.animateItem())
+                    .graphicsLayer {
+                        translationY = if (lifted) dragDy else 0f
+                        scaleX = scale; scaleY = scale
+                        shadowElevation = if (lifted) 12f else 0f
+                        shape = RoundedCornerShape(20.dp); clip = lifted
+                    }
+                    .pointerInput(t.id) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = {
+                                dragKey = t.id; dragDy = 0f
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                dragDy += amount.y
+                                val items = state.layoutInfo.visibleItemsInfo
+                                val cur = items.firstOrNull { it.key == dragKey } ?: return@detectDragGesturesAfterLongPress
+                                val mid = cur.offset + dragDy + cur.size / 2f
+                                val over = items.firstOrNull { it.key is Long && it.key != dragKey && mid >= it.offset && mid <= it.offset + it.size }
+                                if (over != null) {
+                                    move(order.indexOfFirst { it.id == dragKey }, order.indexOfFirst { it.id == over.key })
+                                    dragDy += cur.offset - over.offset
+                                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                }
+                            },
+                            onDragEnd = { dragKey = null; dragDy = 0f; vm.reorderTiers(order.map { it.id }) },
+                            onDragCancel = { dragKey = null; dragDy = 0f; vm.reorderTiers(order.map { it.id }) },
+                        )
+                    },
+            ) {
+                SegRow(
+                    index = i, count = order.size,
+                    color = if (lifted) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer,
+                    leading = { Icon(Icons.Default.Menu, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    headline = t.name,
+                    supporting = "${cadenceLabel(t.cadenceDays)} · $n ${if (n == 1) "person" else "people"}",
+                    trailing = {
+                        TierChip(t.copy(name = "${i + 1}"))
+                        IconButton(enabled = i > 0, onClick = { move(i, i - 1); vm.reorderTiers(order.map { it.id }) }) {
+                            Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Move ${t.name} up")
+                        }
+                        IconButton(enabled = i < order.lastIndex, onClick = { move(i, i + 1); vm.reorderTiers(order.map { it.id }) }) {
+                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Move ${t.name} down")
+                        }
+                    },
+                )
+            }
         }
     }
 }
@@ -425,7 +571,11 @@ private fun PendingTab(vm: AppViewModel, pending: List<PendingItem>) {
                     val tier = tiers.firstOrNull { it.id == item.person.tierId }
                     val key = MarkKey(item.person.id, item.kind, item.ref)
                     val plan = item.plan
-                    if (plan != null) {
+                    if (plan != null) SwipeRow(
+                        index = i, count = list.size, distance = vm.swipeDistance.fraction,
+                        start = Swipe("Yes", Icons.Default.Check) { vm.closePlan(plan, happened = true) },
+                        end = Swipe("No", Icons.Default.Close) { vm.closePlan(plan, happened = false) },
+                    ) {
                         SegRow(
                             index = i, count = list.size, onClick = { vm.open(Screen.Contact(item.person.id)) },
                             leading = { Avatar(item.person.name, tier?.color, photo = item.person.photoUri) },
@@ -435,7 +585,12 @@ private fun PendingTab(vm: AppViewModel, pending: List<PendingItem>) {
                                 FilledTonalButton(onClick = { vm.closePlan(plan, happened = true) }) { Text("Yes") }
                             },
                         )
-                    } else SegRow(
+                    } else SwipeRow(
+                        index = i, count = list.size, distance = vm.swipeDistance.fraction,
+                        // What each way does is set in Settings.
+                        start = swipeFor(vm, vm.swipeRight, item),
+                        end = swipeFor(vm, vm.swipeLeft, item),
+                    ) { SegRow(
                         index = i, count = list.size,
                         onClick = { expanded = if (expanded == key) null else key },
                         leading = { Avatar(item.person.name, tier?.color, photo = item.person.photoUri) },
@@ -465,11 +620,82 @@ private fun PendingTab(vm: AppViewModel, pending: List<PendingItem>) {
                         below = if (expanded == key) {
                             { PendingActions(vm, item, now) }
                         } else null,
-                    )
+                    ) }
                 }
             }
         }
     }
+}
+
+/** One way to swipe a row: [leaves] when the row goes away afterwards, rather than springing back. */
+private class Swipe(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val leaves: Boolean = false, val action: () -> Unit)
+
+/** The swipe for a pending row's setting; null when that way is turned off. */
+private fun swipeFor(vm: AppViewModel, action: SwipeAction, item: PendingItem): Swipe? {
+    fun snooze(i: Int) = Swipe(action.short, Icons.Default.DateRange, leaves = true) { vm.snooze(item, snoozeOptions(System.currentTimeMillis())[i].second) }
+    return when (action) {
+        SwipeAction.DONE -> Swipe(action.short, Icons.Default.Check) { vm.logTarget = LogTarget(item.person.id, item.channel, done = item.takeIf { it.date != null }) }
+        SwipeAction.SNOOZE_LATER -> snooze(0)
+        SwipeAction.SNOOZE_TOMORROW -> snooze(1)
+        SwipeAction.SNOOZE_WEEK -> snooze(2)
+        SwipeAction.DISMISS -> Swipe(action.short, Icons.Default.Close, leaves = true) { vm.dismiss(item) }
+        SwipeAction.OPEN -> Swipe(action.short, Icons.Default.Person) { vm.open(Screen.Contact(item.person.id)) }
+        SwipeAction.OFF -> null
+    }
+}
+
+/** A pending row you can swipe right ([start]) or left ([end]); the colour fills in once a swipe will count. */
+@Composable
+private fun SwipeRow(index: Int, count: Int, start: Swipe?, end: Swipe?, distance: Float = 0.35f, content: @Composable () -> Unit) {
+    val threshold by rememberUpdatedState(distance)
+    val state = rememberSwipeToDismissBoxState(positionalThreshold = { it * threshold })
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val armed = state.targetValue != SwipeToDismissBoxValue.Settled
+    LaunchedEffect(armed) { if (armed) haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick) }
+    SwipeToDismissBox(
+        state = state,
+        enableDismissFromStartToEnd = start != null,
+        enableDismissFromEndToStart = end != null,
+        onDismiss = { value ->
+            val s = (if (value == SwipeToDismissBoxValue.StartToEnd) start else end) ?: return@SwipeToDismissBox
+            s.action()
+            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+            if (!s.leaves) scope.launch { state.reset() }
+        },
+        backgroundContent = {
+            val fromStart = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+            val s = (if (fromStart) start else end) ?: return@SwipeToDismissBox
+            val c = MaterialTheme.colorScheme
+            val bg by androidx.compose.animation.animateColorAsState(
+                when {
+                    !armed -> c.surfaceContainerHighest
+                    fromStart -> c.primary
+                    else -> c.tertiary
+                }, label = "swipe",
+            )
+            val fg = if (!armed) c.onSurfaceVariant else if (fromStart) c.onPrimary else c.onTertiary
+            val iconScale by animateFloatAsState(if (armed) 1.15f else 0.85f, androidx.compose.animation.core.spring(dampingRatio = 0.5f), label = "icon")
+            Row(
+                Modifier
+                    .fillMaxSize()
+                    .padding(bottom = 3.dp)
+                    .clip(segShape(index, count))
+                    .background(bg)
+                    .padding(horizontal = 24.dp),
+                horizontalArrangement = if (fromStart) Arrangement.Start else Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (state.dismissDirection != SwipeToDismissBoxValue.Settled) {
+                    if (!fromStart) Text(s.label, color = fg, style = MaterialTheme.typography.labelLarge)
+                    Spacer(Modifier.width(8.dp))
+                    Icon(s.icon, contentDescription = null, tint = fg, modifier = Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale })
+                    Spacer(Modifier.width(8.dp))
+                    if (fromStart) Text(s.label, color = fg, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        },
+    ) { content() }
 }
 
 @Composable
@@ -545,7 +771,7 @@ private fun PeopleTab(vm: AppViewModel) {
             OutlinedTextField(
                 value = q, onValueChange = { q = it }, singleLine = true,
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                placeholder = { Text("Search names and notes") }, shape = RoundedCornerShape(28.dp),
+                placeholder = { Text("Search names, nicknames and notes") }, shape = RoundedCornerShape(28.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 10.dp),

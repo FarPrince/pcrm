@@ -301,7 +301,7 @@ interface PcrmDao {
 
 @Database(
     entities = [Person::class, Phone::class, Tier::class, Interaction::class, Account::class, PendingMark::class, SyncRow::class, Outbox::class, Plan::class],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class PcrmDb : RoomDatabase() {
@@ -351,6 +351,10 @@ abstract class PcrmDb : RoomDatabase() {
                         override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                             // Answered calls now count as contact too; work last contact out again for everyone.
                             db.execSQL(RECOMPUTE_LAST)
+                        }
+                    }, object : androidx.room.migration.Migration(7, 8) {
+                        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                            db.execSQL("ALTER TABLE Person ADD COLUMN nickname TEXT NOT NULL DEFAULT ''")
                         }
                     })
                     .build()

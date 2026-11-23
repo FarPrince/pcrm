@@ -76,7 +76,7 @@ fun SubScreen(vm: AppViewModel, title: String, actions: @Composable RowScope.() 
 // ---- Contact detail ----
 
 @Composable
-fun ContactScreen(vm: AppViewModel, id: Long) {
+fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
     val ctx = LocalContext.current
     val people by vm.people.collectAsState()
     val tiers by vm.tiers.collectAsState()
@@ -115,10 +115,13 @@ fun ContactScreen(vm: AppViewModel, id: Long) {
                 .padding(bottom = 96.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(person.name, tier?.color, 84.dp, emphasis = true, photo = person.photoUri)
+                Avatar(person.name, tier?.color, 84.dp, emphasis = true, photo = person.photoUri, modifier = Modifier.sharedAvatar(from))
                 Spacer(Modifier.width(16.dp))
                 Column {
                     Text(person.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    if (person.nickname.isNotBlank()) Text(
+                        "“${person.nickname}”", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Spacer(Modifier.height(4.dp))
                     Surface(onClick = { tierDialog = true }, shape = RoundedCornerShape(8.dp)) { TierChip(tier) }
                     Spacer(Modifier.height(4.dp))
@@ -431,7 +434,7 @@ fun LogSheet(vm: AppViewModel, target: LogTarget, quick: Boolean = false, onClos
                         }
                     } else FilledTonalButton(onClick = act, modifier = Modifier.fillMaxWidth()) { Text("…or ${p.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
-                val shown = if (phrase != null) emptyList() else people.filter { q.isBlank() || it.name.contains(q.trim(), ignoreCase = true) }
+                val shown = if (phrase != null) emptyList() else people.filter { dev.pcrm.data.nameHit(it, q) }
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(shown, key = { it.id }) { p ->
                         Surface(onClick = { personId = p.id }, shape = RoundedCornerShape(12.dp)) {
@@ -648,18 +651,23 @@ private fun CadencePicker(days: Int, onPick: (Int) -> Unit) {
         )
     }
     if (custom) {
-        var text by remember { mutableStateOf(if (days > 0) days.toString() else "") }
+        // The current value starts selected, so typing replaces it.
+        val start = if (days > 0) days.toString() else ""
+        var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(start, androidx.compose.ui.text.TextRange(0, start.length))) }
+        val text = field.text
         val n = text.toIntOrNull()?.takeIf { it in 1..999 }
+        val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+        LaunchedEffect(Unit) { focus.requestFocus() }
         AlertDialog(
             onDismissRequest = { custom = false },
             title = { Text("Contact every") },
             text = {
                 OutlinedTextField(
-                    value = text, onValueChange = { v -> text = v.filter(Char::isDigit).take(3) },
+                    value = field, onValueChange = { v -> field = v.copy(text = v.text.filter(Char::isDigit).take(3)) },
                     label = { Text("Days") }, singleLine = true, isError = text.isNotEmpty() && n == null,
                     suffix = { Text(if (n == 1) "day" else "days") },
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(16.dp), modifier = Modifier.focusRequester(focus),
                 )
             },
             confirmButton = { TextButton(enabled = n != null, onClick = { custom = false; n?.let(onPick) }) { Text("Set") } },
@@ -667,6 +675,93 @@ private fun CadencePicker(days: Int, onPick: (Int) -> Unit) {
         )
     }
 }
+
+/** The theme's five colours, twelve more, and Custom for any hue. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TierColorPicker(color: Int, name: String, onPick: (Int) -> Unit) {
+    var custom by remember { mutableStateOf(false) }
+    val isPreset = color in 0 until TIER_COLOR_COUNT || color in dev.pcrm.data.TIER_PRESETS
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        ((0 until TIER_COLOR_COUNT) + dev.pcrm.data.TIER_PRESETS).forEach { c ->
+            val (bg, fg) = tierColors(c)
+            val picked = color == c
+            val corner by androidx.compose.animation.core.animateDpAsState(if (picked) 14.dp else 24.dp, label = "corner")
+            Surface(
+                onClick = { onPick(c) }, color = bg, contentColor = fg,
+                shape = RoundedCornerShape(corner), modifier = Modifier.size(48.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (picked) Icon(Icons.Default.Check, contentDescription = "Selected")
+                }
+            }
+        }
+        // Custom: a colour wheel, or the colour you picked with a tick.
+        val (bg, fg) = tierColors(color)
+        Surface(
+            onClick = { custom = true }, shape = RoundedCornerShape(if (!isPreset) 14.dp else 24.dp),
+            color = if (!isPreset) bg else androidx.compose.ui.graphics.Color.Transparent, contentColor = fg,
+            modifier = Modifier.size(48.dp),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .then(if (isPreset) Modifier.background(androidx.compose.ui.graphics.Brush.sweepGradient(hueStops()), CircleShape) else Modifier),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!isPreset) Icon(Icons.Default.Check, contentDescription = "Custom colour, selected")
+                else Icon(Icons.Default.Add, contentDescription = "Custom colour", tint = androidx.compose.ui.graphics.Color.White)
+            }
+        }
+    }
+    if (custom) {
+        val start = if (dev.pcrm.data.isCustomColor(color)) dev.pcrm.data.argbToHsl(color) else Triple(200f, 0.7f, 0.5f)
+        var hue by remember { mutableFloatStateOf(start.first) }
+        var sat by remember { mutableFloatStateOf(start.second.coerceAtLeast(0.05f)) }
+        val value = dev.pcrm.data.hslToArgb(hue, sat, 0.5f)
+        val (pbg, pfg) = tierColors(value)
+        AlertDialog(
+            onDismissRequest = { custom = false },
+            title = { Text("Custom colour") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(name, value, 52.dp, emphasis = true)
+                        Spacer(Modifier.width(12.dp))
+                        Surface(color = pbg, contentColor = pfg, shape = RoundedCornerShape(8.dp)) {
+                            Text(name, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                        }
+                    }
+                    Text("Hue", style = MaterialTheme.typography.labelLarge)
+                    // The rainbow is the slider's track, so you see the hue under your thumb.
+                    Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 2.dp)
+                                .height(16.dp)
+                                .background(androidx.compose.ui.graphics.Brush.horizontalGradient(hueStops()), RoundedCornerShape(8.dp))
+                        )
+                        val clear = androidx.compose.ui.graphics.Color.Transparent
+                        Slider(
+                            value = hue, onValueChange = { hue = it }, valueRange = 0f..359f,
+                            colors = SliderDefaults.colors(
+                                activeTrackColor = clear, inactiveTrackColor = clear, activeTickColor = clear, inactiveTickColor = clear,
+                                thumbColor = MaterialTheme.colorScheme.onSurface,
+                            ),
+                        )
+                    }
+                    Text("Intensity", style = MaterialTheme.typography.labelLarge)
+                    Slider(value = sat, onValueChange = { sat = it }, valueRange = 0.05f..1f)
+                }
+            },
+            confirmButton = { TextButton(onClick = { custom = false; onPick(value) }) { Text("Use colour") } },
+            dismissButton = { TextButton(onClick = { custom = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+private fun hueStops() = (0..6).map { androidx.compose.ui.graphics.Color(dev.pcrm.data.hslToArgb(it * 60f, 0.85f, 0.55f)) }
 
 @Composable
 fun TierEditorScreen(vm: AppViewModel, tierId: Long) {
@@ -676,6 +771,8 @@ fun TierEditorScreen(vm: AppViewModel, tierId: Long) {
     val tier = tiers.firstOrNull { it.id == tierId }
     var adding by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    // People just added, so their rows can light up once as they slide into the queue.
+    val fresh = remember { mutableStateMapOf<Long, Long>() }
 
     SubScreen(vm, "Edit tier", actions = {
         TextButton(onClick = { confirmDelete = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
@@ -695,25 +792,24 @@ fun TierEditorScreen(vm: AppViewModel, tierId: Long) {
                 SectionTitle("Contact every")
                 CadencePicker(tier.cadenceDays) { vm.save(tier.copy(cadenceDays = it)) }
                 SectionTitle("Colour")
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    repeat(TIER_COLOR_COUNT) { c ->
-                        val (bg, fg) = tierColors(c)
-                        Surface(
-                            onClick = { vm.save(tier.copy(color = c)) }, color = bg, contentColor = fg,
-                            shape = if (tier.color == c) RoundedCornerShape(16.dp) else CircleShape,
-                            modifier = Modifier.size(52.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                if (tier.color == c) Icon(Icons.Default.Check, contentDescription = "Selected")
-                            }
-                        }
-                    }
-                }
+                TierColorPicker(tier.color, tier.name) { vm.save(tier.copy(color = it)) }
                 SectionTitle("Queue · ${members.size}")
             }
             itemsIndexed(members, key = { _, p -> p.id }) { i, p ->
+                val glow = remember { androidx.compose.animation.core.Animatable(0f) }
+                val stamp = fresh[p.id]
+                LaunchedEffect(stamp, adding) {
+                    // Played once the picker closes, so the flash is seen rather than hidden behind the dialog.
+                    if (stamp != null && !adding) {
+                        glow.snapTo(1f)
+                        glow.animateTo(0f, androidx.compose.animation.core.tween(1400, delayMillis = 250))
+                        fresh.remove(p.id)
+                    }
+                }
                 SegRow(
                     index = i, count = members.size + 1,
+                    modifier = Modifier.animateItem(),
+                    color = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.primaryContainer, glow.value),
                     onClick = { vm.open(Screen.Contact(p.id)) },
                     leading = { Avatar(p.name, tier.color, emphasis = i == 0, photo = p.photoUri) },
                     headline = p.name,
@@ -725,17 +821,18 @@ fun TierEditorScreen(vm: AppViewModel, tierId: Long) {
                     },
                 )
             }
-            item {
+            item(key = "add") {
                 SegRow(
-                    index = members.size, count = members.size + 1, onClick = { adding = true },
+                    index = members.size, count = members.size + 1, onClick = { adding = true }, modifier = Modifier.animateItem(),
                     leading = { Icon(Icons.Default.Add, contentDescription = null) }, headline = "Add people",
                 )
             }
         }
         if (adding) {
             PersonPickerDialog("Add to ${tier.name}", people.filter { it.tierId != tierId }, tiers, onPick = { p ->
+                fresh[p.id] = System.nanoTime()
                 vm.setTier(p, tierId)
-            }, onDismiss = { adding = false })
+            }, onDismiss = { adding = false }, many = true)
         }
         if (confirmDelete) {
             AlertDialog(
@@ -768,7 +865,7 @@ fun AssignScreen(vm: AppViewModel) {
     var showSkipped by remember { mutableStateOf(false) }
     // Whoever you were in touch with most recently comes first: they are the ones worth sorting.
     fun activity(p: Person): Long = latest[p.id]?.let { maxOf(it.lastOut ?: 0, it.lastAnsweredCall ?: 0, it.lastMissed ?: 0, it.lastTextIn ?: 0) } ?: 0
-    val matches = people.filter { it.tierId == null && (q.isBlank() || it.name.contains(q.trim(), ignoreCase = true)) }
+    val matches = people.filter { it.tierId == null && dev.pcrm.data.nameHit(it, q) }
     val shown = remember(matches, latest) { matches.filter { !it.skipped }.sortedWith(compareByDescending<Person> { activity(it) }.thenBy { it.name.lowercase() }) }
     val skipped = matches.filter { it.skipped }
     // How often you are in touch with each person, worked out again whenever new calls or messages arrive.
@@ -795,7 +892,7 @@ fun AssignScreen(vm: AppViewModel) {
                 val gap = gaps[p.id]
                 val suggested = suggestTier(gap, tiers)
                 SegRow(
-                    index = i, count = shown.size, onClick = { vm.open(Screen.Contact(p.id)) },
+                    index = i, count = shown.size, onClick = { vm.open(Screen.Contact(p.id)) }, modifier = Modifier.animateItem(),
                     leading = { Avatar(p.name, null, photo = p.photoUri) }, headline = p.name,
                     supporting = (if (last > 0) "In touch ${age(last, now)} ago" else "No calls or messages seen") +
                         (if (gap != null) " · about every ${if (gap == 1) "day" else "$gap days"}" else "") + (suggested?.let { " · suggests ${it.name}" } ?: ""),

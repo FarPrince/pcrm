@@ -255,6 +255,7 @@ class Repo private constructor(private val ctx: Context) {
     private data class RawContact(
         val lookup: String, val name: String, val photo: String?,
         val phones: MutableList<Pair<String, String>> = ArrayList(), var birthday: String? = null,
+        var nickname: String = "",
         val dates: MutableList<Pair<String, String>> = ArrayList(),
     )
 
@@ -312,6 +313,20 @@ class Repo private constructor(private val ctx: Context) {
                 }
             }
         }
+        ctx.contentResolver.query(
+            ContactsContract.Data.CONTENT_URI,
+            arrayOf(ContactsContract.Data.CONTACT_ID, ContactsContract.CommonDataKinds.Nickname.NAME),
+            "${ContactsContract.Data.MIMETYPE} = ?", arrayOf(ContactsContract.CommonDataKinds.Nickname.CONTENT_ITEM_TYPE), null,
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val rc = raw[c.getLong(0)] ?: continue
+                val nick = c.getString(1)?.trim().orEmpty()
+                // A contact merged from two accounts can carry more than one nickname; keep them all.
+                if (nick.isNotEmpty() && rc.nickname.split(", ").none { it.equals(nick, ignoreCase = true) }) {
+                    rc.nickname = if (rc.nickname.isEmpty()) nick else "${rc.nickname}, $nick"
+                }
+            }
+        }
 
         var phonesChanged = false
         db.withTransaction {
@@ -321,10 +336,10 @@ class Repo private constructor(private val ctx: Context) {
                 val existing = byLookup[rc.lookup]
                 val dates = encodeDates(rc.dates)
                 val id = if (existing == null) {
-                    dao.insert(Person(lookupKey = rc.lookup, name = rc.name, photoUri = rc.photo, birthday = rc.birthday, dates = dates))
+                    dao.insert(Person(lookupKey = rc.lookup, name = rc.name, nickname = rc.nickname, photoUri = rc.photo, birthday = rc.birthday, dates = dates))
                 } else {
-                    if (existing.name != rc.name || existing.photoUri != rc.photo || existing.birthday != rc.birthday || existing.dates != dates) {
-                        dao.update(existing.copy(name = rc.name, photoUri = rc.photo, birthday = rc.birthday, dates = dates))
+                    if (existing.name != rc.name || existing.nickname != rc.nickname || existing.photoUri != rc.photo || existing.birthday != rc.birthday || existing.dates != dates) {
+                        dao.update(existing.copy(name = rc.name, nickname = rc.nickname, photoUri = rc.photo, birthday = rc.birthday, dates = dates))
                     }
                     existing.id
                 }

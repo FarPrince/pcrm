@@ -19,6 +19,12 @@ import dev.pcrm.data.nameMatches
 import dev.pcrm.data.nameWords
 import dev.pcrm.data.suggestTier
 import dev.pcrm.data.touchGap
+import dev.pcrm.data.TIER_PRESETS
+import dev.pcrm.data.argbToHsl
+import dev.pcrm.data.customTierTones
+import dev.pcrm.data.isCustomColor
+import dev.pcrm.data.nameHit
+import dev.pcrm.data.searchHit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -188,5 +194,37 @@ class LogicTest {
         assertFalse(isOccasion("Dinner with Hana Sato"))
         assertEquals(null, matchEvent("Hana Sato's birthday", emptyList(), 0, listOf(hana)))
         assertEquals("Hana Sato", matchEvent("Dinner with Hana Sato", emptyList(), 0, listOf(hana))?.person?.name)
+    }
+
+    @Test
+    fun searchFindsNicknames() {
+        val bob = person(1, "Robert Jones", 3).copy(nickname = "Bobby")
+        assertTrue(nameHit(bob, "bob"))
+        assertTrue(nameHit(bob, "rob"))
+        assertFalse(nameHit(bob, "ali"))
+        assertEquals("Nickname: Bobby", searchHit(bob, "bobb"))
+        assertEquals("", searchHit(bob, "Robert"))
+        // A handle that spells out the nickname finds them too.
+        assertEquals("Robert Jones", nameMatches("bobby_92", listOf(bob, person(2, "Bob Smith", 1))).first().name)
+    }
+
+    @Test
+    fun pickedTierColoursKeepTheirHueInBothThemes() {
+        assertFalse(isCustomColor(0))
+        assertFalse(isCustomColor(4))
+        assertTrue(TIER_PRESETS.all { isCustomColor(it) })
+        assertEquals(12, TIER_PRESETS.toSet().size)
+        for (c in TIER_PRESETS) {
+            val hue = argbToHsl(c).first
+            val (lightBg, lightFg) = customTierTones(c, dark = false)
+            val (darkBg, darkFg) = customTierTones(c, dark = true)
+            // Light: pale container, dark text. Dark: deep container, pale text. Same hue throughout.
+            assertTrue(argbToHsl(lightBg).third > 0.8f && argbToHsl(lightFg).third < 0.2f)
+            assertTrue(argbToHsl(darkBg).third < 0.35f && argbToHsl(darkFg).third > 0.85f)
+            for (tone in listOf(lightBg, darkBg)) {
+                val d = kotlin.math.abs(argbToHsl(tone).first - hue)
+                assertTrue("hue drifted for ${Integer.toHexString(c)}", minOf(d, 360 - d) < 6)
+            }
+        }
     }
 }

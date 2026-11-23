@@ -454,7 +454,7 @@ class State:
                     phones = []
                 l = latest.get(i, {})
                 out_people.append({
-                    "id": i, "name": f["name"], "tier": tier if tier in tiers else None, "phones": phones,
+                    "id": i, "name": f["name"], "nick": f.get("nick") or "", "tier": tier if tier in tiers else None, "phones": phones,
                     "ig": f.get("ig") or "", "note": f.get("note") or "", "nextTime": f.get("nextTime") or "",
                     "cadence": f.get("cadence") if isinstance(f.get("cadence"), int) else None, "rhythm": rhythm_days(talk.get(i, []), now),
                     "pausedUntil": f.get("pausedUntil") or 0, "skip": bool(f.get("skip")), "tieredAt": f.get("tieredAt") or 0,

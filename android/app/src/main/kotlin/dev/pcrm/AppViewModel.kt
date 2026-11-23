@@ -46,9 +46,25 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Locale
 
+enum class SwipeAction(val label: String, val short: String) {
+    DONE("Done: log that you got in touch", "Done"),
+    SNOOZE_LATER("Snooze for 4 hours", "Later"),
+    SNOOZE_TOMORROW("Snooze till tomorrow 9:00", "Tomorrow"),
+    SNOOZE_WEEK("Snooze for a week", "Next week"),
+    DISMISS("Dismiss", "Dismiss"),
+    OPEN("Open their page", "Open"),
+    OFF("Nothing", ""),
+}
+
+/** How much of the row's width a swipe has to cover to count. */
+enum class SwipeDistance(val label: String, val fraction: Float) { SHORT("Short", 0.25f), MEDIUM("Medium", 0.35f), LONG("Long", 0.5f) }
+
+private inline fun <reified E : Enum<E>> enumValueOrNull(name: String?): E? = enumValues<E>().firstOrNull { it.name == name }
+
 sealed interface Screen {
     data object Home : Screen
-    data class Contact(val id: Long) : Screen
+    /** [from] names the row it was opened from, so that row's avatar can fly into place. */
+    data class Contact(val id: Long, val from: String? = null) : Screen
     data object Match : Screen
     data class TierEditor(val tierId: Long) : Screen
     data object Assign : Screen
@@ -120,6 +136,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setLock(on: Boolean) {
         lockEnabled = on
         prefs.edit().putBoolean("lock", on).apply()
+    }
+
+    /** What swiping a Pending row right and left does, and how far you swipe; see Settings. */
+    var swipeRight by mutableStateOf(enumValueOrNull<SwipeAction>(prefs.getString("swipeRight", null)) ?: SwipeAction.DONE)
+        private set
+    var swipeLeft by mutableStateOf(enumValueOrNull<SwipeAction>(prefs.getString("swipeLeft", null)) ?: SwipeAction.SNOOZE_TOMORROW)
+        private set
+    var swipeDistance by mutableStateOf(enumValueOrNull<SwipeDistance>(prefs.getString("swipeDistance", null)) ?: SwipeDistance.MEDIUM)
+        private set
+
+    fun setSwipe(right: Boolean, action: SwipeAction) {
+        if (right) swipeRight = action else swipeLeft = action
+        prefs.edit().putString(if (right) "swipeRight" else "swipeLeft", action.name).apply()
+    }
+
+    fun chooseSwipeDistance(d: SwipeDistance) {
+        swipeDistance = d
+        prefs.edit().putString("swipeDistance", d.name).apply()
     }
 
     /** Remembers the folder Syncthing shares and keeps the right to use it across restarts. */
@@ -286,6 +320,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun save(t: Tier) = viewModelScope.launch(edits) { dao.upsert(t) }
+
+    /** Puts the tiers in the order of [ids], top first. */
+    fun reorderTiers(ids: List<Long>) = viewModelScope.launch(edits) {
+        tiers.value.forEach { t ->
+            val i = ids.indexOf(t.id)
+            if (i >= 0 && t.sort != i) dao.upsert(t.copy(sort = i))
+        }
+    }
 
     fun newTier() = viewModelScope.launch(Dispatchers.IO) {
         val id = dao.upsert(Tier(name = "New tier", color = tiers.value.size % 5, sort = (tiers.value.maxOfOrNull { it.sort } ?: -1) + 1))
