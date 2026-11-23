@@ -1,0 +1,2 @@
+# Start the PCRM desktop web app at login for every user once the package is installed.
+enable pcrm-desktop.service

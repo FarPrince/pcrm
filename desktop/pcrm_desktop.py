@@ -956,6 +956,9 @@ def keyring(action, repo, secret=None):
         return None
 
 
+NEEDS_PASSPHRASE = 78  # the service unit does not restart on this exit status
+
+
 def open_github(repo, forget=False):
     repo = repo.strip().removeprefix("https://github.com/").removesuffix(".git").strip("/")
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repo):
@@ -964,6 +967,11 @@ def open_github(repo, forget=False):
         keyring("clear", repo)
     clone = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share"))) / "pcrm" / "github" / repo.lower().replace("/", "--")
     stored = keyring("lookup", repo)
+    if not stored and not sys.stdin.isatty():
+        # Started at login with no one to type it: say so once instead of restarting over and over.
+        print(f"No passphrase stored for {repo}. Open PCRM from the applications menu and choose Enter passphrase,"
+              f" or run: pcrm-desktop --github {repo} --setup", file=sys.stderr, flush=True)
+        sys.exit(NEEDS_PASSPHRASE)
     passphrase = stored or getpass.getpass(f"Passphrase for {repo} (the same one as on the phone): ")
     if len(passphrase) < 8:
         sys.exit("Use a passphrase of at least 8 characters.")
@@ -995,7 +1003,14 @@ def main():
     ap.add_argument("--forget-passphrase", action="store_true", help="remove the stored passphrase for --github and ask again")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true", help="do not open the page automatically")
+    ap.add_argument("--setup", action="store_true", help="with --github: ask for the passphrase, check it, store it, then exit")
     args = ap.parse_args()
+    if args.setup:
+        if not args.github:
+            sys.exit("--setup needs --github OWNER/NAME.")
+        open_github(args.github, forget=True)
+        print("Passphrase checked and stored. PCRM can now start by itself; this window can be closed.")
+        return
 
     folder = Path(args.folder).expanduser()
     folder.mkdir(parents=True, exist_ok=True)

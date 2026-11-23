@@ -72,11 +72,10 @@ header h1{flex:1 1 200px}
 .t1{display:block;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .t2{display:block;font-size:12px;color:var(--ov)}
 .late{display:block;font-size:12px;font-weight:700;color:var(--e)}
-.av{width:40px;height:40px;flex:none;display:grid;place-items:center;font-weight:700;font-size:14px;background:var(--shh);color:var(--ov);border-radius:50%}
+.av{width:40px;height:40px;flex:none;display:grid;place-items:center;font-weight:700;font-size:14px;background:var(--shh);color:var(--ov);border-radius:30%}
 .av{overflow:hidden}
 .av img{width:100%;height:100%;object-fit:cover;display:block}
-.av.first{width:44px;height:44px;margin:-2px;border-radius:0;clip-path:var(--flower);transition:transform var(--spd) var(--sp)}
-.pr:hover .av.first:not(:has(img)){transform:rotate(22.5deg)}
+.av.big{width:96px;height:96px;font-size:32px}
 .cc{background:var(--cb);color:var(--cf)}@media (prefers-color-scheme:dark){.cc{background:var(--cbd);color:var(--cfd)}}.sw.wheel{background:conic-gradient(red,#ff0,lime,cyan,blue,#f0f,red);overflow:hidden}.sw.wheel input{opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer;border:0;padding:0}
 .c0{background:var(--pc);color:var(--onpc)}.c1{background:var(--tc);color:var(--ontc)}.c2{background:var(--secc);color:var(--onsecc)}.c3{background:var(--shh);color:var(--ov)}.c4{background:var(--ec);color:var(--onec)}
 .chip{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:var(--sm);font-size:13px;font-weight:600;background:var(--shh);color:var(--ov);white-space:nowrap;border:0}
@@ -129,6 +128,49 @@ select option{background:var(--sc);color:var(--on)}
 #toast.show{visibility:visible;opacity:1;transform:translate(-50%,0);transition:transform var(--fsd) var(--fs),opacity var(--efd) var(--ef),visibility 0s}
 #toast span{flex:1;padding:6px 0}
 #toast button{border:0;height:40px;padding:0 12px;border-radius:20px;background:transparent;color:var(--invp);font-weight:700}
+/* lateness said in words, on a scale: a little late is tertiary, very late is error */
+.lc{display:inline-flex;align-items:center;height:24px;padding:0 8px;border-radius:var(--sm);font-size:12px;font-weight:700;white-space:nowrap;flex:none}
+.lc.t{background:var(--tc);color:var(--ontc)}.lc.e{background:var(--ec);color:var(--onec)}
+.latebar{height:4px;border-radius:2px;background:var(--shh);overflow:hidden;margin-top:6px;max-width:220px}.latebar>i{display:block;height:100%;border-radius:2px;background:currentColor}
+/* section headers stay pinned while the page scrolls, with a count */
+.pin{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:8px;margin:16px -4px 6px;padding:10px 8px;background:var(--s);font-size:14px;font-weight:700;color:var(--p)}
+.pin:first-child{margin-top:0}
+.cnt{min-width:24px;height:20px;padding:0 7px;border-radius:var(--full);display:inline-grid;place-items:center;font-size:11px;font-weight:700;background:var(--secc);color:var(--onsecc)}
+.cnt.u{background:var(--e);color:var(--one)}
+.sub{display:block;font-size:14px;color:var(--ov);font-weight:500;letter-spacing:0}
+/* Due soon: a strip where the most pressing card is the widest */
+.duehd{display:flex;align-items:baseline;justify-content:space-between;padding:0 4px}
+.due{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px;scrollbar-width:thin}
+.dc{flex:none;width:150px;height:172px;border-radius:var(--xl);padding:16px;border:0;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;text-align:left;scroll-snap-align:start;cursor:pointer;transition:border-radius var(--fsd) var(--fs),transform var(--fsd) var(--fs)}
+.dc:first-child{width:210px}.dc:hover{border-radius:var(--lgp)}.dc:active{transform:scale(.97)}
+.dc .av{width:48px;height:48px}.dc:first-child .av{width:56px;height:56px}
+.dc b{display:block;font-size:17px;line-height:22px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dc span.d{font-size:13px;font-weight:600}
+.dc.t{background:var(--tc);color:var(--ontc)}.dc.e{background:var(--ec);color:var(--onec)}.dc.n{background:var(--secc);color:var(--onsecc)}
+/* split button: Done, and a chevron that opens the snooze menu */
+.split{position:relative;display:inline-flex;gap:2px}
+.split .btn:first-child{border-radius:16px 4px 4px 16px}.split .btn:last-child{border-radius:4px 16px 16px 4px;padding:0 8px}
+.split .btn[aria-expanded=true]:last-child{border-radius:16px}
+.split svg{width:18px;height:18px;transition:transform var(--fsd) var(--fs)}.split [aria-expanded=true] svg{transform:rotate(180deg)}
+.menu{position:absolute;right:0;top:calc(100% + 4px);z-index:5;min-width:180px;padding:6px;border-radius:var(--lg);background:var(--sh);box-shadow:0 4px 14px rgb(0 0 0/.18);display:flex;flex-direction:column;gap:2px}
+.menu button{height:44px;border:0;border-radius:var(--md);background:transparent;text-align:left;padding:0 14px;font-weight:500;cursor:pointer}.menu button:hover{background:var(--shh)}
+.menu .sep{height:1px;background:var(--olv);margin:4px 8px}
+/* FAB menu: quick adds that rise from the button */
+.fabm{position:fixed;right:28px;bottom:28px;z-index:8;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.fabm .it{height:56px;padding:0 22px 0 18px;border:0;border-radius:28px;background:var(--pc);color:var(--onpc);display:flex;align-items:center;gap:12px;font-size:16px;font-weight:600;cursor:pointer;box-shadow:0 3px 10px rgb(0 0 0/.16);animation:rise var(--fsd) var(--fs) both}
+.fabm .it:nth-child(2){animation-delay:30ms}.fabm .it:nth-child(1){animation-delay:60ms}
+@keyframes rise{from{opacity:0;transform:translateY(16px) scale(.9)}}
+.fabm .main{width:64px;height:64px;padding:0;justify-content:center;border-radius:var(--lg);background:var(--p);color:var(--onp)}
+.fabm .main svg{transition:transform var(--fsd) var(--fs)}.fabm .main[aria-expanded=true]{border-radius:32px}.fabm .main[aria-expanded=true] svg{transform:rotate(135deg)}
+dialog{border:0;border-radius:var(--xl);padding:24px;background:var(--sc);color:var(--on);width:min(440px,calc(100vw - 32px));box-shadow:0 8px 30px rgb(0 0 0/.3)}
+dialog::backdrop{background:rgb(0 0 0/.32)}
+dialog form{display:flex;flex-direction:column;gap:16px}
+/* the contact panel: centred header and a floating toolbar of this person's actions */
+.who.c{flex-direction:column;text-align:center;gap:8px}.who.c .chips{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
+.tbar{position:sticky;bottom:16px;align-self:center;z-index:4;display:flex;align-items:center;gap:4px;padding:8px 8px 8px 12px;border-radius:var(--full);background:var(--pc);color:var(--onpc);box-shadow:0 4px 14px rgb(0 0 0/.2)}
+.tbar .ib{width:44px;height:44px;border-radius:22px;display:grid;place-items:center;color:inherit;position:relative}
+.tbar .ib::after{content:'';position:absolute;inset:0;border-radius:inherit;background:currentColor;opacity:0;transition:opacity var(--fed) var(--fe)}.tbar .ib:hover::after{opacity:.08}
+.tbar .ib.off{opacity:.38;pointer-events:none}
+.tbar .vf{height:56px;padding:0 18px;margin-left:8px;border:0;border-radius:var(--lg);background:var(--p);color:var(--onp);display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;transition:border-radius 200ms var(--press)}.tbar .vf:active{border-radius:var(--xl)}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:200ms;animation-timing-function:linear}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0s!important;animation-duration:0s!important}}
 @media (max-width:640px){nav{max-width:none;flex-direction:row;flex-wrap:wrap;position:relative;max-height:none}.brand{width:100%;padding-bottom:4px}.sn{width:auto;height:48px}.syncs{margin-top:0;width:100%}main{margin:0 8px 8px;padding:16px}h1{font-size:28px;line-height:36px}aside{max-width:none}}
@@ -182,7 +224,11 @@ applyScheme();
 const DAY = 86400000;
 const CH = {CALL:'Call', SMS:'SMS', WHATSAPP:'WhatsApp', INSTAGRAM:'Instagram', IN_PERSON:'In person', OTHER:'Other'};
 const ICON = {
-  recent:'<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
+  home:'<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
+  edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/>', reply:'<path d="M10 9L5 13l5 4M5 13h9a5 5 0 0 1 5 5"/>',
+  cal:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>', down:'<path d="M6 9l6 6 6-6"/>',
+  wa:'<path d="M4 20l1.3-4A8 8 0 1 1 8 18.7z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.5-2-1-1 .8a4 4 0 0 1-1.8-1.8l.8-1-1-2z"/>',
+  ig:'<rect x="4" y="4" width="16" height="16" rx="5"/><circle cx="12" cy="12" r="3.5"/><circle cx="17" cy="7" r=".6"/>',
   tiers:'<path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/>',
   pending:'<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
   people:'<circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/>',
@@ -190,7 +236,10 @@ const ICON = {
   plus:'<path d="M12 5v14M5 12h14"/>', search:'<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>',
 };
 let S = null;              // latest state from the server
-let view = location.hash.slice(1) || 'tiers';
+const OLD = {recent: 'home', pending: 'home'};
+let view = OLD[location.hash.slice(1)] || location.hash.slice(1) || 'home';
+let fabOpen = false;   // the quick-add menu on Home
+let menuFor = null;   // the pending row whose snooze menu is open
 let sel = null;            // selected person id
 let selTier = null;        // tier being edited
 let q = '';
@@ -243,10 +292,14 @@ function daysLate(p) {
   const over = S.now - from - c * DAY;
   return over > 0 ? Math.max(1, Math.floor(over / DAY)) : 0;
 }
+const lateWords = (late) => late < 0 ? 'Never contacted' : late === 1 ? '1 day late' : late + ' days late';
+// 't' while a little late (up to 3 days, or a quarter of the cadence), 'e' after that; never contacted counts as very late.
+const lateCls = (late, cad) => late > 0 && (late <= 3 || late * 4 <= cad) ? 't' : 'e';
+const lateChip = (p) => { const l = daysLate(p); return l ? `<span class="lc ${lateCls(l, cadenceOf(p))}">${lateWords(l)}</span>` : ''; };
 function last(p) {
   const late = daysLate(p);
   if (paused(p)) return '<span class="t2">Paused</span>';
-  if (late > 0) return `<span class="late">${late} d late</span>`;
+  if (late > 0) return `<span class="late">${lateWords(late)}</span>`;
   if (!p.lastContactAt) return `<span class="${late ? 'late' : 't2'}">Never contacted</span>`;
   const a = age(p.lastContactAt);
   return `<span class="t2">${a === 'now' ? 'Just now' : a + ' ago'}</span>`;
@@ -269,7 +322,7 @@ function tc(c) {
 }
 // tc() gives class="…"; this folds extra classes into it.
 const tcx = (c, extra) => tc(c).replace('class="', `class="${extra} `);
-const avatar = (p, first, cls = '') => `<span ${tcx(tier(p.tier)?.color, `av ${first ? 'first' : ''} ${cls}`)}>${p.photo ? `<img src="/api/photo?person=${encodeURIComponent(p.id)}&v=${p.photo}" alt="" loading="lazy" decoding="async">` : esc(initials(p.name))}</span>`;
+const avatar = (p, cls = '') => `<span ${tcx(tier(p.tier)?.color, `av ${cls}`)}>${p.photo ? `<img src="/api/photo?person=${encodeURIComponent(p.id)}&v=${p.photo}" alt="" loading="lazy" decoding="async">` : esc(initials(p.name))}</span>`;
 const when = (at) => new Date(at).toLocaleString(undefined, {weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
 
 async function load() {
@@ -371,7 +424,7 @@ function pick(id) { sel = id; selTier = null; dirty = false; history = []; histo
 function renderNav() {
   if (!S) { $('nav').innerHTML = '<span class="brand">Personal CRM</span>'; return; }
   const unmatched = S.accounts.filter((a) => !a.person && !a.isGroup && !a.ignored).length;
-  const item = (v, label, n) => `<button class="sn ${view === v ? 'on' : ''}" data-go="${v}" ${view === v ? 'aria-current="page"' : ''}>${svg(v)}<span class="l">${label}</span>${n ? `<span class="badge ${v === 'pending' ? '' : 't'}">${n}</span>` : ''}</button>`;
+  const item = (v, label, n) => `<button class="sn ${view === v ? 'on' : ''}" data-go="${v}" ${view === v ? 'aria-current="page"' : ''}>${svg(v)}<span class="l">${label}</span>${n ? `<span class="badge ${v === 'home' ? '' : 't'}">${n}</span>` : ''}</button>`;
   const phones = Object.entries(S.devices).filter(([d]) => d !== 'desktop');
   let sync;
   if (failed) sync = '<div class="sync warn"><b>Not running</b>The PCRM desktop program has stopped. Start it again.</div>';
@@ -383,7 +436,7 @@ function renderNav() {
   if (S.github && !failed) sync += S.github.error
     ? `<div class="sync warn"><b>GitHub sync is failing</b>${esc(S.github.error)}</div>`
     : `<div class="sync"><b>GitHub, encrypted</b>${esc(S.github.repo)}${S.github.lastAt ? ' · checked ' + (age(S.github.lastAt) === 'now' ? 'just now' : age(S.github.lastAt) + ' ago') : ''}</div>`;
-  $('nav').innerHTML = '<span class="brand" title="Press ? for keyboard shortcuts">Personal CRM</span>' + item('recent', 'Recent') + item('tiers', 'Tiers') + item('pending', 'Pending', S.pending.length) + item('people', 'People') + item('match', 'Match accounts', unmatched) + `<div class="syncs">${sync}</div>` +
+  $('nav').innerHTML = '<span class="brand" title="Press ? for keyboard shortcuts">Personal CRM</span>' + item('home', 'Home', S.pending.length) + item('tiers', 'Tiers') + item('people', 'People') + item('match', 'Match accounts', unmatched) + `<div class="syncs">${sync}</div>` +
     `<div class="bk"><a class="btn ton" href="/api/backup" download title="People, tiers, all history, plans, reminders and the phone's settings in one file">Back up</a><button type="button" class="btn ton" data-restore title="Merge a backup from the phone or this computer">Restore</button></div>`;
   placeIndicator();
 }
@@ -406,10 +459,10 @@ function render(force) {
   if ((dirty || document.activeElement?.closest('#editor')) && !force) return; // keep what is being typed or chosen
   const m = $('main');
   const keep = document.activeElement && document.activeElement.id === 'q';
-  m.innerHTML = ({recent: vRecent, tiers: vTiers, pending: vPending, people: vPeople, match: vMatch}[view] || vTiers)();
+  m.innerHTML = ({home: vHome, tiers: vTiers, people: vPeople, match: vMatch}[view] || vHome)();
   if (keep) { const i = $('q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
 }
-const head = (title, extra = '') => `<header><h1>${title}</h1>${extra}</header>`;
+const head = (title, extra = '', sub = '') => `<header><h1>${title}${sub ? `<span class="sub">${sub}</span>` : ''}</h1>${extra}</header>`;
 const searchBox = () => `<label class="search">${svg('search')}<input id="q" type="search" placeholder="Search names, nicknames and notes" aria-label="Search names, nicknames and notes" value="${esc(q)}"></label>`;
 const match = (p) => hit(p) !== null;
 
@@ -417,7 +470,7 @@ function vTiers() {
   const cards = S.tiers.map((t) => {
     const people = queue(t.id).filter(match);
     return `<section class="tier"><div><h2>${esc(t.name)}</h2><button ${tcx(t.color, 'chip')} data-tier="${t.id}" title="Edit tier">${cadence(t.cadenceDays)}</button></div>` +
-      (people.length ? '<div class="grp">' + people.map((p, i) => `<button class="pr ${p.id === sel ? 'sel' : ''}" data-pick="${p.id}">${avatar(p, i === 0 && !q)}<span class="m"><span class="t1">${esc(p.name)}</span>${last(p)}</span></button>`).join('') + '</div>' : '<span class="t2" style="padding:6px 10px">No one here yet</span>') + '</section>';
+      (people.length ? '<div class="grp">' + people.map((p) => `<button class="pr ${p.id === sel ? 'sel' : ''}" data-pick="${p.id}">${avatar(p)}<span class="m"><span class="t1">${esc(p.name)}</span>${last(p)}</span></button>`).join('') + '</div>' : '<span class="t2" style="padding:6px 10px">No one here yet</span>') + '</section>';
   }).join('');
   const none = S.people.filter((p) => !p.tier).length;
   return head('Tiers', searchBox() + `<button class="fab" data-newtier>${svg('plus')}New tier</button>`) +
@@ -440,7 +493,9 @@ function editor() {
   const num = p.phones[0]?.[0], digits = (num || '').replace(/\D/g, '');
   const hist = (historyAll ? history : history.slice(0, HISTORY_SHOWN)).map((h) => `<div class="row"><span class="m"><span class="t1">${CH[h.channel] || h.channel}</span><span class="t2">${h.source === 'TAP' ? 'Opened chat' : h.source === 'MANUAL' && h.direction === 'IN' ? 'To reply, added by you' : h.source === 'MANUAL' ? 'Logged by you' : h.direction === 'OUT' ? 'Outgoing' : h.direction === 'IN' ? 'Incoming' : 'Missed'} · ${when(h.at)}</span></span>${h.source === 'MANUAL' || h.source === 'TAP' ? `<button class="btn txt sm" data-delix="${h.id}" aria-label="Remove this entry">Remove</button>` : ''}</div>`).join('');
   return `<aside id="editor">
-    <div class="who">${avatar(p, true)}<span style="flex:1;min-width:0"><span class="name">${esc(p.name)}</span>${last(p)}</span></div>
+    <div class="who c">${avatar(p, 'big')}<span class="name">${esc(p.name)}</span>
+      <span class="chips"><span ${tcx(tier(p.tier)?.color, 'chip')}>${esc(tier(p.tier)?.name || 'No tier')}</span>${lateChip(p)}</span>
+      <span class="t2">${paused(p) ? 'Paused' : p.lastContactAt ? 'Last contacted ' + (age(p.lastContactAt) === 'now' ? 'just now' : age(p.lastContactAt) + ' ago') : 'Not contacted yet'}</span></div>
     <label class="fld">Tier<select id="p-tier"><option value="">No tier</option>${S.tiers.map((t) => `<option value="${t.id}" ${t.id === p.tier ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
     <label class="fld">Contact every<select id="p-cad"><option value="">${tier(p.tier) ? 'Same as ' + esc(tier(p.tier).name) + ' (' + cadence(tier(p.tier).cadenceDays).toLowerCase() + ')' : 'No reminders (not in a tier)'}</option><option value="-1" ${p.cadence === -1 ? 'selected' : ''}>${p.rhythm ? 'Our usual rhythm (about every ' + every(p.rhythm) + ')' : 'Our usual rhythm (once there is enough history)'}</option>${[1, 3, 7, 14, 30, 60, 90, 180, 365, 0].map((d) => `<option value="${d}" ${d === p.cadence ? 'selected' : ''}>${d ? cadence(d) : 'Never remind me about them'}</option>`).join('')}</select>${p.rhythm ? `<span class="hint">You usually talk every ${every(p.rhythm)}.</span>` : ''}</label>
     <label class="fld">Instagram username<input id="p-ig" value="${esc(p.ig)}" autocomplete="off"></label>
@@ -449,16 +504,19 @@ function editor() {
     <span id="saved" class="t2 saved" role="status" title="Tier, cadence, username, next time and notes save by themselves">Saved automatically</span>
     <div class="fld" role="group" aria-labelledby="touch-l"><span id="touch-l">How you were in touch</span>
       <div class="btns"><select id="log-ch" class="in" aria-label="Channel">${Object.entries(CH).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
-      <button class="btn" data-log>Mark contacted</button><button class="btn ton" data-reply>I need to reply</button></div>
-      <span class="hint"><b>Mark contacted</b>: you reached out, and they move to the back of their queue. <b>I need to reply</b>: they wrote and it is your turn; they stay under Text back until you contact them.</span></div>
-    <div class="btns">${digits.length > 9 ? `<a class="btn ton sm" href="https://wa.me/${digits}" target="_blank" rel="noopener" data-chat="WHATSAPP">Open WhatsApp</a>` : ''}${p.ig ? `<a class="btn ton sm" href="https://ig.me/m/${encodeURIComponent(p.ig)}" target="_blank" rel="noopener" data-chat="INSTAGRAM">Open Instagram</a>` : ''}</div>
+      <button class="btn ton" data-reply>${svg('reply')}I need to reply</button></div>
+      <span class="hint"><b>Log contact</b> (at the bottom): you reached out, and they move to the back of their queue. <b>I need to reply</b>: they wrote and it is your turn; they stay under Text back until you contact them.</span></div>
     <div><h3 style="margin-top:4px">Plans</h3><div class="grp">${plansOf(p.id).map(planRow).join('')}</div>
       <div class="btns" style="margin-top:8px"><span class="cg" id="plan-kind" role="group" aria-label="What to plan" data-value="CALL"><button type="button" class="seg" data-seg="CALL" aria-pressed="true">Call</button><button type="button" class="seg" data-seg="HANGOUT" aria-pressed="false">Hangout</button></span>
       <input id="plan-at" class="in" type="datetime-local" aria-label="When" value="${localInput(defaultPlanTime())}">
       <button class="btn ton" data-plan>Plan</button></div>
       <span class="t2">The phone adds it to your calendar the next time it syncs.</span></div>
     <p class="t2" style="margin:0">${p.phones.map((x) => esc(x[0])).join(' · ') || 'No phone number'}${(p.dates || []).map((u) => '<br>' + esc(u.label + ' ' + u.date.split('-').reverse().join('/') + (u.years ? (u.birthday ? ', turns ' : ', ') + u.years + (u.birthday ? '' : u.years === 1 ? ' year' : ' years') : '') + ' ' + (u.days === 0 ? 'today' : u.days === 1 ? 'tomorrow' : 'in ' + u.days + ' days'))).join('')}<br>Name, numbers, birthday and dates come from your phone contacts and are read-only here. Opening a chat from here counts as contact.</p>
-    <div><h3 style="margin-top:4px">History</h3>${hist ? '<div class="grp">' + hist + '</div>' + (history.length > HISTORY_SHOWN ? `<button class="btn txt sm" data-hist style="margin-top:6px">${historyAll ? 'Show fewer' : 'Show all ' + history.length}</button>` : '') : '<span class="t2">No interactions recorded yet.</span>'}</div></aside>`;
+    <div><h3 style="margin-top:4px">History</h3>${hist ? '<div class="grp">' + hist + '</div>' + (history.length > HISTORY_SHOWN ? `<button class="btn txt sm" data-hist style="margin-top:6px">${historyAll ? 'Show fewer' : 'Show all ' + history.length}</button>` : '') : '<span class="t2">No interactions recorded yet.</span>'}</div>
+    <div class="tbar" role="toolbar" aria-label="Actions for ${esc(p.name)}">
+      <a class="ib ${digits.length > 9 ? '' : 'off'}" ${digits.length > 9 ? `href="https://wa.me/${digits}"` : 'aria-disabled="true"'} target="_blank" rel="noopener" data-chat="WHATSAPP" title="Open WhatsApp" aria-label="Open WhatsApp">${svg('wa')}</a>
+      <a class="ib ${p.ig ? '' : 'off'}" ${p.ig ? `href="https://ig.me/m/${encodeURIComponent(p.ig)}"` : 'aria-disabled="true"'} target="_blank" rel="noopener" data-chat="INSTAGRAM" title="${p.ig ? 'Open Instagram' : 'Add an Instagram username first'}" aria-label="Open Instagram">${svg('ig')}</a>
+      <button class="vf" data-log title="Log contact on the channel chosen above (l)">${svg('edit')}Log contact</button></div></aside>`;
 }
 const pad2 = (n) => String(n).padStart(2, '0');
 const localInput = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
@@ -471,52 +529,124 @@ function planRow(x) {
 }
 function renderEditor() { const e = $('editor'); if (e) e.outerHTML = editor(); }
 
+const pin = (title, n, urgent, id = '') => `<h3 class="pin"${id ? ` id="${id}"` : ''}>${title}<span class="cnt ${urgent ? 'u' : ''}">${n}</span></h3>`;
+
 function vPeople() {
-  const rows = S.people.filter(match).map((p) => `<button class="pr ${p.id === sel ? 'sel' : ''}" data-pick="${p.id}">${avatar(p)}<span class="m"><span class="t1">${esc(p.name)}</span>${hit(p) ? `<span class="t2">${esc(hit(p))}</span>` : last(p)}</span><span ${tcx(tier(p.tier)?.color, 'chip')}>${esc(tier(p.tier)?.name || 'No tier')}</span></button>`).join('');
-  return head('People', searchBox()) + `<div class="cols"><div class="grow grp">${rows || '<p class="empty">No one matches. People come from your phone contacts once the phone has synced.</p>'}</div>${editor()}</div>`;
+  const list = S.people.filter(match);
+  const talked = (p) => (tier(p.tier)?.name || 'No tier') + ' · ' + (paused(p) ? 'paused' : p.lastContactAt ? 'talked ' + (age(p.lastContactAt) === 'now' ? 'just now' : age(p.lastContactAt) + ' ago') : 'not contacted yet');
+  const groups = new Map();
+  for (const p of list) { const k = /^[a-z]/i.test(p.name) ? p.name[0].toUpperCase() : '#'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p); }
+  const rows = [...groups].map(([k, ps]) => pin(k, ps.length) + '<div class="grp">' + ps.map((p) => `<button class="pr ${p.id === sel ? 'sel' : ''}" data-pick="${p.id}">${avatar(p)}<span class="m"><span class="t1">${esc(p.name)}</span><span class="t2">${esc(hit(p) || talked(p))}</span></span>${lateChip(p)}</button>`).join('') + '</div>').join('');
+  return `<header><label class="search" style="max-width:none">${svg('search')}<input id="q" type="search" placeholder="Search ${S.people.length} ${S.people.length === 1 ? 'person' : 'people'}" aria-label="Search names, nicknames and notes" value="${esc(q)}"></label></header>` +
+    `<div class="cols"><div class="grow">${rows || '<p class="empty">No one matches. People come from your phone contacts once the phone has synced.</p>'}</div>${editor()}</div>`;
 }
 
-function vRecent() {
-  const acc = Object.fromEntries(S.accounts.map((a) => [a.id, a]));
-  let day = '', out = '';
-  for (const r of S.recent.slice(0, 300)) {
-    const d = new Date(r.at).toLocaleDateString(undefined, {weekday:'long', day:'numeric', month:'long'});
-    if (d !== day) { out += `${day ? '</div>' : ''}<h3>${d}</h3><div class="grp">`; day = d; }
-    const p = r.person && person(r.person);
-    const name = p ? p.name : acc[r.account]?.name || 'Unknown';
-    const what = r.source === 'TAP' ? 'Opened chat' : r.source === 'MANUAL' && r.direction === 'IN' ? 'To reply' : r.direction === 'OUT' ? 'Outgoing' : r.direction === 'IN' ? 'Incoming' : 'Missed';
-    out += `<div class="row">${p ? avatar(p) : `<span class="av">${esc(initials(name))}</span>`}<span class="m">${p ? `<a class="t1" href="#people" data-pickgo="${p.id}">${esc(name)}</a>` : `<span class="t1">${esc(name)}</span>`}<span class="t2">${CH[r.channel] || r.channel} · ${what}${p ? '' : ' · not matched'}</span></span><span class="t2">${new Date(r.at).toLocaleTimeString(undefined, {hour:'2-digit', minute:'2-digit'})}</span></div>`;
-  }
-  return head('Recent') + `<div class="list">${out ? out + '</div>' : '<p class="empty">Nothing yet. Interactions appear here after the phone has synced.</p>'}</div>`;
+const PENDING = [['CALL_BACK', 'Call back'], ['TEXT_BACK', 'Text back'], ['BIRTHDAY', 'Birthdays and dates'], ['REACH_OUT', 'Overdue']];
+const ofKind = (kind) => S.pending.filter((x) => (x.kind === kind || (kind === 'BIRTHDAY' && x.kind === 'DATE')) && person(x.person))
+  .sort((a, b) => kind === 'REACH_OUT' ? a.since - b.since : kind === 'BIRTHDAY' ? a.days - b.days : b.since - a.since);
+// Due soon: calls to return, then messages, then today's dates, then the most overdue; one card per person.
+function dueSoon() {
+  const seen = new Set(), out = [];
+  const add = (x) => { if (!seen.has(x.person) && out.length < 8) { seen.add(x.person); out.push(x); } };
+  ofKind('CALL_BACK').forEach(add); ofKind('TEXT_BACK').forEach(add);
+  ofKind('BIRTHDAY').filter((x) => x.days === 0).forEach(add);
+  ofKind('REACH_OUT').sort((a, b) => daysLate(person(b.person)) - daysLate(person(a.person))).forEach(add);
+  return out;
 }
-
-function vPending() {
-  const groups = [['CALL_BACK', 'Call back'], ['TEXT_BACK', 'Text back'], ['BIRTHDAY', 'Birthdays and dates'], ['REACH_OUT', 'Reach out']];
-  let out = '';
-  const planned = (list, title) => list.length ? `<h3>${title} · ${list.length}</h3><div class="grp">` + list.map((x) => {
+const pkey = (x) => `${x.person}|${x.kind}${x.ref ? ':' + x.ref : ''}`;
+function dueCard(x, i) {
+  const p = person(x.person), late = daysLate(p), first = p.name.trim().split(' ')[0];
+  const [cls, line] = x.kind === 'CALL_BACK' ? ['e', 'Call back · ' + age(x.since)] : x.kind === 'TEXT_BACK' ? ['t', 'Reply · ' + age(x.since)]
+    : x.kind === 'REACH_OUT' ? [lateCls(late, cadenceOf(p)), lateWords(late)] : ['n', x.line];
+  return `<button class="dc ${cls}" data-pickgo="${p.id}" title="${esc(p.name)}">${avatar(p)}<span style="max-width:100%"><b>${esc(i === 0 ? p.name : first)}</b><span class="d">${esc(line)}</span></span></button>`;
+}
+function pendingRow(x) {
+  const p = person(x.person), late = daysLate(p), key = pkey(x), cad = cadenceOf(p);
+  const detail = x.kind === 'CALL_BACK' ? `Missed call · ${age(x.since)} ago` : x.kind === 'TEXT_BACK' ? `${CH[x.channel] || 'Message'} · ${age(x.since)} ago`
+    : x.kind === 'REACH_OUT' ? [tier(p.tier)?.name, cad ? 'every ' + every(cad) : '', p.rhythm ? 'usually every ' + every(p.rhythm) : ''].filter(Boolean).join(' · ') : x.line;
+  const bar = x.kind === 'REACH_OUT' && late > 0 && cad > 0 ? `<span class="latebar" style="color:var(--${lateCls(late, cad) === 't' ? 'ter' : 'e'})" title="${late} of ${cad} days past due"><i style="width:${Math.min(100, Math.round(late / cad * 100))}%"></i></span>` : '';
+  const open = menuFor === key;
+  return `<div class="row">${avatar(p)}<span class="m"><a class="t1" href="#people" data-pickgo="${p.id}">${esc(p.name)}</a><span class="t2">${esc(detail)}</span>${p.nextTime ? `<span class="t2">Next time: ${esc(p.nextTime)}</span>` : ''}${bar}</span>
+    ${x.kind === 'REACH_OUT' ? lateChip(p) : ''}<span class="acts">
+    <button class="btn txt sm" data-dismiss="${key}">Dismiss</button>
+    <span class="split"><button class="btn ton sm" data-done="${key}" data-ch="${x.channel || 'OTHER'}">Done</button><button class="btn ton sm" data-menu="${key}" aria-haspopup="menu" aria-expanded="${open}" aria-label="Snooze ${esc(p.name)}">${svg('down')}</button>
+    ${open ? `<span class="menu" role="menu"><button role="menuitem" data-snz="4h">Snooze · Later today</button><button role="menuitem" data-snz="1d">Snooze · Tomorrow</button><button role="menuitem" data-snz="7d">Snooze · Next week</button><span class="sep"></span><button role="menuitem" data-snz="pick">Pick a date…</button><input type="date" data-snzdate hidden min="${localInput(new Date()).slice(0, 10)}"></span>` : ''}</span></span></div>`;
+}
+function planRows(list) {
+  return list.map((x) => {
     const p = person(x.person); if (!p) return '';
     const over = x.end <= S.now;
     return `<div class="row">${avatar(p)}<span class="m"><a class="t1" href="#people" data-pickgo="${p.id}">${esc(p.name)}</a><span class="t2">${esc(x.title)} · ${when(x.at)}</span>${p.nextTime ? `<span class="t2">Next time: ${esc(p.nextTime)}</span>` : ''}</span><span class="acts">` +
       (over ? `<button class="btn txt sm" data-planno="${x.id}">No</button><button class="btn ton sm" data-planyes="${x.id}">Yes</button>` : `<button class="btn txt sm" data-planno="${x.id}">Cancel</button>`) + '</span></div>';
-  }).join('') + '</div>' : '';
-  out += planned(S.plans.filter((x) => x.end > S.now), 'Planned') + planned(S.plans.filter((x) => x.end <= S.now), 'Did it happen?');
-  for (const [kind, title] of groups) {
-    const items = S.pending.filter((x) => x.kind === kind || (kind === 'BIRTHDAY' && x.kind === 'DATE')).sort((a, b) => kind === 'REACH_OUT' ? a.since - b.since : kind === 'BIRTHDAY' ? a.days - b.days : b.since - a.since);
-    if (!items.length) continue;
-    out += `<h3>${title} · ${items.length}</h3><div class="grp">` + items.map((x) => {
-      const p = person(x.person); if (!p) return '';
-      const late = daysLate(p);
-      const detail = kind === 'CALL_BACK' ? `Missed call · ${age(x.since)} ago` : kind === 'TEXT_BACK' ? `${CH[x.channel] || 'Message'} · ${age(x.since)} ago`
-        : kind === 'BIRTHDAY' ? x.line
-        : (late > 0 ? `${late} d late` : 'Never contacted') + (tier(p.tier) ? ' · ' + tier(p.tier).name : '') + (p.rhythm ? ' · usually every ' + every(p.rhythm) : '');
-      const key = `${p.id}|${x.kind}${x.ref ? ':' + x.ref : ''}`;
-      return `<div class="row">${avatar(p)}<span class="m"><a class="t1" href="#people" data-pickgo="${p.id}">${esc(p.name)}</a><span class="${kind === 'REACH_OUT' ? 'late' : 't2'}">${esc(detail)}</span>${p.nextTime ? `<span class="t2">Next time: ${esc(p.nextTime)}</span>` : ''}</span><span class="acts">
-        <button class="btn ton sm" data-done="${key}" data-ch="${x.channel || 'OTHER'}">Done</button>
-        <select class="in sm" data-snooze="${key}" aria-label="Snooze ${esc(p.name)}"><option value="">Snooze</option><option value="4h">Later today</option><option value="1d">Tomorrow</option><option value="7d">Next week</option></select>
-        <button class="btn txt sm" data-dismiss="${key}">Dismiss</button></span></div>`;
-    }).join('') + '</div>';
+  }).join('');
+}
+
+function vHome() {
+  const due = dueSoon();
+  let out = due.length ? `<div><div class="duehd"><h2>Due soon</h2><button class="btn txt sm" data-jump="pending-top">All ${S.pending.length}</button></div><div class="due">${due.map(dueCard).join('')}</div></div>` : '';
+  let pend = '';
+  const ahead = S.plans.filter((x) => x.end > S.now), past = S.plans.filter((x) => x.end <= S.now);
+  if (ahead.length) pend += pin('Planned', ahead.length) + '<div class="grp">' + planRows(ahead) + '</div>';
+  if (past.length) pend += pin('Did it happen?', past.length) + '<div class="grp">' + planRows(past) + '</div>';
+  for (const [kind, title] of PENDING) {
+    const items = ofKind(kind);
+    if (items.length) pend += pin(title, items.length, kind === 'REACH_OUT') + '<div class="grp">' + items.map(pendingRow).join('') + '</div>';
   }
-  return head('Pending') + `<div class="list">${out || '<p class="empty">All caught up. Nothing planned, no calls to return, messages to answer, birthdays or dates coming up, or people overdue.</p>'}</div>`;
+  out += `<div class="list" id="pending-top">${pend || '<p class="empty">All caught up. Nothing planned, no calls to return, messages to answer, birthdays or dates coming up, or people overdue.</p>'}</div>`;
+  // Recent, by day
+  const acc = Object.fromEntries(S.accounts.map((a) => [a.id, a]));
+  const days = [];
+  for (const r of S.recent.slice(0, 300)) {
+    const d = new Date(r.at).toLocaleDateString(undefined, {weekday:'long', day:'numeric', month:'long'});
+    if (!days.length || days[days.length - 1][0] !== d) days.push([d, []]);
+    days[days.length - 1][1].push(r);
+  }
+  const rec = days.map(([d, rs]) => pin(d, rs.length) + '<div class="grp">' + rs.map((r) => {
+    const p = r.person && person(r.person), name = p ? p.name : acc[r.account]?.name || 'Unknown';
+    const what = r.source === 'TAP' ? 'Opened chat' : r.source === 'MANUAL' && r.direction === 'IN' ? 'To reply' : r.direction === 'OUT' ? 'Outgoing' : r.direction === 'IN' ? 'Incoming' : 'Missed';
+    return `<div class="row">${p ? avatar(p) : `<span class="av">${esc(initials(name))}</span>`}<span class="m">${p ? `<a class="t1" href="#people" data-pickgo="${p.id}">${esc(name)}</a>` : `<span class="t1">${esc(name)}</span>`}<span class="t2">${CH[r.channel] || r.channel} · ${what}${p ? '' : ' · not matched'}</span></span><span class="t2">${new Date(r.at).toLocaleTimeString(undefined, {hour:'2-digit', minute:'2-digit'})}</span></div>`;
+  }).join('') + '</div>').join('');
+  out += `<div class="list"><h2 style="margin:8px 4px">Recent</h2>${rec || '<p class="empty">Nothing yet. Interactions appear here after the phone has synced.</p>'}</div>`;
+  const n = S.pending.length;
+  const fab = `<div class="fabm">${fabOpen ? `<button class="it" data-quick="plan">${svg('cal')}Plan a call or hangout</button><button class="it" data-quick="reply">${svg('reply')}I need to reply</button><button class="it" data-quick="log">${svg('edit')}Log contact</button>` : ''}<button class="it main" data-fab aria-expanded="${fabOpen}" aria-label="${fabOpen ? 'Close menu' : 'Quick add'}" title="Quick add (a)">${svg('plus')}</button></div>`;
+  return head('Home', '', n ? `${n} waiting on you` : 'All caught up') + out + fab;
+}
+
+// Quick add from Home: choose a person, then what happened or what to plan.
+function quickAdd(what) {
+  fabOpen = false; render(true);
+  const dlg = document.createElement('dialog');
+  const title = {plan: 'Plan a call or hangout', reply: 'I need to reply', log: 'Log contact'}[what];
+  const people = [...S.people].sort((a, b) => a.name.localeCompare(b.name));
+  dlg.innerHTML = `<form method="dialog"><h2>${title}</h2>
+    <label class="fld">Person<input id="qa-who" list="qa-names" autocomplete="off" required placeholder="Start typing a name"><datalist id="qa-names">${people.map((p) => `<option value="${esc(p.name)}">`).join('')}</datalist></label>
+    ${what === 'plan' ? `<div class="fld">What<span class="cg" id="qa-kind" role="group" data-value="CALL"><button type="button" class="seg" data-seg="CALL" aria-pressed="true">Call</button><button type="button" class="seg" data-seg="HANGOUT" aria-pressed="false">Hangout</button></span></div>
+      <label class="fld">When<input id="qa-at" type="datetime-local" value="${localInput(defaultPlanTime())}"></label>`
+      : `<label class="fld">Channel<select id="qa-ch">${Object.entries(CH).map(([k, v]) => `<option value="${k}" ${k === (what === 'reply' ? 'WHATSAPP' : 'CALL') ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`}
+    <span class="t2" id="qa-err" role="alert"></span>
+    <div class="btns" style="justify-content:flex-end"><button class="btn txt" value="cancel" formnovalidate>Cancel</button><button class="btn" value="ok">${what === 'plan' ? 'Plan' : what === 'reply' ? 'Add to Text back' : 'Log'}</button></div></form>`;
+  document.body.append(dlg);
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.querySelector('form').addEventListener('submit', async (ev) => {
+    if (ev.submitter?.value !== 'ok') return;
+    const name = $('qa-who').value.trim().toLowerCase();
+    const p = people.find((x) => x.name.toLowerCase() === name) || (people.filter((x) => x.name.toLowerCase().includes(name)).length === 1 ? people.find((x) => x.name.toLowerCase().includes(name)) : null);
+    if (!p) { ev.preventDefault(); $('qa-err').textContent = 'Choose someone from the list.'; return; }
+    if (what === 'plan') {
+      const kind = $('qa-kind').dataset.value, at = new Date($('qa-at').value).getTime();
+      if (!(at > Date.now())) { ev.preventDefault(); $('qa-err').textContent = 'Choose a time that is still ahead.'; return; }
+      const id = 'e:' + uid(), t = planTitle(kind, p.name);
+      if (await send([{id, f:{person: p.id.slice(2), kind, at, end: at + (kind === 'CALL' ? 30 : 120) * 60000, title: t, state:'OPEN', ours:true}}])) toast(`Planned: ${t}. The phone adds it to your calendar.`, () => send([{id, f:{state:'NO'}}]));
+    } else logContact(p, $('qa-ch').value, 'MANUAL', what === 'reply' ? 'IN' : 'OUT');
+  });
+  dlg.showModal();
+}
+const nineIn = (days) => { const x = new Date(); x.setDate(x.getDate() + days); x.setHours(9, 0, 0, 0); return x.getTime(); };
+function snooze(key, until) {
+  menuFor = null;
+  if (!key || !(until > Date.now())) { render(true); return; }
+  const id = markId(key);
+  send([{id, f:{snoozeUntil: until}}]).then((ok) => ok && toast('Snoozed until ' + new Date(until).toLocaleString(undefined, {weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}), () => send([{id, f:{snoozeUntil: 0}}])));
 }
 const markId = (key) => { const [pid, kind] = key.split('|'); return `m:${pid.slice(2)}:${kind}`; };
 
@@ -553,10 +683,19 @@ $('restore-file').addEventListener('change', async () => {
 });
 
 document.addEventListener('click', async (ev) => {
-  const t = ev.target.closest('[data-go],[data-pick],[data-pickgo],[data-tier],[data-newtier],[data-reply],[data-log],[data-chat],[data-delix],[data-savetier],[data-deltier],[data-close],[data-color],[data-done],[data-dismiss],[data-flag],[data-link-clear],[data-link-to],[data-plan],[data-planyes],[data-planno],[data-seg],[data-hist],[data-restore]');
+  if (menuFor && !ev.target.closest('.split')) { menuFor = null; render(true); }
+  const t = ev.target.closest('[data-fab],[data-quick],[data-menu],[data-snz],[data-jump],[data-go],[data-pick],[data-pickgo],[data-tier],[data-newtier],[data-reply],[data-log],[data-chat],[data-delix],[data-savetier],[data-deltier],[data-close],[data-color],[data-done],[data-dismiss],[data-flag],[data-link-clear],[data-link-to],[data-plan],[data-planyes],[data-planno],[data-seg],[data-hist],[data-restore]');
   if (!t) return;
   const d = t.dataset;
   if ('restore' in d) { $('restore-file').value = ''; $('restore-file').click(); return; }
+  if ('fab' in d) { fabOpen = !fabOpen; render(true); return; }
+  if (d.quick) { quickAdd(d.quick); return; }
+  if (d.menu) { menuFor = menuFor === d.menu ? null : d.menu; render(true); return; }
+  if (d.jump) { $(d.jump)?.scrollIntoView({behavior: calm() ? 'auto' : 'smooth', block: 'start'}); return; }
+  if (d.snz) {
+    if (d.snz === 'pick') { const i = t.parentElement.querySelector('[data-snzdate]'); try { i.showPicker(); } catch (e) { i.hidden = false; i.focus(); } return; }
+    snooze(menuFor, {'4h': Date.now() + 4 * 3600000, '1d': nineIn(1), '7d': nineIn(7)}[d.snz]); return;
+  }
   if (!t.closest('#editor')) await flush();
   if (d.go) { ev.preventDefault(); go(d.go); }
   else if (d.pick) pick(d.pick);
@@ -613,11 +752,9 @@ document.addEventListener('click', async (ev) => {
 });
 document.addEventListener('change', (ev) => {
   const d = ev.target.dataset;
-  if (d.snooze && ev.target.value) {
-    const nine = (days) => { const x = new Date(); x.setDate(x.getDate() + days); x.setHours(9, 0, 0, 0); return x.getTime(); };
-    const until = {'4h': Date.now() + 4 * 3600000, '1d': nine(1), '7d': nine(7)}[ev.target.value];
-    const id = markId(d.snooze);
-    send([{id, f:{snoozeUntil: until}}]).then((ok) => ok && toast('Snoozed', () => send([{id, f:{snoozeUntil: 0}}])));
+  if ('snzdate' in d && ev.target.value) {
+    const [y, mo, da] = ev.target.value.split('-').map(Number);
+    snooze(menuFor, new Date(y, mo - 1, da, 9).getTime());
   } else if (d.link && ev.target.value) send([{id: d.link, f:{person: ev.target.value.slice(2), isGroup: false, ignored: false}}]);
 });
 document.addEventListener('input', (ev) => {
@@ -639,13 +776,14 @@ window.addEventListener('pagehide', () => {
   const op = dirty && personFields();
   if (op) navigator.sendBeacon('/api/ops', new Blob([JSON.stringify({ops: [op]})], {type: 'application/json'}));
 });
-const VIEWS = ['recent', 'tiers', 'pending', 'people', 'match'];
+const VIEWS = ['home', 'tiers', 'people', 'match'];
 document.addEventListener('keydown', async (ev) => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName);
-  if (ev.key === 'Escape') { if (typing) ev.target.blur(); return; }
+  if (ev.key === 'Escape') { if (typing) ev.target.blur(); else if (fabOpen || menuFor) { fabOpen = false; menuFor = null; render(true); } return; }
   if (typing || ev.ctrlKey || ev.metaKey || ev.altKey || !S) return;
   const k = ev.key;
-  if (k >= '1' && k <= '5') { await flush(); go(VIEWS[k - 1]); }
+  if (k >= '1' && k <= '4') { await flush(); go(VIEWS[k - 1]); }
+  else if (k === 'a' && view === 'home') { fabOpen = !fabOpen; render(true); }
   else if (k === '/') { if ($('q')) { ev.preventDefault(); $('q').focus(); } }
   else if (k === 'j' || k === 'k' || k === 'ArrowDown' || k === 'ArrowUp') {
     const rows = [...document.querySelectorAll('[data-pick]')];
@@ -659,9 +797,9 @@ document.addEventListener('keydown', async (ev) => {
   else if (k === 'n' && $('p-next')) { ev.preventDefault(); $('p-next').focus(); }
   else if (k === 'l' && sel && $('log-ch')) logContact(person(sel), $('log-ch').value);
   else if (k === 'r' && sel && $('log-ch')) logContact(person(sel), $('log-ch').value, 'MANUAL', 'IN');
-  else if (k === '?') toast('Keys: 1 to 5 switch view · / search · j and k move between people · n next time · l mark contacted · r need to reply · Esc leaves a field');
+  else if (k === '?') toast('Keys: 1 to 4 switch view · a quick add on Home · / search · j and k move between people · n next time · l mark contacted · r need to reply · Esc leaves a field');
 });
-window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (v && v !== view) { view = v; render(true); } });
+window.addEventListener('hashchange', () => { const v = OLD[location.hash.slice(1)] || location.hash.slice(1); if (v && v !== view) { view = v; render(true); } });
 load();
 setInterval(load, 4000);
 </script>

@@ -2,6 +2,14 @@
 
 package dev.pcrm.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.SeekableTransitionState
@@ -76,6 +84,9 @@ import androidx.compose.material.icons.filled.Send
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import kotlin.math.roundToInt
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -236,22 +247,7 @@ private fun HomeScreen(vm: AppViewModel) {
                         .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextField(
-                        value = q, onValueChange = { q = it }, singleLine = true,
-                        placeholder = { Text("Search ${people.size} people") },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        trailingIcon = if (q.isNotEmpty()) ({
-                            IconButton(onClick = { q = "" }) { Icon(Icons.Default.Close, contentDescription = "Clear search") }
-                        }) else null,
-                        shape = CircleShape,
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                        ),
-                        modifier = Modifier.weight(1f),
-                    )
+                    SearchPill(q, { q = it }, "Search ${people.size} people", Modifier.weight(1f))
                     IconButton(onClick = { vm.open(Screen.Settings) }, shapes = IconButtonDefaults.shapes()) {
                         Icon(Icons.Outlined.Settings, contentDescription = "Settings")
                     }
@@ -483,22 +479,59 @@ private fun HomeTab(vm: AppViewModel, pending: List<PendingItem>, list: LazyList
     }
 }
 
-/** The few people most worth getting in touch with now, as a carousel: the first card is the biggest. */
+/** Ring back a missed call, or open the chat they wrote in; null when neither is possible. */
+private fun replyChannel(item: PendingItem, number: String?): Channel? = when {
+    item.kind == PendingKind.CALL_BACK && number != null -> Channel.CALL
+    item.kind == PendingKind.TEXT_BACK && item.channel == Channel.INSTAGRAM && !item.person.igUsername.isNullOrBlank() -> Channel.INSTAGRAM
+    item.kind == PendingKind.TEXT_BACK && item.channel in listOf(Channel.SMS, Channel.WHATSAPP) && number != null -> item.channel
+    else -> null
+}
+
+/** For reaching out or a date: the way you last got in touch, else a call. */
+private fun reachChannel(person: Person, number: String?): Channel? = when {
+    person.lastChannel == Channel.INSTAGRAM && !person.igUsername.isNullOrBlank() -> Channel.INSTAGRAM
+    person.lastChannel in listOf(Channel.SMS, Channel.WHATSAPP) && number != null -> person.lastChannel
+    number != null -> Channel.CALL
+    else -> null
+}
+
+/**
+ * The few people most worth getting in touch with now, as a carousel: the first card is the biggest.
+ * A wide card shows the tier, what happened and when, the "Next time" note and a call or message button;
+ * the carousel is only as tall as the big card needs, so it shrinks when that person has no tier or note.
+ */
 @Composable
 private fun DueSoonCarousel(vm: AppViewModel, soon: List<PendingItem>, tiers: Map<Long, Tier>, now: Long) {
+    val ctx = LocalContext.current
+    val phones by vm.phones.collectAsState()
     val state = rememberCarouselState { soon.size }
     val c = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    val density = LocalDensity.current
+    val pad = 16.dp
+    val top = 48.dp
+    val chip = with(density) { type.labelMedium.lineHeight.toDp() } + 6.dp
+    val name = with(density) { type.titleMediumEmphasized.lineHeight.toDp() }
+    val line = with(density) { type.labelLarge.lineHeight.toDp() }
+    val note = with(density) { type.bodySmall.lineHeight.toDp() }
+    val base = pad * 2 + top + 12.dp + name + line
+    fun needs(item: PendingItem) = base +
+        (if (tiers[item.person.tierId ?: -1] != null) chip + 6.dp else 0.dp) +
+        (if (item.person.nextTime.isNotBlank()) note + 2.dp else 0.dp)
+    // As tall as the big card needs: it grows or shrinks as another card becomes the big one.
+    val height by animateDpAsState(needs(soon[state.currentItem.coerceIn(0, soon.lastIndex)]), label = "soon height")
     HorizontalMultiBrowseCarousel(
-        state = state, preferredItemWidth = 172.dp, itemSpacing = 8.dp,
+        state = state, preferredItemWidth = 224.dp, itemSpacing = 8.dp, minSmallItemWidth = 40.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .height(172.dp),
+            .height(height),
     ) { i ->
         val item = soon[i]
         val tier = tiers[item.person.tierId ?: -1]
+        val cadence = cadenceDays(item.person, tier)
         val late = daysLate(item.person, tier, now)
         val (bg, fg) = when (item.kind) {
-            PendingKind.REACH_OUT -> lateColors(late, cadenceDays(item.person, tier), tier?.color)
+            PendingKind.REACH_OUT -> lateColors(late, cadence, tier?.color)
             PendingKind.CALL_BACK, PendingKind.TEXT_BACK -> c.tertiaryContainer to c.onTertiaryContainer
             else -> c.primaryContainer to c.onPrimaryContainer
         }
@@ -508,18 +541,73 @@ private fun DueSoonCarousel(vm: AppViewModel, soon: List<PendingItem>, tiers: Ma
             PendingKind.REACH_OUT -> lateWords(late)
             else -> item.date?.let { dateLine(it).replaceFirstChar { ch -> ch.uppercase() } } ?: "Date"
         }
-        val wide = carouselItemDrawInfo.size >= carouselItemDrawInfo.maxSize * 0.6f
+        val detail = when (item.kind) {
+            PendingKind.REACH_OUT -> lateWords(late) + if (cadence > 0) " · " + cadenceLabel(cadence).lowercase() else ""
+            PendingKind.BIRTHDAY, PendingKind.DATE -> words
+            else -> pendingDetail(item, tier, now)
+        }
+        val number = phones.firstOrNull { it.personId == item.person.id }?.number
+        val direct = when (item.kind) {
+            PendingKind.CALL_BACK, PendingKind.TEXT_BACK -> replyChannel(item, number)
+            PendingKind.REACH_OUT, PendingKind.BIRTHDAY, PendingKind.DATE -> reachChannel(item.person, number)
+            else -> null
+        }
+        val info = carouselItemDrawInfo
         Surface(
             onClick = { vm.open(Screen.Contact(item.person.id)) }, color = bg, contentColor = fg,
             modifier = Modifier
                 .fillMaxSize()
                 .maskClip(RoundedCornerShape(Corner.xl)),
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                Avatar(item.person.name, tier?.color, 52.dp, photo = item.person.photoUri)
-                if (wide) Column {
-                    Text(firstName(item.person.name), style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(words, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // The item is laid out at full width and the carousel masks it. Lay the content out in the visible part
+            // only, from its left edge, so a narrow card keeps its padding and its text ends in an ellipsis.
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxSize()
+                    .layout { m, c ->
+                        val r = info.maskRect
+                        val w = r.width.roundToInt().coerceIn(0, c.maxWidth)
+                        val p = m.measure(Constraints.fixed(w, c.maxHeight))
+                        layout(c.maxWidth, c.maxHeight) { p.place(r.left.roundToInt(), 0) }
+                    },
+            ) {
+                val width = maxWidth
+                val wide = width >= 180.dp
+                // While the height is still changing, leave out what does not fit yet.
+                val showTier = tier != null && maxHeight >= base + chip + 6.dp
+                val showNote = item.person.nextTime.isNotBlank() &&
+                    maxHeight >= base + note + 2.dp + (if (showTier) chip + 6.dp else 0.dp)
+                val avatar = minOf(top, width - pad * 2).coerceAtLeast(24.dp)
+                Column(Modifier.fillMaxSize().padding(pad), verticalArrangement = Arrangement.SpaceBetween) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                        Avatar(item.person.name, tier?.color, avatar, photo = item.person.photoUri)
+                        Spacer(Modifier.weight(1f))
+                        if (wide && direct != null) FilledIconButton(
+                            onClick = { vm.contactVia(ctx, item.person, direct, number) },
+                            shapes = IconButtonDefaults.shapes(),
+                            colors = IconButtonDefaults.filledIconButtonColors(containerColor = fg, contentColor = bg),
+                            modifier = Modifier.size(top),
+                        ) {
+                            if (direct == Channel.CALL) Icon(Icons.Default.Call, contentDescription = "Call ${item.person.name}")
+                            else Icon(Icons.Default.Email, contentDescription = "Message ${item.person.name} on ${direct.label}")
+                        }
+                    }
+                    if (wide) Column {
+                        if (showTier && tier != null) Surface(color = fg.copy(alpha = 0.12f), contentColor = fg, shape = CircleShape, modifier = Modifier.padding(bottom = 6.dp)) {
+                            Text(tier.name, style = type.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp))
+                        }
+                        Text(item.person.name, style = type.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(detail, style = type.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (showNote) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.Edit, contentDescription = "Next time", modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(item.person.nextTime, style = type.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    } else if (width >= 88.dp) Column {
+                        Text(firstName(item.person.name), style = type.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(words, style = type.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -852,12 +940,7 @@ private fun PendingRow(vm: AppViewModel, item: PendingItem, i: Int, count: Int, 
                 else {
                     // The usual answer in one tap: ring back, or open the chat they wrote in.
                     val number = phones.firstOrNull { it.personId == item.person.id }?.number
-                    val direct = when {
-                        item.kind == PendingKind.CALL_BACK && number != null -> Channel.CALL
-                        item.kind == PendingKind.TEXT_BACK && item.channel == Channel.INSTAGRAM && !item.person.igUsername.isNullOrBlank() -> Channel.INSTAGRAM
-                        item.kind == PendingKind.TEXT_BACK && item.channel in listOf(Channel.SMS, Channel.WHATSAPP) && number != null -> item.channel
-                        else -> null
-                    }
+                    val direct = replyChannel(item, number)
                     FilledTonalIconButton(shapes = IconButtonDefaults.shapes(), onClick = {
                         if (direct != null) vm.contactVia(ctx, item.person, direct, number)
                         else vm.logTarget = LogTarget(item.person.id, item.channel, done = item.takeIf { it.date != null })

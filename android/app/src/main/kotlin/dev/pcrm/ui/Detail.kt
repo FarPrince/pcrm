@@ -486,11 +486,9 @@ fun LogSheet(vm: AppViewModel, target: LogTarget, quick: Boolean = false, onClos
                 }
             } else if (person == null) {
                 Text(if (mode == 1) "Who do you need to reply to?" else "Who did you contact?", style = MaterialTheme.typography.headlineSmall)
-                OutlinedTextField(
-                    value = q, onValueChange = { q = it }, singleLine = true,
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    placeholder = { Text("Search, or type \"called Hana yesterday\"") },
-                    modifier = Modifier
+                SearchPill(
+                    q, { q = it }, "Search, or \"called Hana yesterday\"",
+                    Modifier
                         .fillMaxWidth()
                         .focusRequester(focus),
                 )

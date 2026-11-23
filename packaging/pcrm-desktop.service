@@ -1,0 +1,19 @@
+[Unit]
+Description=PCRM desktop (personal CRM web app on http://127.0.0.1:8765/)
+Documentation=file:///usr/share/doc/pcrm-desktop/README.md
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+# PCRM_GITHUB (owner/name) and PCRM_FOLDER come from here; the PCRM app in the applications menu writes this file.
+EnvironmentFile=-%h/.config/pcrm/desktop.env
+# The passphrase comes from the password store (KWallet), which opens with the session.
+ExecStart=/usr/bin/pcrm-desktop --no-browser
+StandardInput=null
+Restart=on-failure
+RestartSec=15
+# 78: no passphrase stored yet. Restarting would not help, so wait for the user.
+RestartPreventExitStatus=78
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/python3 /usr/share/pcrm-desktop/pcrm_control.py "$@"

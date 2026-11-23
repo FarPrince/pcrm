@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=PCRM
+GenericName=Personal CRM
+Comment=Turn the PCRM desktop app on or off, and open it
+Exec=pcrm-control
+Icon=dev.pcrm.Control
+Terminal=false
+Categories=Office;ContactManagement;Qt;
+Keywords=crm;contacts;friends;sync;
+StartupWMClass=pcrm-control
+Actions=open;
+
+[Desktop Action open]
+Name=Open PCRM in the browser
+Exec=xdg-open http://127.0.0.1:8765/
