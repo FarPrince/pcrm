@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -87,61 +88,96 @@ fun SettingsScreen(vm: AppViewModel) {
                 .padding(bottom = 24.dp),
         ) {
             key(tick, asked) {
+                // Once everything is allowed there is nothing to do here, so it folds into one line.
+                val rows = perms.map { (title, why, perm) -> Triple(title, why, granted(perm)) } +
+                    Triple("Notification access", "Incoming WhatsApp and Instagram", listenerOn) +
+                    extra.map { (title, why, perm) -> Triple(title, why, granted(perm)) }
+                val allOk = rows.all { it.third }
+                var showAccess by rememberSaveable { mutableStateOf(false) }
                 SectionTitle("Access")
-                perms.forEachIndexed { i, (title, why, perm) ->
-                    val ok = granted(perm)
-                    SegRow(supportingLines = Int.MAX_VALUE, 
-                        index = i, count = perms.size + 1, headline = title, supporting = why,
+                if (allOk && !showAccess) {
+                    SegRow(
+                        index = 0, count = 1, onClick = { showAccess = true },
+                        headline = "All access allowed", supporting = rows.joinToString(", ") { it.first },
+                        trailing = { TextButton(shapes = ButtonDefaults.shapes(), onClick = { showAccess = true }) { Text("Show") } },
+                    )
+                } else rows.forEachIndexed { i, (title, why, ok) ->
+                    val listener = title == "Notification access"
+                    val perm = (perms + extra).firstOrNull { it.first == title }?.third
+                    SegRow(supportingLines = Int.MAX_VALUE,
+                        index = i, count = rows.size, headline = title, supporting = why,
                         trailing = {
-                            if (ok) Text("Allowed", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                            else FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { launcher.launch(arrayOf(perm)) }) { Text("Allow") }
+                            if (ok) Text(if (listener) "On" else "Allowed", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                            else if (listener) FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("Turn on") }
+                            else FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { launcher.launch(arrayOf(perm!!)) }) { Text("Allow") }
                         },
                     )
                 }
-                SegRow(supportingLines = Int.MAX_VALUE, 
-                    index = perms.size, count = perms.size + 1, headline = "Notification access",
-                    supporting = "Incoming WhatsApp and Instagram",
-                    trailing = {
-                        if (listenerOn) Text("On", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                        else FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("Turn on") }
-                    },
-                )
                 if (perms.any { !granted(it.third) }) {
                     Spacer(Modifier.height(8.dp))
                     Button(shapes = ButtonDefaults.shapes(), onClick = { launcher.launch(perms.map { it.third }.toTypedArray()) }, modifier = Modifier.fillMaxWidth()) {
                         Text("Allow contacts, calls and SMS")
                     }
                 }
+                Footnote(
+                    "Calls and Messages are read from the phone's logs, and WhatsApp and Instagram from their notifications. " +
+                        "Opening a WhatsApp or Instagram chat from a contact's page also counts as contact. " +
+                        "If Android no longer shows the Allow dialog, allow it under the phone's Settings > Apps > PCRM > Permissions.",
+                )
+            }
 
+            SectionTitle("Home")
+            SegRow(supportingLines = Int.MAX_VALUE, 
+                index = 0, count = 1, headline = "Only people in a tier",
+                supporting = "Others show up only when you add \"I need to reply\" or a plan",
+                trailing = { HapticSwitch(checked = vm.settings.tieredOnly.value, onCheckedChange = { vm.settings.tieredOnly.value = it }) },
+            )
+
+            SectionTitle("Swipe on Home")
+            SwipeSetting(0, "Swipe right", vm.settings.swipeRight.value) { vm.settings.swipeRight.value = it }
+            SwipeSetting(1, "Swipe left", vm.settings.swipeLeft.value) { vm.settings.swipeLeft.value = it }
+            SegRow(supportingLines = Int.MAX_VALUE, 
+                index = 2, count = 3, headline = "How far to swipe",
+                supporting = "Plans you are asked about always swipe right for Yes and left for No",
+                below = {
+                    Spacer(Modifier.height(8.dp))
+                    Connected(dev.pcrm.SwipeDistance.entries.map { it.label }, vm.settings.swipeDistance.value.ordinal, { vm.settings.swipeDistance.value = dev.pcrm.SwipeDistance.entries[it] })
+                },
+            )
+
+            key(tick, asked) {
                 SectionTitle("Reminders")
-                extra.forEachIndexed { i, (title, why, perm) ->
-                    SegRow(supportingLines = Int.MAX_VALUE, 
-                        index = i, count = extra.size + 5, headline = title, supporting = why,
-                        trailing = {
-                            if (granted(perm)) Text("Allowed", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                            else FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { launcher.launch(arrayOf(perm)) }) { Text("Allow") }
-                        },
-                    )
-                }
                 val canNotify = granted(Manifest.permission.POST_NOTIFICATIONS)
                 listOf(
                     Triple(Reminders.AFTER_CALL, "After a call", "Offer to add a note when a call with someone in a tier ends"),
                     Triple(Reminders.INCOMING, "When they call", "Show your \"next time\" line while they ring; needs Phone"),
                     Triple(Reminders.DATES, "Birthdays and dates", "On the day, for people in a tier, with Call and Message"),
-                    Triple(Reminders.DIGEST, "Morning summary", "One line at 8 with what is pending"),
+                    Triple(Reminders.DIGEST, "Morning summary", "One line at 8 with who is waiting on you"),
                     Triple(Reminders.OVERDUE, "Overdue people", "Each morning, grouped, with Open, Done and Snooze; names only"),
                     Triple(Reminders.AUTO, "Check what was logged", "After a call, SMS or message is logged by itself: Looks right, or Review to remove a wrong one"),
                     Triple(Reminders.PLANS, "Did it happen?", "After a plan or a calendar event with your people ends: Yes, No, or who came"),
                 ).forEachIndexed { i, (key, title, why) ->
                     SegRow(supportingLines = Int.MAX_VALUE, 
-                        index = extra.size + i, count = extra.size + 7, headline = title, supporting = why,
+                        index = i, count = 7, headline = title, supporting = why,
                         trailing = { HapticSwitch(checked = canNotify && vm.reminders[key] == true, enabled = canNotify, onCheckedChange = { vm.setReminder(key, it) }) },
                     )
                 }
-                Footnote(
-                    "All reminders are silent. If Android no longer shows the Allow dialog, allow it under the phone's Settings > Apps > PCRM > Permissions.",
-                )
+                Footnote("All reminders are silent.")
             }
+
+            SectionTitle("Appearance")
+            SegRow(supportingLines = Int.MAX_VALUE, 
+                index = 0, count = 1, headline = "Pure black in dark mode",
+                supporting = "For black themes and OLED screens",
+                trailing = { HapticSwitch(checked = vm.settings.pureBlack.value, onCheckedChange = { vm.settings.pureBlack.value = it }) },
+            )
+
+            SectionTitle("Protection")
+            SegRow(supportingLines = Int.MAX_VALUE, 
+                index = 0, count = 1, headline = "Lock the app",
+                supporting = "Fingerprint, face or screen lock when you open it",
+                trailing = { HapticSwitch(checked = vm.settings.lock.value, onCheckedChange = { vm.settings.lock.value = it }) },
+            )
 
             key(tick, asked, vm.calendarTick) {
                 SectionTitle("Calendar")
@@ -271,39 +307,6 @@ fun SettingsScreen(vm: AppViewModel) {
                 )
             }
             if (setup) GitHubDialog(vm, gh.repo.orEmpty()) { setup = false }
-
-            SectionTitle("Appearance")
-            SegRow(supportingLines = Int.MAX_VALUE, 
-                index = 0, count = 1, headline = "Pure black in dark mode",
-                supporting = "For black themes and OLED screens",
-                trailing = { HapticSwitch(checked = vm.settings.pureBlack.value, onCheckedChange = { vm.settings.pureBlack.value = it }) },
-            )
-
-            SectionTitle("Pending")
-            SegRow(supportingLines = Int.MAX_VALUE, 
-                index = 0, count = 1, headline = "Only people in a tier",
-                supporting = "Others show up only when you add \"I need to reply\" or a plan",
-                trailing = { HapticSwitch(checked = vm.settings.tieredOnly.value, onCheckedChange = { vm.settings.tieredOnly.value = it }) },
-            )
-
-            SectionTitle("Swipe on Pending")
-            SwipeSetting(0, "Swipe right", vm.settings.swipeRight.value) { vm.settings.swipeRight.value = it }
-            SwipeSetting(1, "Swipe left", vm.settings.swipeLeft.value) { vm.settings.swipeLeft.value = it }
-            SegRow(supportingLines = Int.MAX_VALUE, 
-                index = 2, count = 3, headline = "How far to swipe",
-                supporting = "Plans you are asked about always swipe right for Yes and left for No",
-                below = {
-                    Spacer(Modifier.height(8.dp))
-                    Connected(dev.pcrm.SwipeDistance.entries.map { it.label }, vm.settings.swipeDistance.value.ordinal, { vm.settings.swipeDistance.value = dev.pcrm.SwipeDistance.entries[it] })
-                },
-            )
-
-            SectionTitle("Protection")
-            SegRow(supportingLines = Int.MAX_VALUE, 
-                index = 0, count = 1, headline = "Lock the app",
-                supporting = "Fingerprint, face or screen lock when you open it",
-                trailing = { HapticSwitch(checked = vm.settings.lock.value, onCheckedChange = { vm.settings.lock.value = it }) },
-            )
 
             SectionTitle("Backup")
             SegRow(supportingLines = Int.MAX_VALUE, 

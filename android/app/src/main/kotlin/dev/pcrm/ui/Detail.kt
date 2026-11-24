@@ -2,6 +2,8 @@
 
 package dev.pcrm.ui
 
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+
 import androidx.compose.animation.togetherWith
 import dev.pcrm.data.withIgUsernames
 import dev.pcrm.data.igUsernames
@@ -175,9 +177,10 @@ fun ContactActions(person: Person, number: String?, height: androidx.compose.ui.
 @Composable
 private fun ContactToolbar(
     person: Person, number: String?, scrollBehavior: FloatingToolbarScrollBehavior,
-    onGo: (Channel, String?) -> Unit, onLog: () -> Unit, modifier: Modifier = Modifier,
+    onGo: (Channel, String?) -> Unit, onLog: () -> Unit, onAddIg: () -> Unit, modifier: Modifier = Modifier,
 ) {
-    val items = channelButtons(person, number)
+    // Instagram with no username yet is not greyed out: it asks for one.
+    val items = channelButtons(person, number).map { (ch, icon, ok) -> Triple(ch, icon, ok || ch == Channel.INSTAGRAM) }
     val go = rememberIgChooser(person, onGo)
     HorizontalFloatingToolbar(
         expanded = true,
@@ -191,10 +194,12 @@ private fun ContactToolbar(
         modifier = modifier,
     ) {
         items.forEachIndexed { i, (channel, icon, enabled) ->
-            val label = "${channel.label} ${firstName(person.name)}"
-            if (i == 0) FilledIconButton(onClick = { go(channel) }, enabled = enabled, shapes = IconButtonDefaults.shapes()) {
+            val noIg = channel == Channel.INSTAGRAM && person.igUsernames.isEmpty()
+            val label = if (noIg) "Add ${firstName(person.name)}'s Instagram" else "${channel.label} ${firstName(person.name)}"
+            val tap = { if (noIg) onAddIg() else go(channel) }
+            if (i == 0) FilledIconButton(onClick = tap, enabled = enabled, shapes = IconButtonDefaults.shapes()) {
                 Icon(icon, contentDescription = label)
-            } else IconButton(onClick = { go(channel) }, enabled = enabled, shapes = IconButtonDefaults.shapes()) {
+            } else IconButton(onClick = tap, enabled = enabled, shapes = IconButtonDefaults.shapes()) {
                 Icon(icon, contentDescription = label)
             }
         }
@@ -251,6 +256,7 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
         ) {
         Column(
             Modifier
+                .imePadding()
                 .verticalScroll(scroll)
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 120.dp),
@@ -272,13 +278,10 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                     contactedLine(person, now),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(
-                    "Opening WhatsApp or Instagram from here counts as contact. Calls and Messages are read from the phone's logs.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.padding(top = 6.dp, start = 8.dp, end = 8.dp),
-                )
             }
+            // What you can do for them, right under who they are: plan, a reminder to yourself, or a reply you owe.
+            Spacer(Modifier.height(16.dp))
+            ContactPlanRow(vm, person)
 
             PlansSection(vm, person, now)
             NudgesSection(vm, person, now)
@@ -294,7 +297,7 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                 placeholder = { Text("Private notes") }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Corner.lg),
             )
 
-            SectionTitle("Reminders")
+            SectionTitle("Keep in touch")
             val own = person.cadenceDays
             SegRow(
                 index = 0, count = 2, onClick = { cadenceDialog = true }, headline = "Contact every",
@@ -332,7 +335,7 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
             val dates = upcomingDates(person, now)
             val detailRows = phones.size + dates.size + 1
             phones.forEachIndexed { i, ph ->
-                SegRow(index = i, count = detailRows, headline = ph.number, supporting = ph.label.ifBlank { "Phone" })
+                SegRow(index = i, count = detailRows, headline = formatPhone(ctx, ph.number), supporting = ph.label.ifBlank { "Phone" })
             }
             dates.forEachIndexed { i, u ->
                 SegRow(index = phones.size + i, count = detailRows, headline = birthdayText(u.entry.date), supporting = dateRowText(u))
@@ -364,7 +367,13 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                     }
                     if (addingIg) {
                         val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-                        LaunchedEffect(Unit) { focus.requestFocus() }
+                        val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+                        // Also opened from the Instagram button at the bottom: scroll the field up above the keyboard.
+                        LaunchedEffect(Unit) {
+                            focus.requestFocus()
+                            kotlinx.coroutines.delay(400)
+                            bring.bringIntoView()
+                        }
                         fun add() {
                             val new = igHandles(ig)
                             if (new.isNotEmpty()) vm.edit(id) { it.withIgUsernames(it.igUsernames + new) }
@@ -385,6 +394,7 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 6.dp)
+                                .bringIntoViewRequester(bring)
                                 .focusRequester(focus),
                         )
                     }
@@ -433,20 +443,12 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                 Spacer(Modifier.width(6.dp))
                 Text(if (allHistory) "Show fewer" else "Show ${grouped.size - HISTORY_SHOWN} older")
             }
-            Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = { vm.logTarget = LogTarget(id, toReply = true) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
-                    Text("I need to reply", maxLines = 1)
-                }
-                FilledTonalButton(onClick = { vm.nudgeTarget = dev.pcrm.NudgeTarget(id) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
-                    Text("Remind me", maxLines = 1)
-                }
-            }
         }
             ContactToolbar(
                 person, number, scrollBehavior = toolbarScroll,
                 onGo = { ch, ig -> vm.contactVia(ctx, person, ch, number, ig) },
                 onLog = { vm.logTarget = LogTarget(id) },
+                onAddIg = { addingIg = true },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -571,7 +573,7 @@ fun LogSheet(vm: AppViewModel, target: LogTarget, quick: Boolean = false, onClos
     if (person == null && !logged) {
         PersonPickerDialog(
             if (mode == 1) "Who do you need to reply to?" else "Who did you contact?", people, tiers,
-            onPick = { personId = it.id }, onDismiss = onClose, hint = "Name, or \"called Hana yesterday\"",
+            onPick = { personId = it.id }, onDismiss = onClose, hint = "Name, or \"called Hana yesterday\"", waiting = vm.waitingIds(),
         ) { q ->
             val phrase = remember(q, people) { parseQuickLog(q, people, System.currentTimeMillis()) }
             phrase?.people?.forEachIndexed { i, p ->
@@ -654,12 +656,6 @@ fun LogSheet(vm: AppViewModel, target: LogTarget, quick: Boolean = false, onClos
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                var next by remember(person.id) { mutableStateOf(person.nextTime) }
-                OutlinedTextField(
-                    value = next, onValueChange = { v -> next = v; vm.edit(person.id) { it.copy(nextTime = v) } },
-                    label = { Text("Next time") }, placeholder = { Text("Something to bring up, or a note to yourself") },
-                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Corner.lg), maxLines = 3,
-                )
                 Connected(listOf("I contacted them", "I need to reply"), mode, { mode = it })
                 Text(if (mode == 1) "Where they wrote" else if (quick) "Already contacted? How" else "How", style = MaterialTheme.typography.titleMedium)
                 Connected(logChannels.take(3).map { it.label }, if (channel < 3) channel else -1, { channel = it })
@@ -680,7 +676,14 @@ fun LogSheet(vm: AppViewModel, target: LogTarget, quick: Boolean = false, onClos
                         onPick = { pickedDay = it; whenIdx = 3 }, onDismiss = { pickingDay = false },
                     )
                 }
-                Button(shapes = ButtonDefaults.shapes(), 
+                // Last, once you have said what happened: anything to bring up next time.
+                var next by remember(person.id) { mutableStateOf(person.nextTime) }
+                OutlinedTextField(
+                    value = next, onValueChange = { v -> next = v; vm.edit(person.id) { it.copy(nextTime = v) } },
+                    label = { Text("Next time") }, placeholder = { Text("Something to bring up, or a note to yourself") },
+                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Corner.lg), maxLines = 3,
+                )
+                Button(shapes = ButtonDefaults.shapes(),
                     onClick = {
                         val t = System.currentTimeMillis()
                         val day = pickedDay
@@ -698,9 +701,9 @@ fun LogSheet(vm: AppViewModel, target: LogTarget, quick: Boolean = false, onClos
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),
-                ) { Text(if (mode == 1) "Remind me to reply" else if (tier != null) "Log and move to end of queue" else "Log contact") }
+                ) { Text(if (mode == 1) "Remind me to reply" else "Log contact") }
                 Row {
-                    TextButton(shapes = ButtonDefaults.shapes(), onClick = onClose, modifier = Modifier.weight(1f)) { Text("Not yet") }
+                    TextButton(shapes = ButtonDefaults.shapes(), onClick = onClose, modifier = Modifier.weight(1f)) { Text("Cancel") }
                     if (quick) {
                         TextButton(shapes = ButtonDefaults.shapes(), onClick = {
                             ctx.startActivity(

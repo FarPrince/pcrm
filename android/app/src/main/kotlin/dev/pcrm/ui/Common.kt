@@ -69,6 +69,9 @@ import androidx.compose.ui.text.style.TextAlign
 import dev.pcrm.data.DAY_MS
 import dev.pcrm.data.Person
 import dev.pcrm.data.Tier
+import dev.pcrm.data.PendingItem
+import dev.pcrm.data.PendingKind
+import dev.pcrm.data.daysLate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -825,13 +828,19 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 fun PersonPickerDialog(
     title: String, people: List<Person>, tiers: List<Tier>, onPick: (Person) -> Unit, onDismiss: () -> Unit, many: Boolean = false,
     hint: String = "Name or nickname",
+    /** People waiting on you, most pressing first: listed before everyone else, marked as waiting. */
+    waiting: List<Long> = emptyList(),
     /** Shown above the search for what is typed; returns whether it showed anything, which hides "No one matches". */
     extra: @Composable ColumnScope.(q: String) -> Boolean = { false },
 ) {
     var q by remember { mutableStateOf("") }
     // The people you pick most often come first, so the usual few are at the top without typing.
     val settings = dev.pcrm.data.Settings.get(LocalContext.current)
-    val shown = remember(q, people) { settings.byPicks(people.filter { dev.pcrm.data.nameHit(it, q) }) }
+    // Whoever is waiting on you comes before them, in the order Home lists them.
+    val shown = remember(q, people, waiting) {
+        val rank = waiting.withIndex().associate { (i, id) -> id to i }
+        settings.byPicks(people.filter { dev.pcrm.data.nameHit(it, q) }).sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+    }
     val added = remember { mutableStateListOf<String>() }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Dialog(onDismissRequest = onDismiss) {
@@ -895,9 +904,13 @@ fun PersonPickerDialog(
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    if (p.nickname.isNotBlank()) Text(
-                                        p.nickname, style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    val sub = listOfNotNull(
+                                        "Waiting on you".takeIf { p.id in waiting }, p.nickname.ifBlank { null },
+                                    ).joinToString(" · ")
+                                    if (sub.isNotEmpty()) Text(
+                                        sub, style = MaterialTheme.typography.bodySmall,
+                                        color = if (p.id in waiting) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 if (tier != null) TierChip(tier)
@@ -1048,4 +1061,63 @@ fun SearchPill(
         ),
         modifier = modifier,
     )
+}
+
+/**
+ * Everything waiting on you, in the one order Home, the widget and the person picker share: plans to confirm,
+ * calls to return and messages to answer (newest first), birthdays and dates (soonest first), then the people
+ * most overdue.
+ */
+fun pendingOrder(pending: List<PendingItem>, tiers: Map<Long, Tier>, now: Long): List<PendingItem> =
+    pending.sortedWith(
+        compareBy<PendingItem> {
+            when (it.kind) {
+                PendingKind.PLAN -> 0
+                PendingKind.CALL_BACK -> 1
+                PendingKind.TEXT_BACK -> 2
+                PendingKind.BIRTHDAY, PendingKind.DATE -> 3
+                PendingKind.REACH_OUT -> 4
+            }
+        }.thenBy {
+            when (it.kind) {
+                PendingKind.BIRTHDAY, PendingKind.DATE -> (it.date?.days ?: 0).toLong()
+                PendingKind.REACH_OUT -> -daysLate(it.person, tiers[it.person.tierId ?: -1], now).toLong()
+                else -> -it.since
+            }
+        }
+    )
+
+/** Something a list needs you to do, as a tinted card at its top with one button: accounts to match, people to sort. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ActionCard(title: String, body: String, button: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        onClick = onClick,
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        shape = RoundedCornerShape(Corner.lgPlus),
+        modifier = modifier.fillMaxWidth().padding(bottom = 4.dp),
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(body, style = MaterialTheme.typography.bodyMedium)
+            }
+            Spacer(Modifier.width(8.dp))
+            Button(
+                onClick = onClick, shapes = ButtonDefaults.shapes(),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary),
+            ) { Text(button) }
+        }
+    }
+}
+
+/**
+ * A phone number the way Google Contacts shows it: "+1 650-555-1234" for a number saved with its country code,
+ * the local style for one saved without. Anything it cannot read is shown as it is.
+ */
+fun formatPhone(ctx: android.content.Context, number: String): String {
+    val tm = ctx.getSystemService(android.telephony.TelephonyManager::class.java)
+    val iso = (tm?.networkCountryIso?.ifBlank { null } ?: tm?.simCountryIso?.ifBlank { null } ?: java.util.Locale.getDefault().country).uppercase()
+    return runCatching { android.telephony.PhoneNumberUtils.formatNumber(number, iso) }.getOrNull() ?: number
 }

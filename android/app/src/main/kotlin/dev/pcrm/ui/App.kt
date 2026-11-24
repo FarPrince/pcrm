@@ -78,6 +78,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -295,6 +297,7 @@ private fun FloatingTabs(tab: Int, badge: Int, go: (Int) -> Unit, modifier: Modi
 @Composable
 private fun HomeScreen(vm: AppViewModel) {
     val pending by vm.pending.collectAsState()
+    val loaded by vm.pendingLoaded.collectAsState()
     val people by vm.people.collectAsState()
     val tiers by vm.tiers.collectAsState()
     // One scroll position per tab, kept while you are on another tab; tapping the tab you are on scrolls to the top.
@@ -320,7 +323,7 @@ private fun HomeScreen(vm: AppViewModel) {
                 subtitle = {
                     FadeText(
                         when (vm.tab) {
-                            0 -> if (pending.isEmpty()) "All caught up" else "${pending.size} waiting on you"
+                            0 -> if (!loaded) " " else if (pending.isEmpty()) "All caught up" else "${pending.size} waiting on you"
                             1 -> "Calls and messages, newest first"
                             2 -> "${tiers.size} tiers · ${people.count { it.tierId != null }} people"
                             else -> dev.pcrm.data.peopleCount(people.size)
@@ -365,7 +368,7 @@ private fun HomeScreen(vm: AppViewModel) {
                 modifier = Modifier.fillMaxSize(),
             ) { tab ->
                 when (tab) {
-                    0 -> HomeTab(vm, withLeaving(pending, vm.justDone), lists[0], onPlan = { planPick = true })
+                    0 -> HomeTab(vm, withLeaving(pending, vm.justDone), loaded, lists[0], onPlan = { planPick = true })
                     1 -> RecentTab(vm, lists[1])
                     2 -> TiersTab(vm, lists[2])
                     else -> PeopleTab(vm, q, { q = it }, lists[3])
@@ -375,7 +378,7 @@ private fun HomeScreen(vm: AppViewModel) {
             FloatingTabs(vm.tab, pending.size, ::go, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
         }
     }
-    if (planPick) PersonPickerDialog("Plan with", people, tiers, onPick = { planFor = it; planPick = false }, onDismiss = { planPick = false })
+    if (planPick) PersonPickerDialog("Plan with", people, tiers, waiting = vm.waitingIds(), onPick = { planFor = it; planPick = false }, onDismiss = { planPick = false })
     planFor?.let { p ->
         PlanDialog(p, PlanKind.CALL, onPlan = { k, at -> planFor = null; vm.plan(p, k, at) }, onDismiss = { planFor = null })
     }
@@ -422,24 +425,17 @@ private fun CarouselMenu(vm: AppViewModel, item: PendingItem, open: Boolean, onC
     }
 }
 
-/** Who goes in the Due soon carousel, most pressing first: calls and messages to return, today's dates, then the latest. */
-private fun dueSoon(pending: List<PendingItem>, tiers: Map<Long, Tier>, now: Long): List<PendingItem> =
-    pending.filter { it.kind != PendingKind.PLAN }
-        .sortedWith(
-            compareBy<PendingItem> {
-                when (it.kind) {
-                    PendingKind.CALL_BACK -> 0
-                    PendingKind.TEXT_BACK -> 1
-                    PendingKind.BIRTHDAY, PendingKind.DATE -> if (it.date?.days == 0) 2 else 4
-                    else -> 3
-                }
-            }.thenByDescending { if (it.kind == PendingKind.REACH_OUT) daysLate(it.person, tiers[it.person.tierId ?: -1], now) else -it.since }
-        )
-        .distinctBy { it.person.id }
-        .take(5)
+/**
+ * Who goes in the Due soon carousel: the three most pressing people, and only when more than three are waiting.
+ * With three or fewer, everyone is simply in the list, where nobody is hidden off to the side.
+ */
+private fun dueSoon(pending: List<PendingItem>, tiers: Map<Long, Tier>, now: Long): List<PendingItem> {
+    val first = pendingOrder(pending.filter { it.kind != PendingKind.PLAN }, tiers, now).distinctBy { it.person.id }
+    return if (first.size > 3) first.take(3) else emptyList()
+}
 
 @Composable
-private fun HomeTab(vm: AppViewModel, pending: List<PendingItem>, list: LazyListState, onPlan: () -> Unit) {
+private fun HomeTab(vm: AppViewModel, pending: List<PendingItem>, loaded: Boolean, list: LazyListState, onPlan: () -> Unit) {
     val tiers by vm.tiers.collectAsState()
     val now by vm.now.collectAsState()
     val scope = rememberCoroutineScope()
@@ -459,7 +455,7 @@ private fun HomeTab(vm: AppViewModel, pending: List<PendingItem>, list: LazyList
             }
             item(key = "soon") { DueSoonCarousel(vm, soon, tierById, now) }
         }
-        pendingSections(vm, rest, now, showEmpty = soon.isEmpty())
+        pendingSections(vm, rest, tierById, now, showEmpty = loaded && soon.isEmpty())
     }
     // At the top Log contact is the wide one; scrolled down it shrinks and Remind me widens instead.
     TabPills(list) { scrolled ->
@@ -504,28 +500,11 @@ private fun RecentTab(vm: AppViewModel, list: LazyListState) {
     LazyColumn(state = list, contentPadding = TabPadding) {
         if (unmatched > 0) {
             item(key = "unmatched") {
-                Surface(
-                    onClick = { vm.open(Screen.Match) },
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                    shape = RoundedCornerShape(Corner.lgPlus),
-                    modifier = Modifier
-                        .animateItem()
-                        .fillMaxWidth()
-                        .padding(bottom = 4.dp),
-                ) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(if (unmatched == 1) "1 account to match" else "$unmatched accounts to match", style = MaterialTheme.typography.titleMedium)
-                            Text("Link them to contacts so their messages count", style = MaterialTheme.typography.bodyMedium)
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Button(
-                            onClick = { vm.open(Screen.Match) }, shapes = ButtonDefaults.shapes(),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary),
-                        ) { Text("Match") }
-                    }
-                }
+                ActionCard(
+                    if (unmatched == 1) "1 account to match" else "$unmatched accounts to match",
+                    "Link them to contacts so their messages count", "Match",
+                    onClick = { vm.open(Screen.Match) }, modifier = Modifier.animateItem(),
+                )
             }
         }
         if (rows.isEmpty()) {
@@ -717,7 +696,11 @@ private fun DueSoonCarousel(vm: AppViewModel, soon: List<PendingItem>, tiers: Ma
                             Text(item.person.nextTime, style = type.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     } else if (width >= 88.dp) Column {
-                        Text(firstName(item.person.name), style = type.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        // A number cut short keeps its last digits, the part that tells numbers apart.
+                        Text(
+                            firstName(item.person.name), style = type.titleMediumEmphasized, maxLines = 1,
+                            overflow = if (dev.pcrm.data.isNumberName(item.person.name)) TextOverflow.StartEllipsis else TextOverflow.Ellipsis,
+                        )
                         Text(words, style = type.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -752,16 +735,16 @@ private fun TiersTab(vm: AppViewModel, list: LazyListState) {
     ) { r ->
         if (r) ReorderTiers(vm, tiers, byTier, reorderList)
         else LazyColumn(state = list, contentPadding = TabPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // First, like Recent's accounts to match: the one thing here that needs doing.
+            if (untiered > 0) item(key = "untiered") {
+                ActionCard(
+                    if (untiered == 1) "1 person without a tier" else "$untiered people without a tier",
+                    "Sort them into tiers, one tap each", "Sort",
+                    onClick = { vm.open(Screen.Assign) }, modifier = Modifier.animateItem(),
+                )
+            }
             items(tiers, key = { it.id }) { tier ->
                 TierCard(vm, tier, queueOrder(byTier[tier.id].orEmpty(), now), now, Modifier.animateItem())
-            }
-            if (untiered > 0) item(key = "untiered") {
-                SegRow(
-                    index = 0, count = 1, onClick = { vm.open(Screen.Assign) },
-                    headline = if (untiered == 1) "1 person without a tier" else "$untiered people without a tier",
-                    supporting = "Sort them into tiers, one tap each",
-                    modifier = Modifier.animateItem(),
-                )
             }
         }
     }
@@ -882,7 +865,7 @@ private fun TierCard(vm: AppViewModel, tier: Tier, queue: List<Person>, now: Lon
             if (queue.isEmpty()) {
                 Text(
                     "No one in this tier yet. Use Edit to add people.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
             } else {
@@ -902,7 +885,8 @@ private fun TierCard(vm: AppViewModel, tier: Tier, queue: List<Person>, now: Lon
                                     when {
                                         now < p.pausedUntil -> "paused"
                                         late > 0 -> "${late}d late"
-                                        p.lastContactAt == null -> "not yet"
+                                        // Nothing for someone not contacted yet: on most cards that is nearly everyone.
+                                        p.lastContactAt == null -> ""
                                         else -> age(p.lastContactAt, now)
                                     },
                                     style = MaterialTheme.typography.labelMedium,
@@ -950,7 +934,7 @@ private fun snoozeOptions(now: Long): List<Pair<String, Long>> {
 
 /** The Pending sections, each under a header that stays pinned while you scroll through it. */
 /** [showEmpty]: say "All caught up" when [pending] is empty; off when the carousel above still has people. */
-private fun androidx.compose.foundation.lazy.LazyListScope.pendingSections(vm: AppViewModel, pending: List<PendingItem>, now: Long, showEmpty: Boolean = true) {
+private fun androidx.compose.foundation.lazy.LazyListScope.pendingSections(vm: AppViewModel, pending: List<PendingItem>, tiers: Map<Long, Tier>, now: Long, showEmpty: Boolean = true) {
     val sections = listOf(
         "Did it happen?" to listOf(PendingKind.PLAN),
         "Call back" to listOf(PendingKind.CALL_BACK),
@@ -958,6 +942,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.pendingSections(vm: A
         "Birthdays and dates" to listOf(PendingKind.BIRTHDAY, PendingKind.DATE),
         "Overdue" to listOf(PendingKind.REACH_OUT),
     )
+    val ordered = pendingOrder(pending, tiers, now)
     item(key = "planned") { PlannedSection(vm, now) }
     if (pending.isEmpty() && showEmpty) {
         item(key = "caughtup") {
@@ -974,13 +959,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.pendingSections(vm: A
     }
     sections.forEach { (title, kinds) ->
         val kind = kinds.first()
-        val list = pending.filter { it.kind in kinds }.sortedBy {
-            when (kind) {
-                PendingKind.REACH_OUT -> it.since
-                PendingKind.BIRTHDAY -> it.date?.days?.toLong() ?: 0 // soonest first
-                else -> -it.since
-            }
-        }
+        val list = ordered.filter { it.kind in kinds }
         if (list.isNotEmpty()) {
             val fold = "h$kind"
             val folded = vm.collapsed[fold] == true
@@ -1139,30 +1118,24 @@ private fun swipeFor(vm: AppViewModel, action: SwipeAction, item: PendingItem): 
 
 /**
  * A pending row you can swipe right ([start]) or left ([end]). A pill grows out from the edge as the row
- * moves; once the swipe will count it fills with colour and the phone ticks.
+ * moves; once it has gone [distance] of the row's width it fills with colour and the phone ticks. Only
+ * that distance decides: letting go short of it springs back, however fast the flick.
  */
 @Composable
 private fun SwipeRow(index: Int, count: Int, start: Swipe?, end: Swipe?, modifier: Modifier = Modifier, distance: Float = 0.35f, content: @Composable () -> Unit) {
-    val threshold by rememberUpdatedState(distance)
-    val state = rememberSwipeToDismissBoxState(positionalThreshold = { it * threshold })
-    val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    val armed = state.targetValue != SwipeToDismissBoxValue.Settled
+    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    var width by remember { mutableFloatStateOf(0f) }
+    var dx by remember { mutableFloatStateOf(0f) }
+    val fromStart = dx > 0f
+    val s = if (fromStart) start else if (dx < 0f) end else null
+    val armed = s != null && width > 0f && kotlin.math.abs(dx) >= width * distance
     LaunchedEffect(armed) { if (armed) haptic.performHapticFeedback(HapticFeedbackType.VirtualKey) }
-    SwipeToDismissBox(
-        state = state,
-        modifier = modifier,
-        enableDismissFromStartToEnd = start != null,
-        enableDismissFromEndToStart = end != null,
-        onDismiss = { value ->
-            val s = (if (value == SwipeToDismissBoxValue.StartToEnd) start else end) ?: return@SwipeToDismissBox
-            s.action()
-            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-            if (!s.leaves) scope.launch { state.reset() }
-        },
-        backgroundContent = {
-            val fromStart = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
-            val s = (if (fromStart) start else end) ?: return@SwipeToDismissBox
+    val drag = androidx.compose.foundation.gestures.rememberDraggableState { d ->
+        dx = (dx + d).coerceIn(if (end != null) -width else 0f, if (start != null) width else 0f)
+    }
+    Box(modifier.onSizeChanged { width = it.width.toFloat() }) {
+        if (s != null) {
             val c = MaterialTheme.colorScheme
             val bg by androidx.compose.animation.animateColorAsState(
                 when {
@@ -1174,21 +1147,20 @@ private fun SwipeRow(index: Int, count: Int, start: Swipe?, end: Swipe?, modifie
             val fg = if (!armed) c.onSecondaryContainer else if (fromStart) c.onPrimary else c.onTertiary
             val iconScale by animateFloatAsState(if (armed) 1.15f else 0.9f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "icon")
             val density = androidx.compose.ui.platform.LocalDensity.current
-            val offset = runCatching { state.requireOffset() }.getOrDefault(0f)
-            val width = with(density) { kotlin.math.abs(offset).toDp() } - 16.dp
+            val pill = with(density) { kotlin.math.abs(dx).toDp() } - 16.dp
             Box(
                 Modifier
-                    .fillMaxSize()
+                    .matchParentSize()
                     .padding(bottom = SegGap)
                     .clip(segShape(index, count))
                     .background(c.surfaceContainerLow)
                     .padding(horizontal = 8.dp),
                 contentAlignment = if (fromStart) Alignment.CenterStart else Alignment.CenterEnd,
             ) {
-                if (state.dismissDirection != SwipeToDismissBoxValue.Settled && width > 0.dp) {
+                if (pill > 0.dp) {
                     Row(
                         Modifier
-                            .width(width)
+                            .width(pill)
                             .height(48.dp)
                             .clip(CircleShape)
                             .background(bg),
@@ -1196,15 +1168,39 @@ private fun SwipeRow(index: Int, count: Int, start: Swipe?, end: Swipe?, modifie
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(s.icon, contentDescription = null, tint = fg, modifier = Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale })
-                        if (width > 96.dp) {
+                        if (pill > 96.dp) {
                             Spacer(Modifier.width(8.dp))
                             Text(s.label, color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                         }
                     }
                 }
             }
-        },
-    ) { content() }
+        }
+        Box(
+            Modifier
+                .offset { androidx.compose.ui.unit.IntOffset(dx.roundToInt(), 0) }
+                .draggable(
+                    state = drag,
+                    orientation = androidx.compose.foundation.gestures.Orientation.Horizontal,
+                    enabled = start != null || end != null,
+                    onDragStopped = {
+                        val swipe = if (dx > 0f) start else if (dx < 0f) end else null
+                        suspend fun move(to: Float) = androidx.compose.animation.core.animate(dx, to, animationSpec = spatial) { v, _ -> dx = v }
+                        if (swipe == null || width <= 0f || kotlin.math.abs(dx) < width * distance) {
+                            move(0f)
+                        } else if (swipe.leaves) {
+                            move(if (dx > 0f) width else -width)
+                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                            swipe.action()
+                        } else {
+                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                            swipe.action()
+                            move(0f)
+                        }
+                    },
+                ),
+        ) { content() }
+    }
 }
 
 /** Open and Dismiss, then Done with the snooze choices in one split button. */

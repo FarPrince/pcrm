@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -130,7 +131,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** People just marked done: their row stays a moment showing a check before it leaves the list. */
     val justDone = androidx.compose.runtime.mutableStateListOf<Long>()
 
-    val pending: StateFlow<List<PendingItem>> = repo.pending(now, people, tiers, latest, plans).state(emptyList())
+    /** Null until the first load from the database is done, so Home never says "All caught up" while it is still reading. */
+    // Straight from the database rather than from the lists above, which start out empty: the first value
+    // here only comes once everything it needs has been read.
+    private val pendingLoad: StateFlow<List<PendingItem>?> = repo.pending(now).state(null)
+    val pendingLoaded: StateFlow<Boolean> = pendingLoad.map { it != null }.state(false)
+    val pending: StateFlow<List<PendingItem>> = pendingLoad.map { it.orEmpty() }.state(emptyList())
+
+    /** Who is waiting on you, most pressing first, for the person picker. */
+    fun waitingIds(): List<Long> =
+        dev.pcrm.ui.pendingOrder(pending.value, tiers.value.associateBy { it.id }, now.value).map { it.person.id }.distinct()
 
     init {
         viewModelScope.launch(Dispatchers.IO) { repo.ensureDefaultTiers() }

@@ -67,7 +67,7 @@ fun NudgeSheet(vm: AppViewModel, target: NudgeTarget, onClose: () -> Unit = { vm
     var personId by remember(target) { mutableStateOf(target.personId) }
     val person = people.firstOrNull { it.id == personId }
     if (person == null) {
-        PersonPickerDialog("Remind me about", people, tiers, onPick = { personId = it.id }, onDismiss = onClose)
+        PersonPickerDialog("Remind me about", people, tiers, waiting = vm.waitingIds(), onPick = { personId = it.id }, onDismiss = onClose)
         return
     }
     val zone = ZoneId.systemDefault()

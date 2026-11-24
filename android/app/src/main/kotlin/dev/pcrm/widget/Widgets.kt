@@ -158,7 +158,9 @@ private fun Avatar(name: String, color: Int?, size: Dp, next: Boolean = false) {
         GlanceModifier.size(size).background(bg).cornerRadius(if (next) size * 0.3f else size / 2),
         contentAlignment = Alignment.Center,
     ) {
-        Text(initials(name), style = text((size.value * 0.36f).toInt(), bold = true, color = fg), maxLines = 1)
+        // Someone saved with only a number has no initials: a person shape, as in the app.
+        if (dev.pcrm.data.isNumberName(name)) Image(ImageProvider(R.drawable.ic_w_person), null, GlanceModifier.size(size * 0.5f), colorFilter = ColorFilter.tint(fg))
+        else Text(initials(name), style = text((size.value * 0.36f).toInt(), bold = true, color = fg), maxLines = 1)
     }
 }
 
@@ -288,10 +290,8 @@ private class PendingWidget : DataWidget() {
         val ctx = LocalContext.current
         val size = LocalSize.current
         val c = GlanceTheme.colors
-        val order = listOf(PendingKind.CALL_BACK, PendingKind.TEXT_BACK, PendingKind.BIRTHDAY, PendingKind.DATE, PendingKind.REACH_OUT)
-        val items = data.pending.sortedWith(
-            compareBy<PendingItem> { order.indexOf(it.kind) }.thenBy { if (it.kind == PendingKind.REACH_OUT) it.since else -it.since }
-        )
+        // In the same order as Home in the app.
+        val items = dev.pcrm.ui.pendingOrder(data.pending, data.tiers.associateBy { it.id }, data.now)
 
         if (size.height < 100.dp || size.width < 170.dp) {
             // Smallest sizes: just the number.
@@ -299,13 +299,13 @@ private class PendingWidget : DataWidget() {
                 Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
                     if (size.width >= 110.dp) {
                         Box(GlanceModifier.size(40.dp).cornerRadius(20.dp).background(c.primaryContainer), contentAlignment = Alignment.Center) {
-                            Image(ImageProvider(R.drawable.ic_w_bell), "Pending", GlanceModifier.size(22.dp), colorFilter = ColorFilter.tint(c.onPrimaryContainer))
+                            Image(ImageProvider(R.drawable.ic_w_bell), "Waiting on you", GlanceModifier.size(22.dp), colorFilter = ColorFilter.tint(c.onPrimaryContainer))
                         }
                         Spacer(GlanceModifier.width(10.dp))
                     }
                     Column {
                         Text(items.size.toString(), style = text(26, bold = true), maxLines = 1)
-                        Text("pending", style = text(12, color = c.onSurfaceVariant), maxLines = 1)
+                        Text("waiting", style = text(12, color = c.onSurfaceVariant), maxLines = 1)
                     }
                 }
             }
@@ -315,7 +315,7 @@ private class PendingWidget : DataWidget() {
         Frame {
             Column(GlanceModifier.fillMaxSize()) {
                 Row(GlanceModifier.fillMaxWidth().height(28.dp).clickable(openApp(ctx, tab = MainActivity.TAB_HOME)), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Pending", style = text(16, bold = true), modifier = GlanceModifier.defaultWeight())
+                    Text("Waiting on you", style = text(16, bold = true), modifier = GlanceModifier.defaultWeight())
                     Chip(items.size.toString(), 0)
                 }
                 if (items.isEmpty()) {

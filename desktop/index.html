@@ -268,6 +268,15 @@ let failed = false;
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// A phone number as Google Contacts shows it: "+1 650-555-1234", or "(650) 555-1234" saved without the country code.
+// Other countries' numbers are shown as they were saved; the phone formats those itself.
+function fmtPhone(n) {
+  const d = String(n || '').replace(/[^\d+]/g, '');
+  let m = d.match(/^\+1(\d{3})(\d{3})(\d{4})$/);
+  if (m) return `+1 ${m[1]}-${m[2]}-${m[3]}`;
+  m = d.match(/^(\d{3})(\d{3})(\d{4})$/);
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : n;
+}
 const svg = (n) => `<svg aria-hidden="true" viewBox="0 0 24 24">${ICON[n]}</svg>`;
 const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => b.toString(16).padStart(2, '0')).join('');
 const initials = (n) => n.split(' ').filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
@@ -473,7 +482,7 @@ function renderNav() {
     ? `<div class="sync warn"><b>GitHub sync is failing</b>${esc(S.github.error)}</div>`
     : `<div class="sync"><b>GitHub, encrypted</b>${esc(S.github.repo)}${S.github.lastAt ? ' · checked ' + (age(S.github.lastAt) === 'now' ? 'just now' : age(S.github.lastAt) + ' ago') : ''}</div>`;
   $('nav').innerHTML = '<span class="brand" title="Press ? for keyboard shortcuts">Personal CRM</span>' + item('home', 'Home', S.pending.length) + item('recent', 'Recent') + item('tiers', 'Tiers') + item('people', 'People') + item('match', 'Match accounts', unmatched) + `<div class="syncs">${sync}</div>` +
-    `<label class="opt" title="People without a tier only show up under Pending when you add &quot;I need to reply&quot; or plan with them. The same setting as on the phone."><input type="checkbox" data-tieronly ${S.settings?.tieredOnly ? 'checked' : ''}><span>Pending: only people in a tier</span></label>` +
+    `<label class="opt" title="People without a tier only show up on Home when you add &quot;I need to reply&quot; or plan with them. The same setting as on the phone."><input type="checkbox" data-tieronly ${S.settings?.tieredOnly ? 'checked' : ''}><span>Home: only people in a tier</span></label>` +
     `<div class="bk"><a class="btn ton" href="/api/backup" download title="People, tiers, all history, plans, reminders and the phone's settings in one file">Back up</a><button type="button" class="btn ton" data-restore title="Merge a backup from the phone or this computer">Restore</button></div>`;
   placeIndicator();
 }
@@ -537,7 +546,7 @@ function editor() {
     <label class="fld">Tier<select id="p-tier"><option value="">No tier</option>${S.tiers.map((t) => `<option value="${t.id}" ${t.id === p.tier ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
     <label class="fld">Contact every<select id="p-cad"><option value="">${tier(p.tier) ? 'Same as ' + esc(tier(p.tier).name) + ' (' + cadence(tier(p.tier).cadenceDays).toLowerCase() + ')' : 'No reminders (not in a tier)'}</option><option value="-1" ${p.cadence === -1 ? 'selected' : ''}>${p.rhythm ? 'Our usual rhythm (about every ' + every(p.rhythm) + ')' : 'Our usual rhythm (once there is enough history)'}</option>${[1, 3, 7, 14, 30, 60, 90, 180, 365, 0].map((d) => `<option value="${d}" ${d === p.cadence ? 'selected' : ''}>${d ? cadence(d) : 'Never remind me about them'}</option>`).join('')}</select>${p.rhythm ? `<span class="hint">You usually talk every ${every(p.rhythm)}.</span>` : ''}</label>
     <label class="fld">Instagram usernames<input id="p-ig" value="${esc(igHandles(p.ig).join(', '))}" autocomplete="off" placeholder="Separate several with commas"></label>
-    <label class="fld">Next time<input id="p-next" value="${esc(p.nextTime)}" placeholder="Something to bring up when you next talk"><span class="hint">Shown on the phone when they call, and next to them under Pending.</span></label>
+    <label class="fld">Next time<input id="p-next" value="${esc(p.nextTime)}" placeholder="Something to bring up when you next talk"><span class="hint">Shown on the phone when they call, and next to them on Home.</span></label>
     <label class="fld">Private notes<textarea id="p-note">${esc(p.note)}</textarea></label>
     <span id="saved" class="t2 saved" role="status" title="Tier, cadence, username, next time and notes save by themselves">Saved automatically</span>
     <div class="fld" role="group" aria-labelledby="touch-l"><span id="touch-l">How you were in touch</span>
@@ -556,7 +565,7 @@ function editor() {
       <div class="btns" style="margin-top:8px"><input id="nudge-note" class="in" style="flex:1;min-width:0" maxlength="2000" aria-label="Note to yourself" placeholder="Note to yourself, e.g. ask how the interview went">
       <button class="btn ton" data-nudge>${svg('bell')}Remind me</button></div>
       <span class="t2">Your phone notifies you at that time, with your note and a button to call or message them.</span></div>
-    <p class="t2" style="margin:0">${p.phones.map((x) => esc(x[0])).join(' · ') || 'No phone number'}${(p.dates || []).map((u) => '<br>' + esc(u.label + ' ' + u.date.split('-').reverse().join('/') + (u.years ? (u.birthday ? ', turns ' : ', ') + u.years + (u.birthday ? '' : u.years === 1 ? ' year' : ' years') : '') + ' ' + (u.days === 0 ? 'today' : u.days === 1 ? 'tomorrow' : 'in ' + u.days + ' days'))).join('')}<br>Name, numbers, birthday and dates come from your phone contacts and are read-only here. Opening a chat from here counts as contact.</p>
+    <p class="t2" style="margin:0">${p.phones.map((x) => esc(fmtPhone(x[0]))).join(' · ') || 'No phone number'}${(p.dates || []).map((u) => '<br>' + esc(u.label + ' ' + u.date.split('-').reverse().join('/') + (u.years ? (u.birthday ? ', turns ' : ', ') + u.years + (u.birthday ? '' : u.years === 1 ? ' year' : ' years') : '') + ' ' + (u.days === 0 ? 'today' : u.days === 1 ? 'tomorrow' : 'in ' + u.days + ' days'))).join('')}<br>Name, numbers, birthday and dates come from your phone contacts and are read-only here. Opening a chat from here counts as contact.</p>
     <div><h3 style="margin-top:4px">History</h3>${hist ? '<div class="grp">' + hist + '</div>' + (grouped.length > HISTORY_SHOWN ? `<button class="btn txt sm" data-hist style="margin-top:6px">${historyAll ? 'Show fewer' : `Show ${grouped.length - HISTORY_SHOWN} older`}</button>` : '') : '<span class="t2">No interactions recorded yet.</span>'}</div>
     <div class="tbar" role="toolbar" aria-label="Actions for ${esc(p.name)}">
       <a class="ib ${digits.length > 9 ? '' : 'off'}" ${digits.length > 9 ? `href="https://wa.me/${digits}"` : 'aria-disabled="true"'} target="_blank" rel="noopener" data-chat="WHATSAPP" title="Open WhatsApp" aria-label="Open WhatsApp">${svg('wa')}</a>

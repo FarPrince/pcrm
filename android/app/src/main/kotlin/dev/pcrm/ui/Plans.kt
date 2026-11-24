@@ -13,6 +13,13 @@ import androidx.compose.material3.*
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Reply
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,13 +39,12 @@ import java.time.ZoneId
 /** "Today 18:00", "Tomorrow 09:30", "Fri 20 Nov 18:00". */
 fun planWhen(at: Long, now: Long): String = "${dayLabel(at, now)} ${clock(at)}"
 
-/** On a contact's page: what is planned with them, and the buttons to plan something. */
+/** On a contact's page: what is planned with them, only when something is. Plan from the row under their name. */
 @Composable
 fun PlansSection(vm: AppViewModel, person: Person, now: Long) {
     val plans by vm.plans.collectAsState()
     val mine = plans.filter { it.personId == person.id && it.state == PlanState.OPEN }.sortedBy { it.at }
-    var planning by remember { mutableStateOf<PlanKind?>(null) }
-    var linking by remember { mutableStateOf(false) }
+    if (mine.isEmpty()) return
 
     SectionTitle("Plans")
     mine.forEachIndexed { i, plan ->
@@ -58,12 +64,46 @@ fun PlansSection(vm: AppViewModel, person: Person, now: Long) {
             },
         )
     }
-    Row(Modifier.padding(top = if (mine.isEmpty()) 0.dp else 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { planning = PlanKind.CALL }, modifier = Modifier.weight(1f)) { Text("Plan a call", maxLines = 1) }
-        FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { planning = PlanKind.HANGOUT }, modifier = Modifier.weight(1f)) { Text("Plan a hangout", maxLines = 1) }
-    }
-    TextButton(shapes = ButtonDefaults.shapes(), onClick = { linking = true }) { Text("Use an event already in my calendar") }
+}
 
+/**
+ * Under a contact's name: Plan (a call, a hangout, or an event already in the calendar), Remind me, and
+ * Need to reply, as one connected row with each icon above its name, like the ways to get in touch.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ContactPlanRow(vm: AppViewModel, person: Person) {
+    var planning by remember { mutableStateOf<PlanKind?>(null) }
+    var linking by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        @Composable
+        fun RowScope.Action(i: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, extra: @Composable () -> Unit = {}) {
+            Box(Modifier.weight(1f)) {
+                FilledTonalButton(
+                    onClick = onClick, shapes = connectedShapes(i, 3), contentPadding = PaddingValues(horizontal = 2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(64.dp),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                extra()
+            }
+        }
+        Action(0, Icons.Default.DateRange, "Plan", { menu = true }) {
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(Corner.lg)) {
+                DropdownMenuItem(text = { Text("Plan a call") }, leadingIcon = { Icon(Icons.Default.Call, null) }, onClick = { menu = false; planning = PlanKind.CALL })
+                DropdownMenuItem(text = { Text("Plan a hangout") }, leadingIcon = { Icon(Icons.Default.Groups, null) }, onClick = { menu = false; planning = PlanKind.HANGOUT })
+                DropdownMenuItem(text = { Text("Use an event in my calendar") }, leadingIcon = { Icon(Icons.Default.Event, null) }, onClick = { menu = false; linking = true })
+            }
+        }
+        Action(1, Icons.Default.Notifications, "Remind me", { vm.nudgeTarget = dev.pcrm.NudgeTarget(person.id) })
+        Action(2, Icons.AutoMirrored.Filled.Reply, "Need to reply", { vm.logTarget = dev.pcrm.LogTarget(person.id, toReply = true) })
+    }
     planning?.let { kind -> PlanDialog(person, kind, onPlan = { k, at -> planning = null; vm.plan(person, k, at) }, onDismiss = { planning = null }) }
     if (linking) LinkEventDialog(vm, person) { linking = false }
 }
