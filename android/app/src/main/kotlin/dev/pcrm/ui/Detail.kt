@@ -812,6 +812,19 @@ fun MatchScreen(vm: AppViewModel) {
     }
 }
 
+/** Opened from a "Who is this?" notification: pick the contact this WhatsApp or Instagram sender is. */
+@Composable
+fun MatchAskDialog(vm: AppViewModel, accountId: Long, onClose: () -> Unit) {
+    val accounts by vm.accounts.collectAsState()
+    val people by vm.people.collectAsState()
+    val tiers by vm.tiers.collectAsState()
+    val a = accounts.firstOrNull { it.id == accountId } ?: return
+    PersonPickerDialog("Who is ${a.displayName}?", people, tiers, waiting = vm.waitingIds(), onPick = { p ->
+        vm.link(a.id, p.id)
+        onClose()
+    }, onDismiss = onClose)
+}
+
 // ---- Tier editor ----
 
 /** Tier cadences on offer, in days; 0 is "off". Anything else is set with Custom. */

@@ -611,9 +611,13 @@ private fun DueSoonCarousel(vm: AppViewModel, soon: List<PendingItem>, tiers: Ma
         (if (tiers[item.person.tierId ?: -1] != null) chip + 6.dp else 0.dp) +
         (if (item.person.nextTime.isNotBlank()) note + 2.dp else 0.dp)
     // As tall as the big card needs: it grows or shrinks as another card becomes the big one.
-    val height by animateDpAsState(needs(soon[state.currentItem.coerceIn(0, soon.lastIndex)]), MaterialTheme.motionScheme.defaultSpatialSpec(), label = "soon height")
+    val height by animateDpAsState(needs(soon[state.currentItem.coerceIn(0, soon.lastIndex)]), MaterialTheme.motionScheme.fastSpatialSpec(), label = "soon height")
     HorizontalMultiBrowseCarousel(
         state = state, preferredItemWidth = 224.dp, itemSpacing = 8.dp, minSmallItemWidth = 40.dp,
+        // One card per swipe, settling with the app's own quick spring rather than the carousel's slower default.
+        flingBehavior = androidx.compose.material3.carousel.CarouselDefaults.singleAdvanceFlingBehavior(
+            state, snapAnimationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        ),
         modifier = Modifier
             .fillMaxWidth()
             .height(height),

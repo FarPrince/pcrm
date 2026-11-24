@@ -156,12 +156,13 @@ fun SettingsScreen(vm: AppViewModel) {
                     Triple(Reminders.OVERDUE, "Overdue people", "Each morning, grouped, with Open, Done and Snooze; names only"),
                     Triple(Reminders.AUTO, "Check what was logged", "After a call, SMS or message is logged by itself: Looks right, or Review to remove a wrong one"),
                     Triple(Reminders.PLANS, "Did it happen?", "After a plan or a calendar event with your people ends: Yes, No, or who came"),
-                ).forEachIndexed { i, (key, title, why) ->
+                    Triple(Reminders.MATCH, "Who is this?", "When someone not matched yet messages or calls you on WhatsApp or Instagram: pick the contact they are"),
+                ).let { rows -> rows.forEachIndexed { i, (key, title, why) ->
                     SegRow(supportingLines = Int.MAX_VALUE, 
-                        index = i, count = 7, headline = title, supporting = why,
+                        index = i, count = rows.size, headline = title, supporting = why,
                         trailing = { HapticSwitch(checked = canNotify && vm.reminders[key] == true, enabled = canNotify, onCheckedChange = { vm.setReminder(key, it) }) },
                     )
-                }
+                } }
                 Footnote("All reminders are silent.")
             }
 
@@ -336,6 +337,8 @@ fun SettingsScreen(vm: AppViewModel) {
                 trailing = { FilledTonalButton(onClick = { saveCsv.launch("pcrm-people.csv") }, shapes = ButtonDefaults.shapes()) { Text("CSV") } },
             )
 
+            FeatureCheck()
+
             SectionTitle("Privacy")
             Footnote(
                 "Only who, when and which channel are stored. Message text is never read or saved. " +
@@ -403,5 +406,69 @@ private fun Footnote(text: String) {
     Text(
         text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+    )
+}
+
+/**
+ * TESTING ONLY: each thing the app does by itself, with what the log last saw of it. Tick one once you have seen it
+ * work; with all ticked, Remove logs deletes the log and this section goes away.
+ */
+@Composable
+private fun FeatureCheck() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val log = dev.pcrm.data.FeatureLog
+    val version by log.version.collectAsState()
+    if (!remember(version) { log.active(ctx) }) return
+    val entries = remember(version) { log.entries(ctx) }
+    val confirmed = remember(version) { log.confirmed(ctx) }
+    val latest = remember(entries) { entries.groupBy { it.feature } }
+    val now = System.currentTimeMillis()
+    var showAll by remember { mutableStateOf(false) }
+    val features = dev.pcrm.data.FeatureLog.Feature.entries
+
+    SectionTitle("Feature check · ${confirmed.size} of ${features.size}")
+    features.forEachIndexed { i, f ->
+        val seen = latest[f].orEmpty()
+        SegRow(
+            supportingLines = Int.MAX_VALUE,
+            index = i, count = features.size, headline = f.title,
+            supporting = seen.firstOrNull()?.let { e ->
+                "${planWhen(e.at, now)} · ${e.text}" + if (seen.size > 1) " · seen ${seen.size}×" else ""
+            } ?: "Not seen yet. ${f.how}.",
+            onClick = { log.confirm(ctx, f, f !in confirmed) },
+            leading = { Checkbox(checked = f in confirmed, onCheckedChange = { log.confirm(ctx, f, it) }) },
+        )
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { showAll = true }, modifier = Modifier.weight(1f)) { Text("Full log (${entries.size})") }
+        Button(
+            shapes = ButtonDefaults.shapes(), enabled = confirmed.size == features.size,
+            onClick = { log.remove(ctx) }, modifier = Modifier.weight(1f),
+        ) { Text("Remove logs") }
+    }
+    Footnote("For testing. Tick each one once you have seen it work; Remove logs unlocks when all are ticked, deletes the log and hides this section. The log stays on this phone and holds names and times, never message text.")
+
+    if (showAll) AlertDialog(
+        onDismissRequest = { showAll = false },
+        title = { Text("Feature log") },
+        text = {
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 480.dp)) {
+                items(entries.size) { k ->
+                    val e = entries[k]
+                    Column(Modifier.padding(vertical = 4.dp)) {
+                        Text("${planWhen(e.at, now)} · ${e.feature.title}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(e.text, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = { showAll = false }) { Text("Close") } },
+        dismissButton = {
+            TextButton(shapes = ButtonDefaults.shapes(), onClick = {
+                val text = entries.joinToString("\n") { "${java.time.Instant.ofEpochMilli(it.at)} ${it.feature.name} ${it.text}" }
+                ctx.getSystemService(android.content.ClipboardManager::class.java)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("PCRM feature log", text))
+            }) { Text("Copy") }
+        },
     )
 }

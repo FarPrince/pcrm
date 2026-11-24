@@ -139,6 +139,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".notif.MatchActions"
+            android:exported="false" />
+
+        <receiver
             android:name=".notif.NudgeReceiver"
             android:exported="false">
             <intent-filter>

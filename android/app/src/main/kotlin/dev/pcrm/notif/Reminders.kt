@@ -33,7 +33,9 @@ object Reminders {
     const val OVERDUE = "n_overdue"
     const val PLANS = "n_plans"
     const val AUTO = "n_auto"
-    val defaults = mapOf(AFTER_CALL to true, INCOMING to true, DATES to true, DIGEST to false, OVERDUE to true, PLANS to true, AUTO to true)
+    const val MATCH = "n_match"
+    val defaults = mapOf(AFTER_CALL to true, INCOMING to true, DATES to true, DIGEST to false, OVERDUE to true, PLANS to true, AUTO to true, MATCH to true)
+    private const val MATCH_ASKED = "n_match_asked"
     /** The newest automatically logged entry you have confirmed (or that came before this check existed). */
     private const val AUTO_SEEN = "n_auto_seen"
     private const val PLANS_ASKED = "n_plans_asked"
@@ -68,6 +70,7 @@ object Reminders {
                 channel(OVERDUE, "Overdue people", NotificationManager.IMPORTANCE_LOW),
                 channel(PLANS, "Did it happen?", NotificationManager.IMPORTANCE_DEFAULT),
                 channel(AUTO, "Logged automatically", NotificationManager.IMPORTANCE_LOW),
+                channel(MATCH, "Who is this?", NotificationManager.IMPORTANCE_DEFAULT),
                 // The one channel with the phone's sound: you asked to be reminded at that moment.
                 NotificationChannel(Nudges.CHANNEL, "Reminders you set", NotificationManager.IMPORTANCE_HIGH),
             )
@@ -103,6 +106,7 @@ object Reminders {
             .setTimeoutAfter(6 * 60 * 60_000L)
             .build()
         manager(ctx).notify("call:${person.id}", 1, n)
+        dev.pcrm.data.FeatureLog.log(ctx, dev.pcrm.data.FeatureLog.Feature.AFTER_CALL, person.name)
     }
 
     /** While they are calling, or when you call them from the app: what you wanted to bring up. */
@@ -114,9 +118,38 @@ object Reminders {
             .setTimeoutAfter(3 * 60_000L)
             .build()
         manager(ctx).notify("next", 1, n)
+        dev.pcrm.data.FeatureLog.log(ctx, dev.pcrm.data.FeatureLog.Feature.RINGING, "${person.name} · ${person.nextTime}")
     }
 
     fun clearNextTime(ctx: Context) = manager(ctx).cancel("next", 1)
+
+    /**
+     * A WhatsApp or Instagram message or call from someone not matched to a contact yet: "Who is hana.k?", once per
+     * sender. Contacts whose name looks like theirs are buttons; Choose opens the person picker; Ignore stops asking.
+     */
+    suspend fun matchAsk(ctx: Context, account: dev.pcrm.data.Account, called: Boolean) {
+        if (!allowed(ctx) || !isOn(ctx, MATCH) || account.personId != null || account.isGroup || account.ignored) return
+        val p = prefs(ctx)
+        val asked = p.getStringSet(MATCH_ASKED, emptySet())!!
+        if (account.id.toString() in asked) return
+        p.edit().putStringSet(MATCH_ASKED, asked + account.id.toString()).apply()
+        val people = Repo.get(ctx).dao.peopleNow()
+        val guesses = dev.pcrm.data.nameMatches(account.displayName, people, max = 2)
+        val what = if (called) "called you" else "messaged you"
+        val text = "${account.channel.label} · $what" + if (guesses.isEmpty()) ". Tap to link them to a contact." else ". Is it one of these?"
+        val choose = activity(ctx, LogActivity.matchIntent(ctx, account.id))
+        val b = builder(ctx, MATCH, "Who is ${account.displayName}?", text)
+            .setContentIntent(choose)
+            .setTimeoutAfter(3 * 24 * 60 * 60_000L)
+        guesses.forEach { g -> b.addAction(Notification.Action.Builder(null, g.name, MatchActions.link(ctx, account.id, g.id)).build()) }
+        b.addAction(Notification.Action.Builder(null, if (guesses.isEmpty()) "Choose" else "Someone else", choose).build())
+        if (guesses.size < 2) b.addAction(Notification.Action.Builder(null, "Ignore", MatchActions.ignore(ctx, account.id)).build())
+        manager(ctx).notify("match:${account.id}", 1, b.build())
+        dev.pcrm.data.FeatureLog.log(ctx, dev.pcrm.data.FeatureLog.Feature.MATCH_ASK, "${account.displayName} · ${account.channel.label}" +
+            if (guesses.isEmpty()) "" else " · guesses: " + guesses.joinToString { it.name })
+    }
+
+    fun clearMatch(ctx: Context, accountId: Long) = ctx.getSystemService(NotificationManager::class.java).cancel("match:$accountId", 1)
 
     fun clearAfterCall(ctx: Context, personId: Long) = manager(ctx).cancel("call:$personId", 1)
 
@@ -164,6 +197,8 @@ object Reminders {
         }
         if (overdue) overdue(ctx, repo, pending, nm)
         prefs(ctx).edit().putString(DAY_DONE, today).apply()
+        dev.pcrm.data.FeatureLog.log(ctx, dev.pcrm.data.FeatureLog.Feature.MORNING,
+            "dates ${pending.count { it.date?.days == 0 && it.person.tierId != null }} · summary ${if (digest) "on" else "off"} · overdue ${if (overdue) "on" else "off"}")
     }
 
     /**
@@ -281,6 +316,7 @@ object Reminders {
                 }
             }
             nm.notify("plan:$key", 1, b.build())
+            dev.pcrm.data.FeatureLog.log(ctx, dev.pcrm.data.FeatureLog.Feature.PLAN_CHECK, title + if (names.isEmpty()) "" else " · " + names.joinToString())
             asked += key
         }
         prefs(ctx).edit().putStringSet(PLANS_ASKED, asked).apply()
@@ -328,6 +364,7 @@ object Reminders {
             .addAction(Notification.Action.Builder(null, "Review", activity(ctx, LogActivity.reviewIntent(ctx))).build())
             .build()
         nm.notify("auto", 1, n)
+        dev.pcrm.data.FeatureLog.log(ctx, dev.pcrm.data.FeatureLog.Feature.AUTO_CHECK, "${items.size} waiting · newest: ${lines.first()}")
     }
 
     /** "Hana · WhatsApp received · Today 18:02". */

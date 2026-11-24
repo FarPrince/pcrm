@@ -230,8 +230,11 @@ class Repo private constructor(private val ctx: Context) {
 
     // ---- Accounts seen in notifications ----
 
-    /** Called for each incoming WhatsApp or Instagram notification. Stores who and when, nothing else. */
-    suspend fun onIncoming(channel: Channel, name: String, isGroup: Boolean, at: Long) = db.withTransaction {
+    /**
+     * Called for each incoming WhatsApp or Instagram notification. Stores who and when, nothing else.
+     * Returns the account when it is someone not matched to a contact yet, to ask who they are.
+     */
+    suspend fun onIncoming(channel: Channel, name: String, isGroup: Boolean, at: Long): Account? = db.withTransaction {
         var account = dao.account(channel, name)
         if (account == null) {
             val personId = if (isGroup || channel != Channel.WHATSAPP) null else autoMatch(name)
@@ -239,7 +242,7 @@ class Repo private constructor(private val ctx: Context) {
             account = dao.accountNow(id)!!
         }
         dao.update(account.copy(lastAt = maxOf(account.lastAt, at), count = account.count + 1))
-        if (account.isGroup || account.ignored) return@withTransaction
+        if (account.isGroup || account.ignored) return@withTransaction null
         dao.insert(
             Interaction(
                 personId = account.personId, accountId = account.id, channel = channel,
@@ -247,13 +250,14 @@ class Repo private constructor(private val ctx: Context) {
                 extKey = "n:${channel.name}:${account.id}:$at",
             )
         )
+        account.takeIf { it.personId == null }
     }
 
     /**
      * A WhatsApp or Instagram call, seen through its notifications. It is stored as a call (not a message), linked
      * to the same account as that person's messages so linking the account links the calls too. Group calls are skipped.
      */
-    suspend fun onAppCall(app: Channel, name: String, direction: Direction, at: Long, durationSec: Long?) = db.withTransaction {
+    suspend fun onAppCall(app: Channel, name: String, direction: Direction, at: Long, durationSec: Long?): Account? = db.withTransaction {
         var account = dao.account(app, name)
         if (account == null) {
             val personId = if (app != Channel.WHATSAPP) null else autoMatch(name)
@@ -261,7 +265,7 @@ class Repo private constructor(private val ctx: Context) {
             account = dao.accountNow(id)!!
         }
         dao.update(account.copy(lastAt = maxOf(account.lastAt, at)))
-        if (account.isGroup || account.ignored) return@withTransaction
+        if (account.isGroup || account.ignored) return@withTransaction null
         dao.insert(
             Interaction(
                 personId = account.personId, accountId = account.id, channel = Channel.CALL,
@@ -270,21 +274,25 @@ class Repo private constructor(private val ctx: Context) {
             )
         )
         account.personId?.let { dao.recomputeLast(it) }
+        account.takeIf { it.personId == null }
     }
 
     /** WhatsApp shows your saved contact name, or the number if unsaved. Links only when unambiguous. */
     private suspend fun autoMatch(name: String): Long? {
-        if (looksLikeNumber(name)) {
+        val id = if (looksLikeNumber(name)) {
             val suffix = numberSuffix(name)
-            return dao.phonesNow().firstOrNull { it.suffix == suffix }?.personId
-        }
-        return dao.peopleNamed(name).singleOrNull()?.id
+            dao.phonesNow().firstOrNull { it.suffix == suffix }?.personId
+        } else dao.peopleNamed(name).singleOrNull()?.id
+        if (id != null) FeatureLog.log(ctx, FeatureLog.Feature.AUTO_MATCH, "$name → ${dao.personNow(id)?.name}")
+        return id
     }
 
     suspend fun linkAccount(accountId: Long, personId: Long?, igUsername: String? = null) = db.withTransaction {
         val a = dao.accountNow(accountId) ?: return@withTransaction
         dao.update(a.copy(personId = personId, isGroup = false, ignored = false))
         dao.assignAccountInteractions(accountId, personId)
+        // Answered in Match accounts: the "Who is this?" notification has done its job.
+        if (personId != null) dev.pcrm.notif.Reminders.clearMatch(ctx, accountId)
         if (personId != null && !igUsername.isNullOrBlank()) {
             // Added to the usernames they already have: one person can have several accounts.
             dao.personNow(personId)?.let { dao.update(it.withIgUsernames(it.igUsernames + igHandles(igUsername))) }
@@ -294,6 +302,7 @@ class Repo private constructor(private val ctx: Context) {
     suspend fun setAccountFlags(accountId: Long, isGroup: Boolean, ignored: Boolean) {
         val a = dao.accountNow(accountId) ?: return
         dao.update(a.copy(isGroup = isGroup, ignored = ignored))
+        if (isGroup || ignored) dev.pcrm.notif.Reminders.clearMatch(ctx, accountId)
     }
 
     // ---- Import from the phone ----
@@ -445,6 +454,8 @@ class Repo private constructor(private val ctx: Context) {
             }
         }
         store(rows)
+        // Not the first read, which brings in the whole history.
+        if (since > 0) rows.forEach { FeatureLog.log(ctx, FeatureLog.Feature.CALL_LOG, "${dao.personNow(it.personId!!)?.name} · ${it.direction.name.lowercase()}" + (it.durationSec?.let { d -> " · ${d}s" } ?: "")) }
         prefs.edit().putLong(KEY_CALLS, newest).apply()
         return rows.size
     }
@@ -476,6 +487,7 @@ class Repo private constructor(private val ctx: Context) {
             }
         }
         store(rows)
+        if (since > 0) rows.forEach { FeatureLog.log(ctx, FeatureLog.Feature.SMS_LOG, "${dao.personNow(it.personId!!)?.name} · ${it.direction.name.lowercase()}") }
         prefs.edit().putLong(KEY_SMS, newest).apply()
         return rows.size
     }

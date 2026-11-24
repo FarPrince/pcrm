@@ -46,9 +46,19 @@ class NotifListener : NotificationListenerService() {
         val messaging = x.getString(Notification.EXTRA_TEMPLATE)?.endsWith("MessagingStyle") == true
         if (onCall(sbn, channel, messaging)) return
         if (sbn.isOngoing) return
-        val isMessage = messaging || n.category == Notification.CATEGORY_MESSAGE ||
-            (channel == Channel.INSTAGRAM && n.channelId?.contains("direct", ignoreCase = true) == true)
-        if (!isMessage) return
+        // Only chats. Instagram's posts, stories, likes, comments and lives, and WhatsApp's status and channel
+        // updates, are not conversations: chats are drawn as conversations, and Instagram's come on its "direct" channels.
+        val isMessage = when (channel) {
+            Channel.INSTAGRAM -> messaging || n.channelId?.contains("direct", ignoreCase = true) == true
+            else -> messaging || n.category == Notification.CATEGORY_MESSAGE
+        }
+        if (!isMessage) {
+            // Once per kind of notification, so a run of likes does not fill the log.
+            if (skipped.add("${sbn.packageName}/${n.channelId}/${n.category}")) dev.pcrm.data.FeatureLog.log(
+                this, dev.pcrm.data.FeatureLog.Feature.SKIPPED, "${channel.label} · channel ${n.channelId} · category ${n.category}",
+            )
+            return
+        }
 
         val title = x.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val conversation = x.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
@@ -65,10 +75,19 @@ class NotifListener : NotificationListenerService() {
 
         val repo = Repo.get(this)
         scope.launch {
-            runCatching { repo.onIncoming(channel, name, isGroup, at) }
-            runCatching { Reminders.autoCheck(this@NotifListener) }
+            val ctx = this@NotifListener
+            val unknown = runCatching { repo.onIncoming(channel, name, isGroup, at) }.getOrNull()
+            dev.pcrm.data.FeatureLog.log(
+                ctx, if (channel == Channel.INSTAGRAM) dev.pcrm.data.FeatureLog.Feature.IG_MESSAGE else dev.pcrm.data.FeatureLog.Feature.WA_MESSAGE,
+                "$name" + (if (isGroup) " (group)" else "") + (if (unknown != null) " · not matched yet" else "") + " · channel ${n.channelId}",
+            )
+            unknown?.let { runCatching { Reminders.matchAsk(ctx, it, called = false) } }
+            runCatching { Reminders.autoCheck(ctx) }
         }
     }
+
+    /** Kinds of notification already noted in the feature log as skipped. */
+    private val skipped = HashSet<String>()
 
     private val calls get() = getSharedPreferences("pcrm_calls", MODE_PRIVATE)
 
@@ -108,8 +127,11 @@ class NotifListener : NotificationListenerService() {
                 val at = n.`when`.takeIf { it in 1..now } ?: sbn.postTime
                 val repo = Repo.get(this)
                 scope.launch {
-                    runCatching { repo.onAppCall(app, name, Direction.MISSED, at, null) }
-                    runCatching { Reminders.autoCheck(this@NotifListener) }
+                    val ctx = this@NotifListener
+                    val unknown = runCatching { repo.onAppCall(app, name, Direction.MISSED, at, null) }.getOrNull()
+                    dev.pcrm.data.FeatureLog.log(ctx, dev.pcrm.data.FeatureLog.Feature.APP_CALL_MISSED, "$name · ${app.label}")
+                    unknown?.let { runCatching { Reminders.matchAsk(ctx, it, called = true) } }
+                    runCatching { Reminders.autoCheck(ctx) }
                 }
             }
         }
@@ -133,14 +155,21 @@ class NotifListener : NotificationListenerService() {
                 "g:${app.name}:$start", "${parts[3]} · ${app.label} group call", start, end, dev.pcrm.data.PlanKind.CALL,
                 emptyList(), group = parts[3], durationSec = seconds,
             ))
+            dev.pcrm.data.FeatureLog.log(this, dev.pcrm.data.FeatureLog.Feature.GROUP_CALL, "${parts[3]} · ${app.label} · ${seconds}s")
             scope.launch { runCatching { Reminders.planCheck(this@NotifListener) } }
             return
         }
         val direction = if (parts[2] == "IN") Direction.IN else Direction.OUT
         val repo = Repo.get(this)
         scope.launch {
-            runCatching { repo.onAppCall(app, parts[3], direction, start, seconds) }
-            runCatching { Reminders.autoCheck(this@NotifListener) }
+            val ctx = this@NotifListener
+            val unknown = runCatching { repo.onAppCall(app, parts[3], direction, start, seconds) }.getOrNull()
+            dev.pcrm.data.FeatureLog.log(
+                ctx, if (direction == Direction.IN) dev.pcrm.data.FeatureLog.Feature.APP_CALL_IN else dev.pcrm.data.FeatureLog.Feature.APP_CALL_OUT,
+                "${parts[3]} · ${app.label} · ${seconds}s",
+            )
+            unknown?.let { runCatching { Reminders.matchAsk(ctx, it, called = true) } }
+            runCatching { Reminders.autoCheck(ctx) }
         }
     }
 }

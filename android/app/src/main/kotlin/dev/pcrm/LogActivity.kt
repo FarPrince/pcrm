@@ -37,13 +37,14 @@ class LogActivity : ComponentActivity() {
         val planIds = intent.getLongArrayExtra(EXTRA_PLANS)
         val planKey = intent.getStringExtra(EXTRA_PLAN_KEY).orEmpty()
         val review = intent.getBooleanExtra(EXTRA_REVIEW, false)
+        val match = intent.getLongExtra(EXTRA_MATCH, 0).takeIf { it > 0 }
         if (note) dev.pcrm.notif.Reminders.clearAfterCall(this, personId!!)
         // Opened from a reminder you set: that notification has done its job.
         intent.data?.takeIf { it.host == "nudge-open" }?.lastPathSegment?.toLongOrNull()?.let {
             dev.pcrm.notif.Nudges.dismiss(this, it)
         }
 
-        if (note || planIds != null || review) {
+        if (note || planIds != null || review || match != null) {
             // Only the note sheet, or "who was there", below.
         } else if (personId != null && go != null && savedInstanceState == null) {
             lifecycleScope.launch {
@@ -66,6 +67,7 @@ class LogActivity : ComponentActivity() {
             PcrmTheme {
                 if (note) dev.pcrm.ui.NoteSheet(vm, personId!!) { finish() }
                 if (review) dev.pcrm.ui.AutoReviewSheet(vm) { finish() }
+                if (match != null) dev.pcrm.ui.MatchAskDialog(vm, match) { finish() }
                 if (planIds != null) dev.pcrm.ui.PlanCheckSheet(vm, planKey, planIds.toList()) {
                     dev.pcrm.notif.Reminders.clearPlan(this, planKey)
                     finish()
@@ -81,6 +83,14 @@ class LogActivity : ComponentActivity() {
         const val EXTRA_PLANS = "plans"
         const val EXTRA_PLAN_KEY = "plan_key"
         const val EXTRA_REVIEW = "review"
+        const val EXTRA_MATCH = "match"
+
+        /** "Who is this?" for one WhatsApp or Instagram sender: the person picker. */
+        fun matchIntent(ctx: Context, accountId: Long): Intent =
+            Intent(ctx, LogActivity::class.java)
+                .setData(Uri.parse("pcrm://match-ask/$accountId"))
+                .putExtra(EXTRA_MATCH, accountId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
 
         /** What the app logged by itself, to confirm or remove. */
         fun reviewIntent(ctx: Context): Intent =
