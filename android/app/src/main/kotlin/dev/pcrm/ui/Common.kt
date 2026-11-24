@@ -91,7 +91,11 @@ fun Modifier.sharedAvatar(key: String?): Modifier {
     val shared = LocalShared.current
     val anim = LocalScreenAnim.current
     if (shared == null || anim == null || key == null) return this
-    return with(shared) { this@sharedAvatar.sharedElement(rememberSharedContentState("av-$key"), anim) }
+    return with(shared) { this@sharedAvatar.sharedElement(
+            rememberSharedContentState("av-$key"), anim,
+            // The same length as going back, so during a back swipe the photo moves with your finger.
+            boundsTransform = { _, _ -> androidx.compose.animation.core.tween(BACK_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing) },
+        ) }
 }
 
 @Composable
@@ -236,11 +240,11 @@ fun rememberPhoto(uri: String?): ImageBitmap? {
     return photo
 }
 
-/** Contact photo, or initials when there is none, in the theme's rounded box (12dp corners at 40dp). */
+/** Contact photo, or initials when there is none, in the theme's rounded box: corners 30% of its size, so it keeps its shape while it grows or shrinks between screens. */
 @Composable
 fun Avatar(name: String, colorIndex: Int?, size: Dp = 44.dp, photo: String? = null, modifier: Modifier = Modifier) {
     val (bg, fg) = tierColors(colorIndex)
-    val shape: Shape = RoundedCornerShape(size * 0.3f)
+    val shape: Shape = RoundedCornerShape(percent = 30)
     val bitmap = rememberPhoto(photo)
     Box(
         modifier

@@ -195,11 +195,19 @@ fun PcrmRoot(vm: AppViewModel) {
                 contentKey = { it.first },
                 transitionSpec = {
                     val forward = targetState.second >= initialState.second
-                    val enter = fadeIn(motion.defaultEffectsSpec()) +
-                        scaleIn(motion.defaultSpatialSpec(), initialScale = if (forward) 0.94f else 1.04f)
-                    val exit = fadeOut(motion.fastEffectsSpec()) +
-                        scaleOut(motion.defaultSpatialSpec(), targetScale = if (forward) 1.04f else 0.9f)
-                    (enter togetherWith exit).apply { targetContentZIndex = if (forward) 1f else 0f }
+                    if (forward) {
+                        val enter = fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = 0.94f)
+                        val exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.defaultSpatialSpec(), targetScale = 1.04f)
+                        (enter togetherWith exit).apply { targetContentZIndex = 1f }
+                    } else {
+                        // Back is also what a back swipe seeks through, so these are timed against the swipe:
+                        // the screen underneath shows at once, the one on top shrinks with your finger and
+                        // stays solid, and only fades in the last part, after you let go.
+                        val enter = fadeIn(tween(BACK_MS / 4)) + scaleIn(tween(BACK_MS), initialScale = 1.04f)
+                        val exit = scaleOut(tween(BACK_MS), targetScale = 0.9f) +
+                            fadeOut(tween(BACK_MS / 4, delayMillis = BACK_MS * 3 / 4))
+                        (enter togetherWith exit).apply { targetContentZIndex = 0f }
+                    }
                 },
             ) { (screen, _) ->
                 CompositionLocalProvider(LocalShared provides this@SharedTransitionLayout, LocalScreenAnim provides this) {
@@ -1406,3 +1414,6 @@ private fun PeopleTab(vm: AppViewModel, q: String, onQ: (String) -> Unit, list: 
         onDismiss = { pickTier = false },
     )
 }
+
+/** How long going back takes, and so how a back swipe's progress maps onto it. */
+internal const val BACK_MS = 400
