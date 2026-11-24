@@ -293,10 +293,28 @@ class Repo private constructor(private val ctx: Context) {
         dao.assignAccountInteractions(accountId, personId)
         // Answered in Match accounts: the "Who is this?" notification has done its job.
         if (personId != null) dev.pcrm.notif.Reminders.clearMatch(ctx, accountId)
-        if (personId != null && !igUsername.isNullOrBlank()) {
+        // An Instagram sender's name is their username: keep it on the contact, so Message can open the chat.
+        val handle = igUsername?.takeIf { it.isNotBlank() } ?: if (a.channel == Channel.INSTAGRAM) igHandleOf(a.displayName) else null
+        if (personId != null && handle != null) {
             // Added to the usernames they already have: one person can have several accounts.
-            dao.personNow(personId)?.let { dao.update(it.withIgUsernames(it.igUsernames + igHandles(igUsername))) }
+            dao.personNow(personId)?.let { p ->
+                if (igHandles(handle).any { it !in p.igUsernames }) dao.update(p.withIgUsernames(p.igUsernames + igHandles(handle)))
+            }
         }
+    }
+
+    /** Once: Instagram accounts linked before linking kept the username get it on their contact now. */
+    private suspend fun backfillIgUsernames() {
+        if (prefs.getBoolean(KEY_IG_BACKFILL, false)) return
+        db.withTransaction {
+            for (a in dao.accountsNow()) {
+                if (a.channel != Channel.INSTAGRAM || a.personId == null) continue
+                val handle = igHandleOf(a.displayName) ?: continue
+                val p = dao.personNow(a.personId) ?: continue
+                if (handle !in p.igUsernames) dao.update(p.withIgUsernames(p.igUsernames + handle))
+            }
+        }
+        prefs.edit().putBoolean(KEY_IG_BACKFILL, true).apply()
     }
 
     suspend fun setAccountFlags(accountId: Long, isGroup: Boolean, ignored: Boolean) {
@@ -308,6 +326,7 @@ class Repo private constructor(private val ctx: Context) {
     // ---- Import from the phone ----
 
     suspend fun importAll(): ImportResult = importLock.withLock {
+        runCatching { backfillIgUsernames() }
         val contacts = if (has(Manifest.permission.READ_CONTACTS)) importContacts() else 0
         val calls = if (has(Manifest.permission.READ_CALL_LOG)) importCalls() else 0
         val sms = if (has(Manifest.permission.READ_SMS)) importSms() else 0
@@ -504,6 +523,7 @@ class Repo private constructor(private val ctx: Context) {
         private const val KEY_CALLS = "calls_since"
         private const val KEY_SMS = "sms_since"
         private const val KEY_PROMPTED = "call_prompted"
+        private const val KEY_IG_BACKFILL = "ig_backfill"
 
         @Volatile
         private var instance: Repo? = null

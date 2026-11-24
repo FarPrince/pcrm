@@ -1,6 +1,7 @@
 package dev.pcrm
 
 import dev.pcrm.data.Channel
+import dev.pcrm.data.igHandleOf
 import dev.pcrm.data.Direction
 import dev.pcrm.data.bursts
 import dev.pcrm.data.burstLabel
@@ -241,5 +242,13 @@ class LogicTest {
         assertEquals("Incoming", burstLabel(listOf(Direction.IN), "Incoming"))
         assertEquals("3 incoming", burstLabel(List(3) { Direction.IN }, ""))
         assertEquals("Conversation · 2 in, 1 out", burstLabel(listOf(Direction.IN, Direction.OUT, Direction.IN), ""))
+    }
+
+    @org.junit.Test
+    fun instagramHandleFromSenderName() {
+        assertEquals("hana.k", igHandleOf("hana.k"))
+        assertEquals("hana_k99", igHandleOf("@hana_k99"))
+        assertEquals("hana.k", igHandleOf("Hana Kim (@hana.k)"))
+        assertEquals(null, igHandleOf("Hana Kim"))
     }
 }

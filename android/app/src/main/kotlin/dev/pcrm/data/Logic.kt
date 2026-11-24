@@ -209,6 +209,16 @@ fun igHandles(field: String?): List<String> =
 /** The field again after adding or removing a username; null when none is left. */
 fun igField(handles: List<String>): String? = handles.distinct().joinToString(", ").ifEmpty { null }
 
+/**
+ * The Instagram username in a notification's sender name: "hana.k", "@hana.k", or "Hana Kim (@hana.k)".
+ * Null for a plain display name such as "Hana Kim", which is not a username.
+ */
+fun igHandleOf(name: String): String? {
+    val t = name.trim()
+    Regex("""\(@([A-Za-z0-9._]{1,30})\)""").find(t)?.let { return it.groupValues[1] }
+    return t.removePrefix("@").takeIf { Regex("""[A-Za-z0-9._]{1,30}""").matches(it) }
+}
+
 /** Their Instagram usernames, without "@". */
 val Person.igUsernames: List<String> get() = igHandles(igUsername)
 
