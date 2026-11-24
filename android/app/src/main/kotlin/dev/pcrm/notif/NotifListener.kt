@@ -60,6 +60,9 @@ class NotifListener : NotificationListenerService() {
             return
         }
 
+        // Message detection turned off in Settings: calls above still count, chats don't.
+        if (!dev.pcrm.data.Settings.get(this).detectMessages.value) return
+
         val title = x.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val conversation = x.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
         val isGroup = x.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false) || !conversation.isNullOrEmpty()

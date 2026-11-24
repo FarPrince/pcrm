@@ -70,13 +70,14 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
 
     fun choose(id: Long) = prefs.edit().putLong(KEY_CALENDAR, id).apply()
 
-    /** Events from two days back to two weeks ahead, in the calendars you have switched on. All-day events are given local times. */
-    fun events(now: Long): List<CalendarEvent> {
+    /** Events from [back] before [now] to [ahead] after it (two days back to two weeks ahead unless asked), in the
+     *  calendars you have switched on. All-day events are given local times. */
+    fun events(now: Long, back: Long = 2 * DAY_MS, ahead: Long = 14 * DAY_MS): List<CalendarEvent> {
         if (!allowed()) return emptyList()
         val out = ArrayList<CalendarEvent>()
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
-            ContentUris.appendId(it, now - 2 * DAY_MS)
-            ContentUris.appendId(it, now + 14 * DAY_MS)
+            ContentUris.appendId(it, now - back)
+            ContentUris.appendId(it, now + ahead)
         }.build()
         runCatching {
             cr.query(
@@ -108,15 +109,25 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
         return out
     }
 
-    /** Events that are not a plan yet, for linking one to a person by hand. */
-    suspend fun unlinked(now: Long): List<CalendarEvent> {
-        val plans = dao.plansNow()
-        return events(now).filter { ev -> ev.end > now - DAY_MS && plans.none { it.isFor(ev) } }
+    /**
+     * Events to link to [personId] by hand: any not already a plan with them. Each comes with their cancelled plan
+     * for it, if there is one, so cancelling by mistake can be put right. By default yesterday to two weeks ahead,
+     * every time a repeating event comes; [wide] looks a year back and a year ahead instead, for searching, where a
+     * repeating event comes once each way, the next time and the last.
+     */
+    suspend fun linkable(now: Long, personId: Long, wide: Boolean = false): List<Pair<CalendarEvent, Plan?>> {
+        val mine = dao.plansNow().filter { it.personId == personId }
+        val found = if (!wide) events(now, back = DAY_MS)
+        else {
+            val all = events(now, back = 365 * DAY_MS, ahead = 365 * DAY_MS)
+            val next = all.filter { it.end > now }.groupBy { it.id }.values.map { it.minBy { e -> e.begin } }
+            val nextIds = next.mapTo(HashSet()) { it.id }
+            next + all.filter { it.end <= now }.groupBy { it.id }.values.map { it.maxBy { e -> e.begin } }
+                .filter { ev -> !ev.recurring || ev.id !in nextIds || ev.end > now - 7 * DAY_MS }
+        }
+        return found.filter { ev -> mine.none { it.state != PlanState.NO && it.isFor(ev) } }
+            .map { ev -> ev to mine.firstOrNull { it.state == PlanState.NO && it.isFor(ev) } }
     }
-
-    /** True for the plan linked to this event, and for one that came through sync and plainly is the same thing. */
-    private fun Plan.isFor(ev: CalendarEvent) =
-        if (eventId != null) eventId == ev.id && (!ev.recurring || at == ev.begin) else at == ev.begin && title.equals(ev.title, ignoreCase = true)
 
     private class Stored(val begin: Long, val end: Long, val recurring: Boolean, val allDay: Boolean)
 
@@ -254,3 +265,7 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
         const val REMINDER_MINUTES = 15
     }
 }
+
+/** True for the plan linked to this event, and for one that came through sync and plainly is the same thing. */
+internal fun Plan.isFor(ev: CalendarEvent) =
+    if (eventId != null) eventId == ev.id && (!ev.recurring || at == ev.begin) else at == ev.begin && title.equals(ev.title, ignoreCase = true)

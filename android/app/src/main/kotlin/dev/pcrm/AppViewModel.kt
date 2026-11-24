@@ -47,13 +47,57 @@ import java.util.Locale
 
 enum class SwipeAction(val label: String, val short: String) {
     DONE("Done: log that you got in touch", "Done"),
-    SNOOZE_LATER("Snooze for 4 hours", "Later"),
+    REPLY("Reply: ring back or open their chat", "Reply"),
+    CALL("Call them", "Call"),
+    TEXT("Text them", "Text"),
+    WHATSAPP("Open their WhatsApp chat", "WhatsApp"),
+    INSTAGRAM("Open their Instagram chat", "Instagram"),
+    // The name is kept so saved swipe settings still match; it used to snooze for 4 hours.
+    SNOOZE_LATER("Snooze till a day you pick", "Pick a date"),
     SNOOZE_TOMORROW("Snooze till tomorrow 9:00", "Tomorrow"),
     SNOOZE_WEEK("Snooze for a week", "Next week"),
     DISMISS("Dismiss", "Dismiss"),
+    HAPPENED("It happened", "Happened"),
+    CANCEL("Cancel it, or it didn't happen", "Cancel"),
+    SKIP("Skip them: no tier, no reminders", "Skip"),
+    SUGGESTED("Put them in the suggested tier", "Suggested"),
+    TIER("Put them in a tier you pick", "Tier"),
     OPEN("Open their page", "Open"),
-    OFF("Nothing", ""),
+    OFF("Nothing", "Nothing"),
 }
+
+/**
+ * Each kind of row that can be swiped, with what it offers and does by default. [keys] are the setting names;
+ * call and text back keep the ones Home's single swipe setting used before.
+ */
+enum class SwipeSpot(val title: String, val actions: List<SwipeAction>, val right: SwipeAction, val left: SwipeAction, val keys: Pair<String, String>) {
+    REPLIES("Call and text back", pendingActions(SwipeAction.REPLY), SwipeAction.DONE, SwipeAction.SNOOZE_TOMORROW, "swipeRight" to "swipeLeft"),
+    REACH_OUT("Overdue", pendingActions(SwipeAction.CALL, SwipeAction.TEXT), SwipeAction.DONE, SwipeAction.SNOOZE_TOMORROW, "swipeReachR" to "swipeReachL"),
+    DATES("Birthdays and dates", pendingActions(SwipeAction.CALL, SwipeAction.TEXT), SwipeAction.DONE, SwipeAction.DISMISS, "swipeDatesR" to "swipeDatesL"),
+    ASK("Did it happen?", listOf(SwipeAction.HAPPENED, SwipeAction.CANCEL, SwipeAction.OPEN, SwipeAction.OFF), SwipeAction.HAPPENED, SwipeAction.CANCEL, "swipeAskR" to "swipeAskL"),
+    PLANNED("Planned", listOf(SwipeAction.HAPPENED, SwipeAction.CANCEL, SwipeAction.OPEN, SwipeAction.OFF), SwipeAction.HAPPENED, SwipeAction.CANCEL, "swipePlannedR" to "swipePlannedL"),
+    SORT("Sort into tiers", listOf(SwipeAction.SUGGESTED, SwipeAction.TIER, SwipeAction.SKIP, SwipeAction.OPEN, SwipeAction.OFF), SwipeAction.SUGGESTED, SwipeAction.SKIP, "swipeSortR" to "swipeSortL"),
+    CONTACTS("Contacts", listOf(SwipeAction.DONE, SwipeAction.CALL, SwipeAction.TEXT, SwipeAction.WHATSAPP, SwipeAction.INSTAGRAM, SwipeAction.OPEN, SwipeAction.OFF), SwipeAction.DONE, SwipeAction.CALL, "swipeContactsR" to "swipeContactsL"),
+    ;
+
+    companion object {
+        fun of(kind: dev.pcrm.data.PendingKind) = when (kind) {
+            dev.pcrm.data.PendingKind.CALL_BACK, dev.pcrm.data.PendingKind.TEXT_BACK -> REPLIES
+            dev.pcrm.data.PendingKind.REACH_OUT -> REACH_OUT
+            dev.pcrm.data.PendingKind.PLAN -> ASK
+            else -> DATES
+        }
+    }
+}
+
+private fun pendingActions(vararg reach: SwipeAction) = listOf(SwipeAction.DONE) + reach +
+    listOf(SwipeAction.SNOOZE_LATER, SwipeAction.SNOOZE_TOMORROW, SwipeAction.SNOOZE_WEEK, SwipeAction.DISMISS, SwipeAction.OPEN, SwipeAction.OFF)
+
+/** How a Pending row is told apart from the rest, for choosing several on Home. */
+fun pendingKey(item: PendingItem) = "${item.kind}:${item.person.id}:${item.ref}"
+
+/** The same for a plan, whether under Planned or asking "Did it happen?". */
+fun planKey(plan: dev.pcrm.data.Plan) = "plan:${plan.id}"
 
 /** How much of the row's width a swipe has to cover to count. */
 enum class SwipeDistance(val label: String, val fraction: Float) { SHORT("Short", 0.25f), MEDIUM("Medium", 0.35f), LONG("Long", 0.5f) }
@@ -94,6 +138,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var tab by mutableIntStateOf(0)
     var logTarget by mutableStateOf<LogTarget?>(null)
     var nudgeTarget by mutableStateOf<NudgeTarget?>(null)
+    /** Rows waiting for a day to snooze till; the day picker shows while this is not empty. */
+    var snoozePick by mutableStateOf<List<PendingItem>>(emptyList())
     var resumeTick by mutableIntStateOf(0)
     var importStatus by mutableStateOf("")
     var notice by mutableStateOf<Notice?>(null)
@@ -106,6 +152,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val people = dao.people().state(emptyList())
     val tiers = dao.tiers().state(emptyList())
     val phones = dao.phones().state(emptyList())
+    /** Each person's first number, for rows that ring or text them. */
+    val numbers = dao.phones().map { all -> buildMap { all.forEach { putIfAbsent(it.personId, it.number) } } }.state(emptyMap())
     val accounts = dao.accounts().state(emptyList())
     val recent = dao.recent(400).state(emptyList())
 
@@ -240,6 +288,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun logContact(
         personId: Long, channel: Channel, at: Long = System.currentTimeMillis(), source: Source = Source.MANUAL,
         direction: Direction = Direction.OUT, done: PendingItem? = null,
+        /** The call and text back rows this contact answers, logged at a time before theirs came in. */
+        answers: List<dev.pcrm.data.PendingKind> = emptyList(),
     ): kotlinx.coroutines.Job {
         // Done on a pending row: the list keeps the row a moment to show its check (see HomeScreen), but the contact
         // is saved straight away.
@@ -251,14 +301,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         // Not tied to the screen: the quick log sheet closes as soon as you tap, and the contact must still be saved.
-        return viewModelScope.launch(Dispatchers.IO + NonCancellable) { save(personId, channel, at, source, direction, done) }
+        return viewModelScope.launch(Dispatchers.IO + NonCancellable) { save(personId, channel, at, source, direction, done, answers) }
     }
 
-    private suspend fun save(personId: Long, channel: Channel, at: Long, source: Source, direction: Direction, done: PendingItem?) {
+    private suspend fun save(
+        personId: Long, channel: Channel, at: Long, source: Source, direction: Direction, done: PendingItem?, answers: List<dev.pcrm.data.PendingKind>,
+    ) {
         repo.logContact(personId, channel, at, source, direction)
         Reminders.clearOverdue(getApplication(), personId)
         // A birthday or date reminder is cleared only now that the contact is really logged.
-        if (done != null) repo.dismiss(done.person.id, done.kind, done.ref, System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        if (done != null) repo.dismiss(done.person.id, done.kind, done.ref, now)
+        answers.forEach { repo.dismiss(personId, it, "", now) }
     }
 
     fun performUndo(token: UndoToken) = viewModelScope.launch(Dispatchers.IO) {
@@ -267,6 +321,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteInteraction(id: Long) = viewModelScope.launch(Dispatchers.IO) { repo.deleteInteraction(id) }
 
+    /** Removes entries from Recent; one Undo puts them all back. */
+    fun removeEntries(ids: List<Long>) = viewModelScope.launch(Dispatchers.IO + NonCancellable) {
+        val gone = repo.deleteInteractions(ids)
+        if (gone.isEmpty()) return@launch
+        notice = Notice(if (gone.size == 1) "Removed 1 entry" else "Removed ${gone.size} entries", long = true) {
+            viewModelScope.launch(Dispatchers.IO) { repo.restoreInteractions(gone) }
+        }
+    }
+
+    /** Recent entries chosen for removing together, by the id of each row's first entry. */
+    val recentChosen = dev.pcrm.ui.Selection<Long>()
+
     fun clearUndo(token: UndoToken) {
         undo.compareAndSet(token, null)
     }
@@ -274,6 +340,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun dismiss(item: PendingItem) = viewModelScope.launch(Dispatchers.IO) {
         val before = repo.dismiss(item.person.id, item.kind, item.ref, System.currentTimeMillis())
         notice = Notice("Dismissed: ${item.person.name}") { restore(before) }
+    }
+
+    // ---- Several Pending rows at once, chosen on Home ----
+
+    /** The Pending rows chosen on Home, by [pendingKey]. */
+    val homeChosen = dev.pcrm.ui.Selection<String>()
+
+    /** Dismisses each row and cancels each plan; one Undo for all. */
+    fun dismissAll(items: List<PendingItem>, plans: List<Plan> = emptyList()) = viewModelScope.launch(Dispatchers.IO + NonCancellable) {
+        val before = repo.batch { items.map { repo.dismiss(it.person.id, it.kind, it.ref, System.currentTimeMillis()) } }
+        repo.closePlans(plans.map { it.id }, happened = false)
+        val people = (items.map { it.person.id } + plans.map { it.personId }).distinct().size
+        notice = Notice("Dismissed ${dev.pcrm.data.peopleCount(people)}", long = true) {
+            viewModelScope.launch(Dispatchers.IO) { repo.restoreAll(before); plans.forEach { repo.reopenPlan(it.id) } }
+        }
+    }
+
+    fun snoozeAll(items: List<PendingItem>, until: Long) = viewModelScope.launch(Dispatchers.IO) {
+        val before = repo.batch { items.map { repo.snooze(it.person.id, it.kind, it.ref, until) } }
+        notice = Notice("Snoozed ${dev.pcrm.data.peopleCount(items.distinctBy { it.person.id }.size)}", long = true) {
+            viewModelScope.launch(Dispatchers.IO) { repo.restoreAll(before) }
+        }
+    }
+
+    /**
+     * Logs one contact over [channel] with each person, now, and clears their birthday or date rows; each plan
+     * counts as happened, logged at its own time if that has passed. One Undo for all.
+     */
+    fun logAll(items: List<PendingItem>, channel: Channel, plans: List<Plan> = emptyList()) = viewModelScope.launch(Dispatchers.IO + NonCancellable) {
+        val now = System.currentTimeMillis()
+        val fromPlans = repo.closePlans(plans.map { it.id }, happened = true, channel)
+        val rest = items.map { it.person.id }.distinct() - plans.map { it.personId }.toSet()
+        val tokens = fromPlans + rest.mapNotNull { id -> repo.logContact(id, channel, now, Source.MANUAL) }
+        val marks = items.filter { it.date != null }.map { repo.dismiss(it.person.id, it.kind, it.ref, now) }
+        tokens.forEach { Reminders.clearOverdue(getApplication(), it.personId) }
+        tokens.lastOrNull()?.let { clearUndo(it) }
+        notice = Notice("Logged ${dev.pcrm.data.peopleCount(tokens.size)} · ${channel.label}", long = true) {
+            viewModelScope.launch(Dispatchers.IO) { tokens.forEach { repo.undo(it) }; repo.restoreAll(marks); plans.forEach { repo.reopenPlan(it.id) } }
+        }
     }
 
     fun snooze(item: PendingItem, until: Long) = viewModelScope.launch(Dispatchers.IO) {
@@ -315,7 +420,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun answerPlans(key: String, plans: List<Plan>, came: Set<Long>, added: List<Long>) = viewModelScope.launch(Dispatchers.IO) {
         val q = dev.pcrm.data.EventAsks.all(getApplication())[key]
-        for (plan in plans) repo.closePlan(plan.id, plan.personId in came)
+        plans.partition { it.personId in came }.let { (yes, no) ->
+            repo.closePlans(yes.map { it.id }, happened = true)
+            repo.closePlans(no.map { it.id }, happened = false)
+        }
         val kind = plans.firstOrNull()?.kind ?: q?.kind ?: dev.pcrm.data.PlanKind.HANGOUT
         val at = plans.firstOrNull()?.at ?: q?.at ?: System.currentTimeMillis()
         val channel = if (kind == dev.pcrm.data.PlanKind.CALL) dev.pcrm.data.Channel.CALL else dev.pcrm.data.Channel.IN_PERSON

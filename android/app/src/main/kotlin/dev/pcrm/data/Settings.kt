@@ -53,17 +53,25 @@ class Settings private constructor(ctx: Context) {
     private fun bool(key: String, default: Boolean, synced: Boolean = true) =
         Pref(key, synced, default, { getBoolean(key, default) }, { putBoolean(key, it) })
 
+    private fun text(key: String, default: String = "") =
+        Pref(key, true, default, { getString(key, default) ?: default }, { putString(key, it) })
+
     private inline fun <reified E : Enum<E>> choice(key: String, default: E) =
         Pref(key, true, default, { enumValues<E>().firstOrNull { it.name == getString(key, null) } ?: default }, { putString(key, it.name) })
 
     /** Ask for the screen lock on opening the app. */
     val lock = bool("lock", true)
-    /** What swiping a Pending row right and left does, and how far you swipe. */
-    val swipeRight = choice("swipeRight", SwipeAction.DONE)
-    val swipeLeft = choice("swipeLeft", SwipeAction.SNOOZE_TOMORROW)
+    /** What swiping each kind of row right and left does, and how far you swipe. */
+    val swipes: Map<dev.pcrm.SwipeSpot, Pair<Pref<SwipeAction>, Pref<SwipeAction>>> =
+        dev.pcrm.SwipeSpot.entries.associateWith { s -> choice(s.keys.first, s.right) to choice(s.keys.second, s.left) }
+    /** The tier a "Put them in a tier" swipe on Sort into tiers uses, each way, by its uid (row ids differ between
+     *  devices, and this setting syncs); empty until one is picked. */
+    val sortTier: Pair<Pref<String>, Pref<String>> = text("swipeSortTierUidR") to text("swipeSortTierUidL")
     val swipeDistance = choice("swipeDistance", SwipeDistance.MEDIUM)
     /** Leave people without a tier out of Pending, except an "I need to reply" or a plan you added. */
     val tieredOnly = bool(TIERED_ONLY, false)
+    /** Log SMS, WhatsApp and Instagram messages by themselves. Off, only calls are (the phone's, WhatsApp's and Instagram's). */
+    val detectMessages = bool("detectMessages", true)
     /** Whether events you add in the calendar yourself are picked up as plans. */
     val calendarPickUp = bool("cal_pick_up", true)
     /** Black backgrounds in dark mode, for OLED screens and black themes; per device, so not synced. */

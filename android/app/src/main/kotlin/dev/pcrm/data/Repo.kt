@@ -106,10 +106,21 @@ class Repo private constructor(private val ctx: Context) {
     }
 
     /** Removes one history entry; the person's place in the queue follows what is left. */
-    suspend fun deleteInteraction(id: Long) = db.withTransaction {
-        val personId = dao.interactionNow(id)?.personId
-        dao.deleteInteraction(id)
-        if (personId != null) dao.recomputeLast(personId)
+    suspend fun deleteInteraction(id: Long) { deleteInteractions(listOf(id)) }
+
+    /** Removes several history entries and hands them back, so Undo can put them in again as they were. */
+    suspend fun deleteInteractions(ids: List<Long>): List<Interaction> = db.withTransaction {
+        val rows = ids.mapNotNull { dao.interactionNow(it) }
+        rows.forEach { dao.deleteInteraction(it.id) }
+        rows.mapNotNull { it.personId }.distinct().forEach { dao.recomputeLast(it) }
+        rows
+    }
+
+    /** Puts back what [deleteInteractions] removed. Each comes back under a new sync id: sync may already have sent
+     *  the old ones' deletion, and a deleted record is never sent again. */
+    suspend fun restoreInteractions(rows: List<Interaction>) = db.withTransaction {
+        rows.forEach { dao.insert(it.copy(uid = newUid())) }
+        rows.mapNotNull { it.personId }.distinct().forEach { dao.recomputeLast(it) }
     }
 
     // ---- Plans ----
@@ -123,14 +134,26 @@ class Repo private constructor(private val ctx: Context) {
     }
 
     /**
-     * Answers "did it happen?" or cancels. Yes logs the contact at the planned time. No, for a plan still
+     * Answers "did it happen?" or cancels. Yes logs the contact at the planned time, once per person, over [channel]
+     * or else the way the plan says (a call, or in person), and hands back the Undo for each. No, for a plan still
      * ahead that this app wrote into the calendar, also removes that event.
      */
-    suspend fun closePlan(planId: Long, happened: Boolean) {
-        val plan = dao.planNow(planId) ?: return
-        dao.update(plan.copy(state = if (happened) PlanState.DONE else PlanState.NO))
-        if (happened) logContact(plan.personId, if (plan.kind == PlanKind.CALL) Channel.CALL else Channel.IN_PERSON, minOf(plan.at, System.currentTimeMillis()), Source.MANUAL)
-        else runCatching { calendar.run() }
+    suspend fun closePlan(planId: Long, happened: Boolean) = closePlans(listOf(planId), happened)
+
+    /** [closePlan] for several at once, going through the calendar once at the end. */
+    suspend fun closePlans(ids: List<Long>, happened: Boolean, channel: Channel? = null): List<UndoToken> {
+        val plans = db.withTransaction {
+            ids.mapNotNull { dao.planNow(it) }.onEach { dao.update(it.copy(state = if (happened) PlanState.DONE else PlanState.NO)) }
+        }
+        if (plans.isEmpty()) return emptyList()
+        if (!happened) {
+            runCatching { calendar.run() }
+            return emptyList()
+        }
+        val now = System.currentTimeMillis()
+        return plans.distinctBy { it.personId }.mapNotNull {
+            logContact(it.personId, channel ?: if (it.kind == PlanKind.CALL) Channel.CALL else Channel.IN_PERSON, minOf(it.at, now), Source.MANUAL)
+        }
     }
 
     /** Puts a plan back as it was, for Undo. */
@@ -148,8 +171,13 @@ class Repo private constructor(private val ctx: Context) {
         dev.pcrm.notif.Nudges.cancel(ctx, n.id)
     }
 
-    /** Links an event already in the calendar to a person, as a plan. */
+    /** Links an event already in the calendar to a person, as a plan; a plan for it you cancelled is opened again. */
     suspend fun linkEvent(personId: Long, ev: CalendarEvent) {
+        val cancelled = dao.plansNow().firstOrNull { it.personId == personId && it.state == PlanState.NO && it.isFor(ev) }
+        if (cancelled != null) {
+            dao.update(cancelled.copy(state = PlanState.OPEN, at = ev.begin, endAt = ev.end, eventId = ev.id))
+            return
+        }
         val kind = if (Regex("""\b(call|phone|ring)\b""").containsMatchIn(ev.title.lowercase())) PlanKind.CALL else PlanKind.HANGOUT
         dao.insert(Plan(personId = personId, kind = kind, at = ev.begin, endAt = ev.end, title = ev.title, ours = false, eventId = ev.id))
     }
@@ -172,6 +200,11 @@ class Repo private constructor(private val ctx: Context) {
     }
 
     // ---- Pending ----
+
+    /** Runs several writes as one, so lists watching the database refresh once rather than after each. */
+    suspend fun <T> batch(block: suspend () -> T): T = db.withTransaction(block)
+
+    suspend fun restoreAll(marks: List<PendingMark>) = batch { marks.forEach { restore(it) } }
 
     /** Both return the mark as it was before, to put back with [restore] on Undo. */
     suspend fun dismiss(personId: Long, kind: PendingKind, ref: String, now: Long): PendingMark {
@@ -329,7 +362,12 @@ class Repo private constructor(private val ctx: Context) {
         runCatching { backfillIgUsernames() }
         val contacts = if (has(Manifest.permission.READ_CONTACTS)) importContacts() else 0
         val calls = if (has(Manifest.permission.READ_CALL_LOG)) importCalls() else 0
-        val sms = if (has(Manifest.permission.READ_SMS)) importSms() else 0
+        val sms = when {
+            !has(Manifest.permission.READ_SMS) -> 0
+            Settings.get(ctx).detectMessages.value -> importSms()
+            // Off: nothing is read, and turning it back on starts from then rather than logging the messages in between.
+            else -> { prefs.edit().putLong(KEY_SMS, System.currentTimeMillis()).apply(); 0 }
+        }
         ImportResult(contacts, calls, sms)
     }
 
@@ -417,8 +455,43 @@ class Repo private constructor(private val ctx: Context) {
             }
         }
 
+        // Android changes a contact's lookup key when it is linked, unlinked or synced again. Follow the old key to the
+        // contact it now belongs to, so the person keeps their tier and history instead of coming back as a second copy.
+        // Only worth doing when the phone's set of contacts has changed since the last import: otherwise no key moved,
+        // and someone whose contact was deleted would be looked up again on every import for nothing.
+        val current = raw.values.associateBy { it.lookup }
+        val moved = HashMap<Long, String>()
+        val keysNow = current.keys.sorted().hashCode()
+        if (prefs.getInt(KEY_CONTACT_KEYS, 0) != keysNow) {
+            val phonesOf = dao.phonesNow().groupBy({ it.personId }, { it.suffix })
+            val byName by lazy { raw.values.groupBy { it.name.lowercase() } }
+            val people = dao.peopleNow()
+            val taken = people.mapNotNullTo(HashSet()) { it.lookupKey }
+            for (p in people) {
+                val key = p.lookupKey ?: continue
+                if (key in current) continue
+                val found = runCatching {
+                    ContactsContract.Contacts.lookupContact(ctx.contentResolver, android.net.Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_LOOKUP_URI, key))
+                }.getOrNull()?.let { raw[android.content.ContentUris.parseId(it)] }
+                    // Not found that way: the same name with a number in common, but only a contact no one here has
+                    // yet. A guess must not fold two people together (two of the same name on a family landline).
+                    ?: phonesOf[p.id].orEmpty().toSet().let { mine ->
+                        if (mine.isEmpty()) null
+                        else byName[p.name.lowercase()].orEmpty().singleOrNull { rc -> rc.phones.any { numberSuffix(it.first) in mine } }
+                            ?.takeIf { rc -> rc.lookup !in taken }
+                    }
+                if (found != null && found.lookup != key) moved[p.id] = found.lookup
+            }
+        }
+
         var phonesChanged = false
         db.withTransaction {
+            for ((id, key) in moved) {
+                val keep = dao.personNow(id) ?: continue
+                val copy = dao.personByLookup(key)
+                if (copy != null && copy.id != id) mergeInto(copy, keep)
+                dao.setLookup(id, key)
+            }
             val byLookup = dao.peopleNow().filter { it.lookupKey != null }.associateBy { it.lookupKey!! }
             val phonesBy = dao.phonesNow().groupBy { it.personId }
             for (rc in raw.values) {
@@ -442,7 +515,28 @@ class Repo private constructor(private val ctx: Context) {
         }
         // New numbers may match calls and messages that were skipped before, so read those logs again.
         if (phonesChanged) prefs.edit().remove(KEY_CALLS).remove(KEY_SMS).apply()
+        prefs.edit().putInt(KEY_CONTACT_KEYS, keysNow).apply()
         return raw.size
+    }
+
+    /** Folds a second copy of someone into the first: history, plans, reminders and linked chats move over, and
+     *  anything [into] leaves empty is taken from [from]. Call inside a transaction. */
+    private suspend fun mergeInto(from: Person, into: Person) {
+        fun join(a: String, b: String) = listOf(a, b).map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n")
+        dao.movePerson(from.id, into.id)
+        dao.update(
+            into.withIgUsernames(into.igUsernames + from.igUsernames).copy(
+                tierId = into.tierId ?: from.tierId,
+                tieredAt = if (into.tierId != null) into.tieredAt else from.tieredAt,
+                note = join(into.note, from.note),
+                nextTime = join(into.nextTime, from.nextTime),
+                cadenceDays = into.cadenceDays ?: from.cadenceDays,
+                pausedUntil = maxOf(into.pausedUntil, from.pausedUntil),
+                skipped = into.skipped && from.skipped,
+            )
+        )
+        dao.recomputeLast(into.id)
+        sync.merged(from.uid, into.uid)
     }
 
     private suspend fun importCalls(): Int {
@@ -521,6 +615,7 @@ class Repo private constructor(private val ctx: Context) {
 
     companion object {
         private const val KEY_CALLS = "calls_since"
+        private const val KEY_CONTACT_KEYS = "contact_keys"
         private const val KEY_SMS = "sms_since"
         private const val KEY_PROMPTED = "call_prompted"
         private const val KEY_IG_BACKFILL = "ig_backfill"

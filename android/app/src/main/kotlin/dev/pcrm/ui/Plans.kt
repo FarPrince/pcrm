@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.pcrm.AppViewModel
 import dev.pcrm.data.CalendarEvent
+import dev.pcrm.data.DAY_MS
 import dev.pcrm.data.Person
 import dev.pcrm.data.PlanKind
 import dev.pcrm.data.PlanState
@@ -104,13 +105,13 @@ fun ContactPlanRow(vm: AppViewModel, person: Person) {
         Action(1, Icons.Default.Notifications, "Remind me", { vm.nudgeTarget = dev.pcrm.NudgeTarget(person.id) })
         Action(2, Icons.AutoMirrored.Filled.Reply, "Need to reply", { vm.logTarget = dev.pcrm.LogTarget(person.id, toReply = true) })
     }
-    planning?.let { kind -> PlanDialog(person, kind, onPlan = { k, at -> planning = null; vm.plan(person, k, at) }, onDismiss = { planning = null }) }
+    planning?.let { kind -> PlanDialog(person, kind, onPlan = { k, at -> planning = null; vm.plan(person, k, at) }, onDismiss = { planning = null }, onUseEvent = { planning = null; linking = true }) }
     if (linking) LinkEventDialog(vm, person) { linking = false }
 }
 
 /** Kind, day and time for a new plan. */
 @Composable
-internal fun PlanDialog(person: Person, initial: PlanKind, onPlan: (PlanKind, Long) -> Unit, onDismiss: () -> Unit) {
+internal fun PlanDialog(person: Person, initial: PlanKind, onPlan: (PlanKind, Long) -> Unit, onDismiss: () -> Unit, onUseEvent: (() -> Unit)? = null) {
     val zone = ZoneId.systemDefault()
     var kind by remember { mutableStateOf(initial) }
     // Today at six in the evening while that is still ahead, otherwise tomorrow.
@@ -139,6 +140,11 @@ internal fun PlanDialog(person: Person, initial: PlanKind, onPlan: (PlanKind, Lo
                     style = MaterialTheme.typography.bodySmall,
                     color = if (at <= now) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (onUseEvent != null) OutlinedButton(shapes = ButtonDefaults.shapes(), onClick = onUseEvent, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Event, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Pick an event from my calendar")
+                }
             }
         },
         confirmButton = { Button(shapes = ButtonDefaults.shapes(), enabled = at > now, onClick = { onPlan(kind, at) }) { Text("Plan") } },
@@ -148,31 +154,41 @@ internal fun PlanDialog(person: Person, initial: PlanKind, onPlan: (PlanKind, Lo
     if (pickTime) TimePickerDialog(time, onPick = { time = it }, onDismiss = { pickTime = false })
 }
 
-/** Events from the phone's calendar that are not a plan yet; tapping one makes it a plan with this person. */
+/** Events from the phone's calendar that are not a plan with this person yet; tapping one makes it one. */
 @Composable
-private fun LinkEventDialog(vm: AppViewModel, person: Person, onDismiss: () -> Unit) {
+internal fun LinkEventDialog(vm: AppViewModel, person: Person, onDismiss: () -> Unit) {
     val now = remember { System.currentTimeMillis() }
     val allowed = remember(vm.calendarTick) { vm.repo.calendar.allowed() }
-    val events by produceState<List<CalendarEvent>?>(null, allowed) {
-        value = withContext(Dispatchers.IO) { runCatching { vm.repo.calendar.unlinked(now) }.getOrDefault(emptyList()) }
-    }
+    suspend fun load(wide: Boolean) = withContext(Dispatchers.IO) { runCatching { vm.repo.calendar.linkable(now, person.id, wide) }.getOrDefault(emptyList()) }
+    // The next two weeks straight away; the whole year only once you search, as that is a much bigger read.
+    var q by remember { mutableStateOf("") }
+    val searching = q.isNotBlank()
+    val events by produceState<List<Pair<CalendarEvent, dev.pcrm.data.Plan?>>?>(null, allowed) { value = load(wide = false) }
+    var everything by remember { mutableStateOf<List<Pair<CalendarEvent, dev.pcrm.data.Plan?>>?>(null) }
+    LaunchedEffect(searching, allowed) { if (searching && everything == null) everything = load(wide = true) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("With ${firstName(person.name)}") },
         text = {
-            val list = events
+            val near = events
+            val list = if (searching) everything else near
             when {
                 !allowed -> Text("Allow calendar access under Settings > Calendar first.")
-                list == null -> Text("Reading your calendar…")
-                list.isEmpty() -> Text("No other events from yesterday to two weeks ahead.")
+                near == null -> Text("Reading your calendar…")
                 else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    var q by remember { mutableStateOf("") }
-                    val shown = remember(list, q) { list.filter { q.isBlank() || it.title.contains(q.trim(), ignoreCase = true) } }
+                    // Unsearched: yesterday to two weeks ahead. A search looks through the whole year either way,
+                    // what is coming first, soonest first, then what has been, latest first.
+                    val shown = remember(list, q) {
+                        if (list == null) emptyList()
+                        else if (!searching) list.sortedBy { it.first.begin }
+                        else dev.pcrm.data.EventSearch.matcher(q).let { hit -> list.filter { hit(it.first) } }
+                            .sortedWith(compareBy<Pair<CalendarEvent, dev.pcrm.data.Plan?>> { it.first.end <= now }.thenBy { if (it.first.end > now) it.first.begin else -it.first.begin })
+                    }
                     // Dialogs sit on surfaceContainerHigh, so the pill takes the next shade up to stand out.
-                    SearchPill(q, { q = it }, "Search ${list.size} events", Modifier.fillMaxWidth(), container = MaterialTheme.colorScheme.surfaceContainerHighest)
-                    if (shown.isEmpty()) Text("No event matches", Modifier.padding(4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SearchPill(q, { q = it }, "Search by name, note or date", Modifier.fillMaxWidth(), container = MaterialTheme.colorScheme.surfaceContainerHighest)
+                    if (shown.isEmpty()) Text(when { !searching -> "Nothing from yesterday to two weeks ahead. Search to find older or later events."; list == null -> "Searching the past and coming year…"; else -> "No event matches" }, Modifier.padding(4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     LazyColumn(Modifier.heightIn(max = 380.dp)) {
-                        items(shown, key = { "${it.id}:${it.begin}" }) { ev ->
+                        items(shown, key = { "${it.first.id}:${it.first.begin}" }) { (ev, cancelled) ->
                             Surface(onClick = { vm.linkEvent(person, ev); onDismiss() }, color = Color.Transparent, shape = RoundedCornerShape(Corner.md)) {
                                 Row(
                                     Modifier
@@ -192,7 +208,7 @@ private fun LinkEventDialog(vm: AppViewModel, person: Person, onDismiss: () -> U
                                     Spacer(Modifier.width(12.dp))
                                     Column {
                                         Text(ev.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                                        Text(planWhen(ev.begin, now), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(planWhen(ev.begin, now) + if (cancelled != null) " · cancelled, tap to plan again" else "", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                             }

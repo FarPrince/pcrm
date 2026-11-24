@@ -787,3 +787,6 @@ fun burstLabel(dirs: List<Direction>, single: String): String {
         else -> "Conversation · $inn in, $out out"
     }
 }
+
+/** When a snooze to [day] ends: nine in the morning. */
+fun snoozeAt(day: LocalDate, zone: ZoneId = ZoneId.systemDefault()): Long = day.atTime(9, 0).atZone(zone).toInstant().toEpochMilli()

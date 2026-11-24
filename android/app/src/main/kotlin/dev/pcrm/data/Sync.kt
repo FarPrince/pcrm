@@ -26,6 +26,8 @@ data class GitHubStatus(val repo: String? = null, val lastAt: Long = 0, val erro
 /**
  * Every kind of synced record, by the letter that starts its id ("p:<uid>"), in the order a backup lists them.
  * [deletable]: the row leaves the database when deleted, so a record missing from it is a deletion.
+ * A person is not: sync can leave someone out on purpose (a second copy of someone already synced), so a person
+ * is only deleted when this device merges them into someone else, and that is published as such; see [merged].
  * The computer's copy of this table is KINDS in desktop/pcrm_desktop.py.
  */
 private enum class Kind(val letter: Char, val deletable: Boolean = false) {
@@ -239,8 +241,11 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
     // ---- This device to the folder ----
 
     private suspend fun push(st: SyncState, dir: DocumentFile?, existing: DocumentFile?, name: String, toGitHub: Boolean): Int {
-        val ops = st.diff(current(), System.currentTimeMillis(), device, ::appendOnly)
-        if (ops.isEmpty()) return 0
+        val now = System.currentTimeMillis()
+        val seen = prefs.getStringSet(KEY_MERGED, emptySet())!!.toSet()
+        val merges = mergesToPublish(st, seen, now)
+        val ops = merges + st.diff(current(), now, device, ::appendOnly)
+        if (ops.isEmpty()) { clearMerged(seen); return 0 }
         if (dir != null) append(dir, existing, name, ops.joinToString("") { it.toJson() + "\n" }.toByteArray())
         // Only once the lines are safely in the file, and queued for GitHub, are they treated as published.
         db.withTransaction {
@@ -248,6 +253,7 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
             ops.forEach { st.apply(it) }
             save(st, ops.map { it.id })
         }
+        clearMerged(seen)
         return ops.size
     }
 
@@ -400,6 +406,44 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
         return applied
     }
 
+    /**
+     * Notes that [from] was folded into [into] here, so the next sync deletes [from] on the other devices and
+     * tells them who to fold their copy into. Only the app's own people change; the phone's contacts never do.
+     */
+    @Synchronized
+    fun merged(from: String, into: String) {
+        val all = prefs.getStringSet(KEY_MERGED, emptySet())!! + "$from>$into"
+        prefs.edit().putStringSet(KEY_MERGED, all).apply()
+    }
+
+    /**
+     * Forgets the merges noted when this push began, published or not worth publishing; one noted meanwhile, by a
+     * contact import running alongside, stays for the next push.
+     */
+    @Synchronized
+    private fun clearMerged(seen: Set<String>) {
+        val left = prefs.getStringSet(KEY_MERGED, emptySet())!! - seen
+        prefs.edit().apply { if (left.isEmpty()) remove(KEY_MERGED) else putStringSet(KEY_MERGED, left) }.apply()
+    }
+
+    /** The merges to publish: [from] deleted, with "into" saying who has their history now. */
+    private suspend fun mergesToPublish(st: SyncState, seen: Set<String>, now: Long): List<Op> =
+        seen.mapNotNull { pair ->
+            val from = pair.substringBefore('>')
+            val into = pair.substringAfter('>')
+            // Published only if the merge went through: the person is gone here and was synced before.
+            if (st.entities["p:$from"]?.deleted != null || dao.personByUid(from) != null || st.entities["p:$from"] == null) null
+            else Op(now, device, "p:$from", mapOf("into" to into), del = true)
+        }
+
+    /** Whether the phone still has a contact under this lookup key. Only reads the contacts. */
+    private fun contactExists(lookup: String): Boolean = runCatching {
+        ctx.contentResolver.query(
+            android.provider.ContactsContract.Contacts.CONTENT_URI, arrayOf(android.provider.ContactsContract.Contacts._ID),
+            "${android.provider.ContactsContract.Contacts.LOOKUP_KEY} = ?", arrayOf(lookup), null,
+        )?.use { it.count > 0 } == true
+    }.getOrDefault(false)
+
     private fun SyncEntity.str(field: String): String? = value(field) as? String
     private fun SyncEntity.num(field: String): Long = (value(field) as? Long) ?: 0
     private fun SyncEntity.flag(field: String): Boolean = value(field) == true
@@ -434,7 +478,34 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
             }
 
             "p" -> {
-                if (e.deleted != null) return
+                if (e.deleted != null) {
+                    // Another device merged this person into someone else: do the same here.
+                    // Whatever happens, no row here keeps this uid: sync never sends a deleted record again, so a
+                    // person left under it would quietly stop syncing.
+                    val row = dao.personByUid(uid) ?: return
+                    val intoUid = e.str("into")
+                    val into = intoUid?.let { dao.personByUid(it) }
+                    if (into == null) {
+                        // The person kept isn't here: this row becomes them, and takes what sync has for them.
+                        if (intoUid == null) { dao.setPersonUid(row.id, newUid()); return }
+                        dao.setPersonUid(row.id, intoUid)
+                        st.entities["p:$intoUid"]?.takeIf { it.deleted == null }?.let { materialize(st, "p:$intoUid", it) }
+                        return
+                    }
+                    if (into.id == row.id) return
+                    val mine = row.lookupKey?.takeIf { contactExists(it) }
+                    val theirs = into.lookupKey?.takeIf { contactExists(it) }
+                    // Two separate contacts on this phone: keep both, or the next contact import would only add this one
+                    // back. The one kept goes on syncing as a person of its own.
+                    if (mine != null && theirs != null && mine != theirs) { dao.setPersonUid(row.id, newUid()); return }
+                    // Numbers come from the phone's contact; with no contact here to bring them back, the person kept takes them.
+                    if (mine == null && theirs == null) dao.movePhones(row.id, into.id)
+                    dao.movePerson(row.id, into.id)
+                    // This phone's contact for them now belongs to the person kept, so it is not imported again as someone new.
+                    if (mine != null && theirs == null) dao.setLookup(into.id, mine)
+                    dao.recomputeLast(into.id)
+                    return
+                }
                 var row = dao.personByUid(uid)
                 val lookup = e.str("lookup")
                 if (row == null && lookup != null) {
@@ -665,5 +736,6 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
         private const val KEY_GH_SEEN = "gh_seen"
         private const val KEY_GH_LAST = "gh_last"
         private const val KEY_GH_FULL = "gh_full"
+        private const val KEY_MERGED = "sync_merged"
     }
 }

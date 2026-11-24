@@ -28,6 +28,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,12 +42,15 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
@@ -228,23 +233,26 @@ private val photoCache = LruCache<String, ImageBitmap>(300)
 fun rememberPhoto(uri: String?): ImageBitmap? {
     if (uri == null) return null
     val ctx = LocalContext.current.applicationContext
-    val photo by produceState(photoCache.get(uri), uri) {
-        if (value == null) {
-            value = withContext(Dispatchers.IO) {
+    // Kept per photo, not per place on screen: when a row or card is reused for someone else, the last
+    // person's photo must not stay in it.
+    val photo = remember(uri) { mutableStateOf(photoCache.get(uri)) }
+    LaunchedEffect(uri) {
+        if (photo.value == null) {
+            photo.value = withContext(Dispatchers.IO) {
                 runCatching {
                     ctx.contentResolver.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
                 }.getOrNull()
             }?.also { photoCache.put(uri, it) }
         }
     }
-    return photo
+    return photo.value
 }
 
 /** Contact photo, or initials when there is none, in the theme's rounded box: corners 30% of its size, so it keeps its shape while it grows or shrinks between screens. */
 @Composable
-fun Avatar(name: String, colorIndex: Int?, size: Dp = 44.dp, photo: String? = null, modifier: Modifier = Modifier) {
+fun Avatar(name: String, colorIndex: Int?, size: Dp = 44.dp, photo: String? = null, modifier: Modifier = Modifier, round: Boolean = false) {
     val (bg, fg) = tierColors(colorIndex)
-    val shape: Shape = RoundedCornerShape(percent = 30)
+    val shape: Shape = if (round) CircleShape else RoundedCornerShape(percent = 30)
     val bitmap = rememberPhoto(photo)
     Box(
         modifier
@@ -726,6 +734,39 @@ fun EmptyState(
     }
 }
 
+/**
+ * Rows chosen several at a time: a long-press starts, then taps add or remove. Each row reads only whether it is
+ * chosen and whether anyone is, so choosing one row redraws that row and the bar, not the whole list.
+ */
+@Stable
+class Selection<K>(initial: Collection<K> = emptyList()) {
+    private val chosen = mutableStateSetOf<K>().apply { addAll(initial) }
+    private val any = derivedStateOf { chosen.isNotEmpty() }
+    val active: Boolean get() = any.value
+    val keys: Set<K> get() = chosen
+    val size: Int get() = chosen.size
+    fun toggle(k: K) { if (!chosen.remove(k)) chosen.add(k) }
+    fun clear() = chosen.clear()
+    fun retain(ks: Collection<K>) { chosen.retainAll(ks.toSet()) }
+    fun setAll(ks: Collection<K>) { chosen.clear(); chosen.addAll(ks) }
+
+    /** How a row with key [k] takes part; [can] false for one that can't be chosen. */
+    @Composable
+    fun pick(k: K, can: Boolean = true): Pick {
+        val on by remember(k) { derivedStateOf { k in chosen } }
+        return Pick(on, active, if (can) ({ toggle(k) }) else null)
+    }
+}
+
+/** A [Selection] that lives through rotation; [K] must be something a Bundle holds, such as a Long or String. */
+@Composable
+fun <K : Any> rememberSelection(): Selection<K> =
+    rememberSaveable(saver = listSaver(save = { it.keys.toList() }, restore = { Selection(it) })) { Selection() }
+
+/** A row's part in a [Selection]: [on] when chosen, [choosing] while any row is; [toggle] null if it can't be chosen. */
+@Immutable
+class Pick(val on: Boolean, val choosing: Boolean, val toggle: (() -> Unit)?)
+
 @Composable
 fun SegRow(
     index: Int,
@@ -744,10 +785,31 @@ fun SegRow(
     onLongClick: (() -> Unit)? = null,
     /** How many lines [supporting] may take; Settings lets its explanations run in full. */
     supportingLines: Int = 2,
+    /** The row opens to show [below] when tapped, even if [below] is null while it is closed. */
+    opens: Boolean = false,
+    /** For a row that can be chosen with others: a long-press chooses it, taps do while choosing, and it shows a check. */
+    pick: Pick? = null,
 ) {
+    if (pick != null) {
+        val l = leading
+        return SegRow(
+            index = index, count = count,
+            onClick = if (pick.choosing) pick.toggle ?: {} else onClick,
+            leading = l?.let { { DoneAvatar(pick.on, label = "Selected") { it() } } },
+            headline = headline, supporting = supporting, supportingColor = supportingColor, supportingLead = supportingLead,
+            trailing = trailing, below = below, modifier = modifier,
+            color = if (pick.on) MaterialTheme.colorScheme.secondaryContainer else color,
+            onLongClick = pick.toggle ?: onLongClick, supportingLines = supportingLines, opens = opens,
+        )
+    }
+    // A row that opens takes taps on its header only: a ripple across the whole row is sized when it starts,
+    // so it hangs as a round blob over the part that opens.
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val headOnly = onClick != null && (opens || below != null)
+    val click = onClick?.let { Modifier.combinedClickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = it, onLongClick = onLongClick) } ?: Modifier
     val body: @Composable () -> Unit = {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 44.dp)) {
+        Column(if (headOnly) Modifier else Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = (if (headOnly) click.padding(horizontal = 14.dp, vertical = 10.dp) else Modifier).heightIn(min = 44.dp)) {
                 if (leading != null) {
                     leading()
                     Spacer(Modifier.width(12.dp))
@@ -766,12 +828,13 @@ fun SegRow(
                     trailing()
                 }
             }
-            if (below != null) below()
+            if (below != null) {
+                if (headOnly) Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) { below() } else below()
+            }
         }
     }
     // Pressing a row rounds it off and sinks it slightly, as on the desktop page; when rows come and go,
     // the corners of the ones next to them follow instead of jumping.
-    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Dp>()
     val top by animateDpAsState(if (pressed || index == 0) Corner.lgPlus else Corner.xs, spatial, label = "top")
@@ -784,8 +847,7 @@ fun SegRow(
     val shape = segShape(top, bottom)
     Surface(
         color = color, shape = shape, content = body,
-        modifier = if (onClick == null) outer else outer.clip(shape)
-            .combinedClickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onClick, onLongClick = onLongClick),
+        modifier = if (onClick == null) outer else outer.clip(shape).then(if (headOnly) Modifier else click),
     )
 }
 
@@ -847,90 +909,115 @@ fun PersonPickerDialog(
     }
     val added = remember { mutableStateListOf<String>() }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(Corner.xl), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Column(Modifier.padding(20.dp)) {
-                Text(title, style = MaterialTheme.typography.headlineSmallEmphasized)
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = added.isNotEmpty(),
-                    enter = androidx.compose.animation.expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + androidx.compose.animation.fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
-                ) {
-                    val pop = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-                    val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-                    androidx.compose.animation.AnimatedContent(
-                        targetState = added.size,
-                        transitionSpec = {
-                            (androidx.compose.animation.scaleIn(pop, initialScale = 0.6f) +
-                                androidx.compose.animation.fadeIn(fade)) togetherWith androidx.compose.animation.fadeOut(fade)
+    val now = remember { System.currentTimeMillis() }
+    val tierById = remember(tiers) { tiers.associateBy { it.id } }
+    // Full screen and laid out like a search on People: a title bar, the matches as cards, and the
+    // search floating along the bottom, above the keyboard and under your thumb.
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        // The dialog has its own window; give its status bar icons the right shade for the surface behind them.
+        val view = androidx.compose.ui.platform.LocalView.current
+        val lightBars = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+        SideEffect {
+            (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
+                androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = lightBars
+            }
+        }
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            Box(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize()) {
+                    MediumFlexibleTopAppBar(
+                        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        subtitle = {
+                            val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                            val pop = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+                            androidx.compose.animation.AnimatedContent(
+                                added.size,
+                                transitionSpec = {
+                                    (androidx.compose.animation.fadeIn(fade) + androidx.compose.animation.scaleIn(pop, initialScale = 0.8f)) togetherWith
+                                        androidx.compose.animation.fadeOut(fade)
+                                },
+                                label = "added",
+                            ) { n ->
+                                if (n == 0) Text(dev.pcrm.data.peopleCount(people.size))
+                                else Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(androidx.compose.material.icons.Icons.Default.Check, contentDescription = null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Added ${added[n - 1]}" + if (n > 1) " · $n so far" else "", maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
                         },
-                        label = "added",
-                    ) { n ->
-                        if (n == 0) return@AnimatedContent
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            shape = RoundedCornerShape(50), modifier = Modifier.padding(top = 10.dp),
-                        ) {
-                            Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(androidx.compose.material.icons.Icons.Default.Check, contentDescription = null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    "Added ${added[n - 1]}" + if (n > 1) " · $n so far" else "",
-                                    style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        navigationIcon = {
+                            IconButton(shapes = IconButtonDefaults.shapes(), onClick = onDismiss) {
+                                Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                            }
+                        },
+                        actions = {
+                            if (many && added.isNotEmpty()) Button(shapes = ButtonDefaults.shapes(), onClick = onDismiss, modifier = Modifier.padding(end = 8.dp)) { Text("Done") }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                    )
+                    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val extraShown = extra(q)
+                        if (shown.isEmpty() && !extraShown) EmptyState(
+                            Icons.Default.Search, "No one matches", "Try part of a name or a nickname.",
+                            shape = MaterialShapes.Clover4Leaf,
+                        )
+                    }
+                    // Whoever is waiting on you, then everyone else, most picked first.
+                    val groups = remember(shown, waiting) {
+                        val (w, rest) = shown.partition { it.id in waiting }
+                        listOf("Waiting on you" to w, (if (w.isEmpty()) "" else "Everyone") to rest).filter { it.second.isNotEmpty() }
+                    }
+                    LazyColumn(
+                        Modifier
+                            .weight(1f)
+                            .imePadding(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
+                    ) {
+                        groups.forEach { (header, group) ->
+                            if (header.isNotEmpty()) stickyHeader(key = "h$header") { PinnedHeader(header, if (header == "Waiting on you") group.size else null) }
+                            itemsIndexed(group, key = { _, p -> p.id }) { i, p ->
+                                val tier = p.tierId?.let { tierById[it] }
+                                SegRow(
+                                    index = i, count = group.size,
+                                    modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
+                                    onClick = {
+                                        if (many) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                            added += firstName(p.name)
+                                            q = ""
+                                        }
+                                        settings.picked(p.id)
+                                        onPick(p)
+                                    },
+                                    leading = { Avatar(p.name, tier?.color, photo = p.photoUri) },
+                                    headline = p.name,
+                                    supporting = listOfNotNull(
+                                        p.nickname.ifBlank { null },
+                                    ).plus(personSummary(p, tier, now)).joinToString(" · "),
                                 )
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                LazyColumn(Modifier.heightIn(max = 380.dp)) {
-                    items(shown, key = { it.id }) { p ->
-                        val tier = tiers.firstOrNull { it.id == p.tierId }
-                        Surface(
-                            onClick = {
-                                if (many) {
-                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
-                                    added += firstName(p.name)
-                                    q = ""
-                                }
-                                settings.picked(p.id)
-                                onPick(p)
-                            },
-                            color = Color.Transparent, shape = RoundedCornerShape(Corner.md), modifier = Modifier.animateItem(),
-                        ) {
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 52.dp)
-                                    .padding(horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Avatar(p.name, tier?.color, 36.dp, photo = p.photoUri)
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    val sub = listOfNotNull(
-                                        "Waiting on you".takeIf { p.id in waiting }, p.nickname.ifBlank { null },
-                                    ).joinToString(" · ")
-                                    if (sub.isNotEmpty()) Text(
-                                        sub, style = MaterialTheme.typography.bodySmall,
-                                        color = if (p.id in waiting) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (tier != null) TierChip(tier)
-                            }
-                        }
-                    }
-                }
-                val extraShown = extra(q)
-                if (shown.isEmpty() && !extraShown) Text("No one matches.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                // The search sits at the bottom, under your thumb, as on People.
-                Spacer(Modifier.height(12.dp))
                 // Focused on opening, so the keyboard is up and you can type a name straight away.
                 val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-                SearchPill(q, { q = it }, hint, Modifier.fillMaxWidth().focusRequester(focus), container = MaterialTheme.colorScheme.surfaceContainerHighest)
-                LaunchedEffect(Unit) { focus.requestFocus() }
-                TextButton(shapes = ButtonDefaults.shapes(), onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text(if (many && added.isNotEmpty()) "Done" else "Cancel") }
+                val (bg, fg) = pillColors(false)
+                Surface(
+                    shape = CircleShape, shadowElevation = 6.dp, color = bg, contentColor = fg,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(16.dp)
+                        .fillMaxWidth(),
+                ) {
+                    SearchPill(q, { q = it }, hint, Modifier.fillMaxWidth().focusRequester(focus), container = Color.Transparent)
+                }
+                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
             }
         }
     }
@@ -1005,6 +1092,10 @@ fun age(at: Long, now: Long): String {
 fun contactedLine(p: Person, now: Long, lower: Boolean = false): String =
     (if (p.lastContactAt == null) "Not contacted yet" else "Last contacted ${lastContacted(p, now)}")
         .let { if (lower) it.replaceFirstChar(Char::lowercase) else it }
+
+/** Under a person's name in lists: their tier (or Skipped) and when you last talked. */
+fun personSummary(p: Person, tier: Tier?, now: Long): List<String> =
+    listOfNotNull(tier?.name ?: if (p.skipped) "Skipped" else null, if (p.lastContactAt == null) "not contacted yet" else "talked ${lastContacted(p, now)}")
 
 fun lastContacted(p: Person, now: Long): String =
     p.lastContactAt?.let { if (now - it < 60_000) "just now" else "${age(it, now)} ago" } ?: "never"

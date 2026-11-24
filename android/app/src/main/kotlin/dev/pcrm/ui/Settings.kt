@@ -12,12 +12,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -126,6 +128,14 @@ fun SettingsScreen(vm: AppViewModel) {
                 )
             }
 
+            SectionTitle("Detection")
+            SegRow(supportingLines = Int.MAX_VALUE,
+                index = 0, count = 1, headline = "Detect messages",
+                supporting = if (vm.settings.detectMessages.value) "SMS, WhatsApp and Instagram messages are logged by themselves"
+                else "Off: only calls are logged by themselves, from the phone, WhatsApp and Instagram",
+                trailing = { HapticSwitch(checked = vm.settings.detectMessages.value, onCheckedChange = { vm.settings.detectMessages.value = it }) },
+            )
+
             SectionTitle("Home")
             SegRow(supportingLines = Int.MAX_VALUE, 
                 index = 0, count = 1, headline = "Only people in a tier",
@@ -133,12 +143,11 @@ fun SettingsScreen(vm: AppViewModel) {
                 trailing = { HapticSwitch(checked = vm.settings.tieredOnly.value, onCheckedChange = { vm.settings.tieredOnly.value = it }) },
             )
 
-            SectionTitle("Swipe on Home")
-            SwipeSetting(0, "Swipe right", vm.settings.swipeRight.value) { vm.settings.swipeRight.value = it }
-            SwipeSetting(1, "Swipe left", vm.settings.swipeLeft.value) { vm.settings.swipeLeft.value = it }
-            SegRow(supportingLines = Int.MAX_VALUE, 
-                index = 2, count = 3, headline = "How far to swipe",
-                supporting = "Plans you are asked about always swipe right for Yes and left for No",
+            SectionTitle("Swipes")
+            dev.pcrm.SwipeSpot.entries.forEachIndexed { i, spot -> SwipeSetting(vm, spot, i, dev.pcrm.SwipeSpot.entries.size + 1) }
+            SegRow(supportingLines = Int.MAX_VALUE,
+                index = dev.pcrm.SwipeSpot.entries.size, count = dev.pcrm.SwipeSpot.entries.size + 1, headline = "How far to swipe",
+                supporting = "For every row above, and the Due soon cards",
                 below = {
                     Spacer(Modifier.height(8.dp))
                     Connected(dev.pcrm.SwipeDistance.entries.map { it.label }, vm.settings.swipeDistance.value.ordinal, { vm.settings.swipeDistance.value = dev.pcrm.SwipeDistance.entries[it] })
@@ -383,21 +392,53 @@ private fun GitHubDialog(vm: AppViewModel, current: String, close: () -> Unit) {
     )
 }
 
+/** One kind of row: what swiping it each way does. Tap to open the choices for both ways. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun SwipeSetting(index: Int, title: String, current: dev.pcrm.SwipeAction, onPick: (dev.pcrm.SwipeAction) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        SegRow(supportingLines = Int.MAX_VALUE, index = index, count = 3, headline = title, supporting = current.label, onClick = { open = true })
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = androidx.compose.foundation.shape.RoundedCornerShape(Corner.lg)) {
-            dev.pcrm.SwipeAction.entries.forEach { a ->
-                DropdownMenuItem(
-                    text = { Text(a.label) },
-                    onClick = { open = false; onPick(a) },
-                    trailingIcon = if (a == current) ({ Icon(androidx.compose.material.icons.Icons.Default.Done, contentDescription = "Selected") }) else null,
-                )
-            }
-        }
+private fun SwipeSetting(vm: dev.pcrm.AppViewModel, spot: dev.pcrm.SwipeSpot, index: Int, count: Int) {
+    var open by rememberSaveable(spot) { mutableStateOf(false) }
+    val tiers by vm.tiers.collectAsState()
+    val (right, left) = vm.settings.swipes.getValue(spot)
+    val (tierR, tierL) = vm.settings.sortTier
+    fun name(a: dev.pcrm.SwipeAction, tier: String) = when (a) {
+        dev.pcrm.SwipeAction.OFF -> "nothing"
+        dev.pcrm.SwipeAction.SUGGESTED -> "suggested tier"
+        dev.pcrm.SwipeAction.TIER -> tiers.firstOrNull { it.uid == tier }?.name ?: "a tier (pick one)"
+        else -> a.short
     }
+    SegRow(
+        index = index, count = count, headline = spot.title, onClick = { open = !open }, supportingLines = 2, opens = true,
+        supporting = "Right: ${name(right.value, tierR.value)} · Left: ${name(left.value, tierL.value)}",
+        trailing = {
+            val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "turn")
+            Icon(androidx.compose.material.icons.Icons.Default.ExpandMore, contentDescription = if (open) "Close" else "Change", modifier = Modifier.graphicsLayer { rotationZ = turn })
+        },
+        below = if (open) {
+            {
+                listOf(Triple("Swipe right", right, tierR), Triple("Swipe left", left, tierL)).forEachIndexed { n, (title, pref, tier) ->
+                    Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = if (n == 0) 0.dp else 10.dp, bottom = 2.dp))
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        spot.actions.forEach { a ->
+                            FilterChip(
+                                selected = pref.value == a, onClick = { pref.value = a; if (a == dev.pcrm.SwipeAction.TIER && tiers.none { it.uid == tier.value }) tiers.firstOrNull()?.let { tier.value = it.uid } },
+                                label = { Text(when (a) { dev.pcrm.SwipeAction.SUGGESTED -> "Suggested tier"; dev.pcrm.SwipeAction.TIER -> "A tier…"; else -> a.short }) },
+                            )
+                        }
+                    }
+                    // "A tier": which one.
+                    if (pref.value == dev.pcrm.SwipeAction.TIER) androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        tiers.forEach { t ->
+                            val (bg, fg) = tierColors(t.color)
+                            FilterChip(
+                                selected = tier.value == t.uid, onClick = { tier.value = t.uid }, label = { Text(t.name) },
+                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = bg, selectedLabelColor = fg),
+                            )
+                        }
+                    }
+                }
+            }
+        } else null,
+    )
 }
 
 /** A note under a group of settings: small, quiet and set in a little from the rows. */

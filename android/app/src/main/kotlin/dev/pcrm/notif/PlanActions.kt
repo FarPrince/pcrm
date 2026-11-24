@@ -23,7 +23,7 @@ class PlanActions : BroadcastReceiver() {
             try {
                 val repo = Repo.get(ctx)
                 val first = ids.firstOrNull()?.let { repo.dao.planNow(it) }
-                ids.forEach { repo.closePlan(it, happened) }
+                repo.closePlans(ids.toList(), happened)
                 // The person picked for an unclear name, at the event's time.
                 val q = dev.pcrm.data.EventAsks.all(ctx)[key]
                 if (happened && also > 0) {

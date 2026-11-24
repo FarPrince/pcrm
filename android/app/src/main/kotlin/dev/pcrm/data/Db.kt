@@ -8,6 +8,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
@@ -95,6 +96,50 @@ interface PcrmDao {
 
     @Query("UPDATE Person SET uid = :uid WHERE id = :id")
     suspend fun setPersonUid(id: Long, uid: String)
+
+    @Query("UPDATE Person SET lookupKey = :key WHERE id = :id")
+    suspend fun setLookup(id: Long, key: String?)
+
+    // Merging a second copy of someone into the first: everything that points at [from] moves to [into].
+    @Query("UPDATE Phone SET personId = :into WHERE personId = :from AND suffix NOT IN (SELECT suffix FROM Phone WHERE personId = :into)")
+    suspend fun movePhones(from: Long, into: Long)
+
+    @Query("UPDATE Interaction SET personId = :into WHERE personId = :from")
+    suspend fun moveInteractions(from: Long, into: Long)
+
+    @Query("UPDATE Plan SET personId = :into WHERE personId = :from")
+    suspend fun movePlans(from: Long, into: Long)
+
+    @Query("UPDATE Nudge SET personId = :into WHERE personId = :from")
+    suspend fun moveNudges(from: Long, into: Long)
+
+    @Query("UPDATE Account SET personId = :into WHERE personId = :from")
+    suspend fun moveAccounts(from: Long, into: Long)
+
+    @Query("UPDATE OR IGNORE PendingMark SET personId = :into WHERE personId = :from")
+    suspend fun moveMarks(from: Long, into: Long)
+
+    @Query("DELETE FROM PendingMark WHERE personId = :personId")
+    suspend fun deleteMarks(personId: Long)
+
+    @Query("DELETE FROM Person WHERE id = :id")
+    suspend fun deletePerson(id: Long)
+
+    /**
+     * Folds the rows of person [from] into [into] and removes [from]: every table in [PERSON_TABLES] is handled here,
+     * and a test fails if a table with a personId column is added without being listed.
+     */
+    @Transaction
+    suspend fun movePerson(from: Long, into: Long) {
+        moveInteractions(from, into)
+        movePlans(from, into)
+        moveNudges(from, into)
+        moveAccounts(from, into)
+        moveMarks(from, into)
+        deleteMarks(from) // the ones [into] already had its own of
+        deletePhones(from) // numbers come from the phone's contact, which now belongs to [into]
+        deletePerson(from)
+    }
 
     /** Last-contact fields always follow the newest contact (outgoing, or an answered call), so they survive undo, delete and sync. */
     @Query(
@@ -336,6 +381,9 @@ interface PcrmDao {
     @Query("SELECT COUNT(*) FROM Outbox")
     suspend fun outboxCount(): Int
 }
+
+/** The tables that point at a person, all handled by [PcrmDao.movePerson]. */
+internal val PERSON_TABLES = setOf("Interaction", "Plan", "Nudge", "Account", "PendingMark", "Phone")
 
 @Database(
     entities = [Person::class, Phone::class, Tier::class, Interaction::class, Account::class, PendingMark::class, SyncRow::class, Outbox::class, Plan::class, Nudge::class],

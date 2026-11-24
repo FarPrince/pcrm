@@ -51,6 +51,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.ScrollState
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -551,6 +560,7 @@ fun LogSheet(vm: AppViewModel, target: LogTarget, quick: Boolean = false, onClos
     val allPhones by vm.phones.collectAsState()
     val now by vm.now.collectAsState()
     val undo by vm.undo.collectAsState()
+    val latest by vm.latest.collectAsState()
     var personId by remember(target) { mutableStateOf(target.personId) }
     var channel by remember(target) { mutableIntStateOf(logChannels.indexOf(target.channel ?: if (target.toReply) Channel.SMS else Channel.CALL).coerceAtLeast(0)) }
     var whenIdx by remember(target) { mutableIntStateOf(0) }
@@ -687,15 +697,26 @@ fun LogSheet(vm: AppViewModel, target: LogTarget, quick: Boolean = false, onClos
                     onClick = {
                         val t = System.currentTimeMillis()
                         val day = pickedDay
-                        val at = when {
+                        val guess = when {
                             whenIdx == 0 -> t
                             whenIdx == 1 -> t - 3 * 60 * 60 * 1000
                             whenIdx == 2 -> t - DAY_MS
                             day == null || day == java.time.LocalDate.now() -> t
                             else -> minOf(t, noon(day))
                         }
+                        // The time above is only a guess within that day. If they called or wrote later that same day,
+                        // you are logging your answer to it, so their call or text back is cleared too.
+                        val zone = java.time.ZoneId.systemDefault()
+                        val dayOf = java.time.Instant.ofEpochMilli(guess).atZone(zone).toLocalDate()
+                        val dayEnd = minOf(t, dayOf.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
+                        val l = latest[person.id]
+                        fun inDay(at: Long?) = at != null && at in guess until dayEnd
+                        val answers = listOfNotNull(
+                            dev.pcrm.data.PendingKind.CALL_BACK.takeIf { inDay(l?.lastMissed) },
+                            dev.pcrm.data.PendingKind.TEXT_BACK.takeIf { inDay(l?.lastTextIn) },
+                        )
                         if (mode == 1) vm.logContact(person.id, logChannels[channel], t, direction = Direction.IN)
-                        else vm.logContact(person.id, logChannels[channel], at, done = target.done)
+                        else vm.logContact(person.id, logChannels[channel], guess, done = target.done, answers = answers)
                         if (quick) logged = true else onClose()
                     },
                     modifier = Modifier
@@ -1057,6 +1078,7 @@ fun TierEditorScreen(vm: AppViewModel, tierId: Long) {
 /** Sorting people into tiers: one tap on a tier, or Skip for someone you do not want to keep up with. */
 @Composable
 fun AssignScreen(vm: AppViewModel) {
+    val ctx = LocalContext.current
     val people by vm.people.collectAsState()
     val tiers by vm.tiers.collectAsState()
     val latest by vm.latest.collectAsState()
@@ -1086,28 +1108,42 @@ fun AssignScreen(vm: AppViewModel) {
                 val last = activity(p)
                 val gap = gaps[p.id]
                 val suggested = suggestTier(gap, tiers)
-                SegRow(
-                    index = i, count = shown.size, onClick = { vm.open(Screen.Contact(p.id)) }, modifier = Modifier.animateItem(),
+                // What swiping each way does is set in Settings: by default right takes the suggested tier, left skips.
+                fun swipe(a: dev.pcrm.SwipeAction, tierUid: String): Swipe? {
+                    val picked = tiers.firstOrNull { it.uid == tierUid }
+                    val t = when (a) { dev.pcrm.SwipeAction.SUGGESTED -> suggested; dev.pcrm.SwipeAction.TIER -> picked; else -> null }
+                    return swipeOn(vm, ctx, a, SwipeTarget(p.id, p, sorting = true, suggested = suggested, picked = picked), label = t?.name ?: a.short)
+                }
+                val (r, l) = vm.swipes(dev.pcrm.SwipeSpot.SORT)
+                SwipeRow(i, shown.size, start = swipe(r, vm.settings.sortTier.first.value), end = swipe(l, vm.settings.sortTier.second.value), modifier = Modifier.animateItem(), distance = vm.settings.swipeDistance.value.fraction) { SegRow(
+                    index = i, count = shown.size, onClick = { vm.open(Screen.Contact(p.id)) },
                     leading = { Avatar(p.name, null, photo = p.photoUri) }, headline = p.name,
                     supporting = (if (last > 0) "In touch ${age(last, now)} ago" else "No calls or messages seen") +
                         (if (gap != null) " · about every ${if (gap == 1) "day" else "$gap days"}" else "") + (suggested?.let { " · suggests ${it.name}" } ?: ""),
-                    trailing = { TextButton(shapes = ButtonDefaults.shapes(), onClick = { vm.skip(p) }) { Text("Skip") } },
                     below = {
+                        // The pills run edge to edge of the card and fade out where more are hidden, instead of
+                        // being cut off by the row's padding.
+                        val scroll = rememberScrollState()
                         Row(
                             Modifier
                                 .padding(top = 6.dp)
-                                .horizontalScroll(rememberScrollState()),
+                                .bleed(14.dp)
+                                .edgeFade(scroll, 24.dp)
+                                .horizontalScroll(scroll)
+                                .padding(horizontal = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            // The suggested tier comes first and is marked with a tick.
-                            (listOfNotNull(suggested) + tiers.filter { it.id != suggested?.id }).forEach { t ->
+                            // Tiers stay in the same order on every row; the suggested one is ticked and outlined in place.
+                            tiers.forEach { t ->
                                 val (bg, fg) = tierColors(t.color)
-                                Button(shapes = ButtonDefaults.shapes(), 
+                                val isSuggested = t.id == suggested?.id
+                                Button(shapes = ButtonDefaults.shapes(),
                                     onClick = { vm.setTier(p, t.id, t.name) },
                                     colors = ButtonDefaults.buttonColors(containerColor = bg, contentColor = fg),
+                                    border = if (isSuggested) androidx.compose.foundation.BorderStroke(2.dp, fg) else null,
                                     contentPadding = PaddingValues(horizontal = 14.dp),
                                 ) {
-                                    if (t.id == suggested?.id) {
+                                    if (isSuggested) {
                                         Icon(Icons.Default.Check, contentDescription = "Suggested", modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
                                     }
@@ -1116,7 +1152,7 @@ fun AssignScreen(vm: AppViewModel) {
                             }
                         }
                     },
-                )
+                ) }
             }
             if (skipped.isNotEmpty()) {
                 item {
@@ -1141,3 +1177,25 @@ fun AssignScreen(vm: AppViewModel) {
 /** Noon on [day], as the time a contact on that day is logged at. */
 private fun noon(day: java.time.LocalDate): Long =
     day.atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+/** Widens this element by [by] on each side, so it can reach past its parent's padding to the card edge. */
+private fun Modifier.bleed(by: Dp) = layout { m, c ->
+    val extra = (by * 2).roundToPx()
+    val p = m.measure(c.copy(minWidth = c.minWidth + extra, maxWidth = c.maxWidth + extra))
+    layout(p.width - extra, p.height) { p.place(-extra / 2, 0) }
+}
+
+/** Fades the start or end out while there is more to scroll that way. */
+private fun Modifier.edgeFade(scroll: ScrollState, width: Dp) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val w = width.toPx()
+        if (scroll.value > 0) drawRect(
+            Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = w),
+            size = Size(w, size.height), blendMode = BlendMode.DstIn,
+        )
+        if (scroll.value < scroll.maxValue) drawRect(
+            Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - w, endX = size.width),
+            topLeft = Offset(size.width - w, 0f), size = Size(w, size.height), blendMode = BlendMode.DstIn,
+        )
+    }

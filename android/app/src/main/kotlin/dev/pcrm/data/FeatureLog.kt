@@ -59,7 +59,6 @@ object FeatureLog {
             val line = "${System.currentTimeMillis()}\t${feature.name}\t${text.replace('\n', ' ').replace('\t', ' ')}"
             val lines = (if (f.exists()) f.readLines() else emptyList()) + line
             f.writeText(lines.takeLast(MAX_LINES).joinToString("\n", postfix = "\n"))
-            android.util.Log.i("PCRM", "${feature.name}: $text")
         }
         _version.value++
     }

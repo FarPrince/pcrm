@@ -8,12 +8,11 @@ import android.net.Uri
 import dev.pcrm.data.PendingItem
 import dev.pcrm.data.PendingKind
 import dev.pcrm.data.Repo
+import dev.pcrm.data.snoozeAt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.LocalTime
-import java.time.ZoneId
 
 /** Snooze, pressed on an overdue notification: the reminder comes back tomorrow at nine. */
 class ReminderActions : BroadcastReceiver() {
@@ -21,7 +20,7 @@ class ReminderActions : BroadcastReceiver() {
         val personId = intent.getLongExtra(PERSON, 0).takeIf { it > 0 } ?: return
         val kind = PendingKind.entries.firstOrNull { it.name == intent.getStringExtra(KIND) } ?: return
         val ref = intent.getStringExtra(REF).orEmpty()
-        val until = LocalDate.now().plusDays(1).atTime(LocalTime.of(9, 0)).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val until = snoozeAt(LocalDate.now().plusDays(1))
         val done = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
