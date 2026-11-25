@@ -308,11 +308,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         personId: Long, channel: Channel, at: Long, source: Source, direction: Direction, done: PendingItem?, answers: List<dev.pcrm.data.PendingKind>,
     ) {
         repo.logContact(personId, channel, at, source, direction)
-        Reminders.clearOverdue(getApplication(), personId)
         // A birthday or date reminder is cleared only now that the contact is really logged.
         val now = System.currentTimeMillis()
         if (done != null) repo.dismiss(done.person.id, done.kind, done.ref, now)
         answers.forEach { repo.dismiss(personId, it, "", now) }
+        Reminders.refreshMorning(getApplication())
     }
 
     fun performUndo(token: UndoToken) = viewModelScope.launch(Dispatchers.IO) {
@@ -374,7 +374,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val rest = items.map { it.person.id }.distinct() - plans.map { it.personId }.toSet()
         val tokens = fromPlans + rest.mapNotNull { id -> repo.logContact(id, channel, now, Source.MANUAL) }
         val marks = items.filter { it.date != null }.map { repo.dismiss(it.person.id, it.kind, it.ref, now) }
-        tokens.forEach { Reminders.clearOverdue(getApplication(), it.personId) }
+        if (tokens.isNotEmpty()) Reminders.refreshMorning(getApplication())
         tokens.lastOrNull()?.let { clearUndo(it) }
         notice = Notice("Logged ${dev.pcrm.data.peopleCount(tokens.size)} · ${channel.label}", long = true) {
             viewModelScope.launch(Dispatchers.IO) { tokens.forEach { repo.undo(it) }; repo.restoreAll(marks); plans.forEach { repo.reopenPlan(it.id) } }

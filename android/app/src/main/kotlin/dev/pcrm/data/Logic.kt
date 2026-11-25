@@ -795,3 +795,47 @@ fun burstLabel(dirs: List<Direction>, single: String): String {
 
 /** When a snooze to [day] ends: nine in the morning. */
 fun snoozeAt(day: LocalDate, zone: ZoneId = ZoneId.systemDefault()): Long = day.atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+
+/** The one morning notification: a title, its lines, and the overdue people its Snooze button puts off. */
+data class Morning(val title: String, val lines: List<String>, val overdue: List<PendingItem>, val dates: List<PendingItem>)
+
+/**
+ * What the morning notification says, from what is pending: birthdays and dates today, who to call or text back,
+ * plans to confirm and the people in a tier who are most overdue, each kind on one line. Null when nothing waits.
+ * Dates and overdue people are only for people in a tier. [dates], [waiting] (call and text back, plans) and
+ * [overdue] pick which parts it has; each is a switch in Settings.
+ */
+fun morning(
+    pending: List<PendingItem>, tiers: Map<Long, Tier>, now: Long,
+    dates: Boolean = true, waiting: Boolean = true, overdue: Boolean = true,
+): Morning? {
+    fun names(items: List<PendingItem>, max: Int = 3): String {
+        val all = items.map { it.person.name }.distinct()
+        return all.take(max).joinToString(", ") + if (all.size > max) " +${all.size - max}" else ""
+    }
+    val today = if (!dates) emptyList() else pending.filter { it.date?.days == 0 && it.person.tierId != null }
+    val callBack = if (!waiting) emptyList() else pending.filter { it.kind == PendingKind.CALL_BACK }
+    val textBack = if (!waiting) emptyList() else pending.filter { it.kind == PendingKind.TEXT_BACK }
+    val plans = if (!waiting) 0 else pending.count { it.kind == PendingKind.PLAN }
+    val late = if (!overdue) emptyList() else pending.filter { it.kind == PendingKind.REACH_OUT && it.person.tierId != null }
+        .map { it to daysLate(it.person, tiers[it.person.tierId], now) }
+        .filter { it.second > 0 }
+        .sortedByDescending { it.second }
+    val lines = buildList {
+        today.forEach { add("${it.person.name} · ${dateLine(it.date!!)}") }
+        if (callBack.isNotEmpty()) add("Call back: " + names(callBack))
+        if (textBack.isNotEmpty()) add("Text back: " + names(textBack))
+        if (late.isNotEmpty()) add("Overdue: " + late.take(3).joinToString(", ") { (item, d) -> "${item.person.name} (${if (d == 1) "1 day" else "$d days"})" } +
+            if (late.size > 3) " +${late.size - 3}" else "")
+        if (plans > 0) add(if (plans == 1) "1 plan to confirm" else "$plans plans to confirm")
+    }
+    if (lines.isEmpty()) return null
+    val people = (today + callBack + textBack + late.map { it.first }).map { it.person.id }.distinct().size
+    val title = when {
+        people == 0 -> lines.first()
+        today.size == 1 && people == 1 -> "${today[0].person.name}: ${dateLine(today[0].date!!).replaceFirstChar { it.lowercase() }}"
+        people == 1 -> "1 person waiting on you"
+        else -> "$people people waiting on you"
+    }
+    return Morning(title, lines, late.map { it.first }, today)
+}

@@ -24,6 +24,7 @@ import json
 import os
 import re
 import secrets
+import signal
 import subprocess
 import sys
 import threading
@@ -125,6 +126,28 @@ def unseal(master: bytes, blob: bytes) -> bytes:
     return zlib.decompress(_ctr(master, head[5:13], head[13:]))
 
 
+def run_git(args, timeout=120):
+    """Runs git without ever asking for a login. An expired or missing login fails at once with git's error,
+    which the page shows, instead of opening a window: GIT_TERMINAL_PROMPT stops the terminal prompt, and the
+    empty askpass settings stop the desktop's graphical one (ksshaskpass on KDE). git runs in a process group of
+    its own, so a timeout ends it together with any helper it started, not git alone."""
+    env = {k: v for k, v in os.environ.items() if k not in ("SSH_ASKPASS", "GIT_ASKPASS", "SSH_ASKPASS_REQUIRE")}
+    env.update(GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="true", SSH_ASKPASS="true", GCM_INTERACTIVE="never")
+    with subprocess.Popen(["git", "-c", "credential.interactive=never", "-c", "core.askPass=true", *args],
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True,
+                          env=env, start_new_session=True) as p:
+        try:
+            out, err = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            p.communicate()
+            raise
+    return subprocess.CompletedProcess(p.args, p.returncode, out, err)
+
+
 class GitHub:
     """A local clone of the private repository. Each device adds files changes/<device>/<time>.bin and never edits one."""
 
@@ -142,9 +165,7 @@ class GitHub:
         self.wake = threading.Event()
 
     def git(self, *args, check=True):
-        env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
-        p = subprocess.run(["git", "-C", str(self.dir), "-c", "user.name=PCRM", "-c", "user.email=pcrm@localhost", *args],
-                           capture_output=True, text=True, env=env, timeout=120)
+        p = run_git(["-C", str(self.dir), "-c", "user.name=PCRM", "-c", "user.email=pcrm@localhost", *args])
         if check and p.returncode != 0:
             raise RuntimeError((p.stderr or p.stdout).strip().splitlines()[-1] if (p.stderr or p.stdout).strip() else "git failed")
         return p
@@ -152,8 +173,7 @@ class GitHub:
     def prepare(self):
         if not (self.dir / ".git").exists():
             self.dir.parent.mkdir(parents=True, exist_ok=True)
-            p = subprocess.run(["git", "clone", "--quiet", self.remote, str(self.dir)], capture_output=True, text=True,
-                               env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+            p = run_git(["clone", "--quiet", self.remote, str(self.dir)])
             if p.returncode != 0:
                 raise RuntimeError(p.stderr.strip() or "git clone failed")
         self.pull()

@@ -2,6 +2,10 @@ package dev.pcrm
 
 import dev.pcrm.data.Channel
 import dev.pcrm.data.igHandleOf
+import dev.pcrm.data.morning
+import dev.pcrm.data.PendingItem
+import dev.pcrm.data.DateEntry
+import dev.pcrm.data.Upcoming
 import dev.pcrm.data.Direction
 import dev.pcrm.data.bursts
 import dev.pcrm.data.burstLabel
@@ -250,5 +254,41 @@ class LogicTest {
         assertEquals("hana_k99", igHandleOf("@hana_k99"))
         assertEquals("hana.k", igHandleOf("Hana Kim (@hana.k)"))
         assertEquals(null, igHandleOf("Hana Kim"))
+    }
+
+    @Test
+    fun morningSummaryIsOneNotificationWithALinePerKind() {
+        val tiers = mapOf(1L to weekly)
+        val hana = person(1, "Hana Sato", 20)
+        val omar = person(2, "Omar Khan", 9)
+        val sam = person(3, "Sam Lee", 3)
+        val loose = person(4, "No Tier", 50, tier = null)
+        val birthday = Upcoming(DateEntry("Birthday", "1994-11-25", isBirthday = true), java.time.LocalDate.of(2026, 11, 25), 0, 32)
+        val pending = listOf(
+            PendingItem(hana, PendingKind.REACH_OUT, 0),
+            PendingItem(omar, PendingKind.REACH_OUT, 0),
+            PendingItem(sam, PendingKind.CALL_BACK, now - DAY_MS, Channel.CALL),
+            PendingItem(sam, PendingKind.BIRTHDAY, 0, date = birthday),
+            PendingItem(loose, PendingKind.REACH_OUT, 0),
+            PendingItem(loose, PendingKind.BIRTHDAY, 0, date = birthday),
+        )
+        val m = morning(pending, tiers, now)!!
+        assertEquals("3 people waiting on you", m.title)
+        assertEquals(
+            listOf("Sam Lee · Turns 32 today", "Call back: Sam Lee", "Overdue: Hana Sato (13 days), Omar Khan (2 days)"),
+            m.lines,
+        )
+        assertEquals(listOf(1L, 2L), m.overdue.map { it.person.id })
+
+        val only = morning(listOf(PendingItem(sam, PendingKind.BIRTHDAY, 0, date = birthday)), tiers, now)!!
+        assertEquals("Sam Lee: turns 32 today", only.title)
+        assertEquals(null, morning(emptyList(), tiers, now))
+        // Each part has its own switch: summary off, birthdays and overdue on.
+        assertEquals(
+            listOf("Sam Lee · Turns 32 today", "Overdue: Hana Sato (13 days), Omar Khan (2 days)"),
+            morning(pending, tiers, now, waiting = false)!!.lines,
+        )
+        assertEquals(null, morning(pending, tiers, now, dates = false, waiting = false, overdue = false))
+        assertEquals(null, morning(listOf(PendingItem(loose, PendingKind.REACH_OUT, 0)), tiers, now))
     }
 }

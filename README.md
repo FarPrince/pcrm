@@ -113,6 +113,9 @@ GitHub holds files it cannot read; file names show only the device name and the 
 python3 ~/Downloads/pcrm/desktop/pcrm_desktop.py --github OWNER/NAME
 ```
 
+The computer's git never asks for a GitHub login: if the login on this computer has expired, sync stops
+with git's error on the page (sign in again with `gh auth login`) instead of opening a login window.
+
 It asks for the same passphrase once and keeps it in the desktop's password store if there is one
 (`--forget-passphrase` removes it). The computer fetches once a minute and after each edit.
 
@@ -182,8 +185,10 @@ Reach out and Tier queue have a setup screen, reachable again from the widget's 
   field in the same sheet for a note; it shows on Pending rows and widgets.
 - **Reminders** (Settings > Reminders) are silent notifications and need the Notifications permission:
   a note prompt after a call with someone in a tier, your "next time" line while they ring (needs the
-  Phone permission), birthdays and dates on the day for people in a tier, and an optional morning
-  summary, off by default. They show names and your own notes, never message text.
+  Phone permission), and one notification at 8 in the morning. What it holds has three switches:
+  birthdays and dates today (with Call when there is one), the summary of who to call or text back and plans
+  to confirm (off by default), and who in a tier is most overdue (with Snooze overdue). It updates as you
+  contact people and goes away when nothing is left. They show names and your own notes, never message text.
 - **Tier cadence**: daily, every 2 or 3 days, weekly, 2 weeks, monthly, 2, 3 or 6 months, yearly, off, or
   Custom for any number of days. "Daily" means 24 hours after the last contact, not each calendar day.
 - **Tier order and colours**: Tiers > Reorder tiers, then hold and drag or use the arrows. Each tier
