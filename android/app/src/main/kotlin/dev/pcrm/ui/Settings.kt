@@ -157,22 +157,29 @@ fun SettingsScreen(vm: AppViewModel) {
             key(tick, asked) {
                 SectionTitle("Reminders")
                 val canNotify = granted(Manifest.permission.POST_NOTIFICATIONS)
-                listOf(
-                    Triple(Reminders.AFTER_CALL, "After a call", "Offer to add a note when a call with someone in a tier ends"),
-                    Triple(Reminders.INCOMING, "When they call", "Show your \"next time\" line while they ring; needs Phone"),
-                    Triple(Reminders.DATES, "Birthdays and dates", "In the morning notification: who has a birthday or date today, with Call"),
-                    Triple(Reminders.DIGEST, "Morning summary", "In the morning notification: who to call or text back, and plans to confirm"),
-                    Triple(Reminders.OVERDUE, "Overdue people", "In the morning notification: who in a tier is most overdue, with Snooze"),
-                    Triple(Reminders.AUTO, "Check what was logged", "After a call, SMS or message is logged by itself: Looks right, or Review to remove a wrong one"),
-                    Triple(Reminders.PLANS, "Did it happen?", "After a plan or a calendar event with your people ends: Yes, No, or who came"),
-                    Triple(Reminders.MATCH, "Who is this?", "When someone not matched yet messages or calls you on WhatsApp or Instagram: pick the contact they are"),
-                ).let { rows -> rows.forEachIndexed { i, (key, title, why) ->
-                    SegRow(supportingLines = Int.MAX_VALUE, 
+                @Composable
+                fun group(rows: List<Triple<String, String, String>>) = rows.forEachIndexed { i, (key, title, why) ->
+                    SegRow(supportingLines = Int.MAX_VALUE,
                         index = i, count = rows.size, headline = title, supporting = why,
                         trailing = { HapticSwitch(checked = canNotify && vm.reminders[key] == true, enabled = canNotify, onCheckedChange = { vm.setReminder(key, it) }) },
                     )
-                } }
-                Footnote("All reminders are silent. The three morning ones share one notification at 8.")
+                }
+                group(listOf(
+                    Triple(Reminders.AFTER_CALL, "After a call", "Offer to add a note when a call with someone in a tier ends"),
+                    Triple(Reminders.INCOMING, "When they call", "Show your \"next time\" line while they ring; needs Phone"),
+                    Triple(Reminders.AUTO, "Check what was logged", "After a call, SMS or message is logged by itself: Looks right, or Review to remove a wrong one"),
+                    Triple(Reminders.PLANS, "Did it happen?", "After a plan or a calendar event with your people ends: Yes, No, or who came"),
+                    Triple(Reminders.MATCH, "Who is this?", "When someone not matched yet messages or calls you on WhatsApp or Instagram: pick the contact they are"),
+                ))
+                Footnote("All reminders are silent.")
+
+                SectionTitle("Morning notification")
+                group(listOf(
+                    Triple(Reminders.DATES, "Birthdays and dates", "Who has a birthday or date today, with Call"),
+                    Triple(Reminders.DIGEST, "Morning summary", "Who to call or text back, and plans to confirm"),
+                    Triple(Reminders.OVERDUE, "Overdue people", "Who in a tier is most overdue, with Snooze"),
+                ))
+                Footnote("One notification at 8 with each part that is on. Turn all three off for none.")
             }
 
             SectionTitle("Appearance")
