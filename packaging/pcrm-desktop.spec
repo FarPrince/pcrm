@@ -1,6 +1,6 @@
 Name:           pcrm-desktop
 Version:        1.0.0
-Release:        7%{?dist}
+Release:        8%{?dist}
 Summary:        Personal CRM web app for the computer, synced with the phone
 License:        LicenseRef-Proprietary AND Apache-2.0
 BuildArch:      noarch
@@ -72,6 +72,12 @@ install -Dpm 0644 %{SOURCE9} %{buildroot}%{_docdir}/%{name}/README.md
 %doc %{_docdir}/%{name}/README.md
 
 %changelog
+* Wed Nov 25 2026 FarPrince - 1.0.0-8
+- Web page follows the phone's Home, Recent, Tiers, People and contact page and fills wide screens
+- Sticky contacts sidebar, larger dialogs, the phone's pill buttons and contact toolbar,
+  and a phone-style picker for choosing people
+- PCRM window skips Qt's QML disk cache so upgrades don't run a stale layout
+
 * Mon Nov 23 2026 FarPrince - 1.0.0-7
 - Ship the Material Icons Round font with the PCRM window instead of requiring material-icons-fonts,
   which clashed with other apps' bundled copies

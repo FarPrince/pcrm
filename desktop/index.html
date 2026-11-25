@@ -23,10 +23,10 @@ h3{margin:24px 0 8px 4px;font-size:14px;line-height:20px;font-weight:600;color:v
 :focus-visible{outline:2px solid var(--p);outline-offset:2px}
 ::selection{background:var(--pc);color:var(--onpc)}
 /* the state layer: the content colour at 8% while hovered, 12% while pressed */
-.btn,.sn,.pr,button.chip,.sw,.seg,.fab,#toast button{position:relative;cursor:pointer;-webkit-tap-highlight-color:transparent}
-.btn::after,.sn::after,.pr::after,button.chip::after,.seg::after,.fab::after,#toast button::after{content:'';position:absolute;inset:0;border-radius:inherit;background:currentColor;opacity:0;pointer-events:none;transition:opacity var(--fed) var(--fe)}
-.btn:hover::after,.sn:hover::after,.pr:hover::after,button.chip:hover::after,.seg:hover::after,.fab:hover::after,#toast button:hover::after{opacity:.08}
-.btn:active::after,.sn:active::after,.pr:active::after,button.chip:active::after,.seg:active::after,.fab:active::after,#toast button:active::after{opacity:.12}
+.btn,.sn,.pr,button.chip,.sw,.seg,.fab,.pill,.tbar .ib,.tbar .vf,#toast button{position:relative;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.btn::after,.sn::after,.pr::after,button.chip::after,.seg::after,.fab::after,.pill::after,.tbar .ib::after,.tbar .vf::after,#toast button::after{content:'';position:absolute;inset:0;border-radius:inherit;background:currentColor;opacity:0;pointer-events:none;transition:opacity var(--fed) var(--fe)}
+.btn:hover::after,.sn:hover::after,.pr:hover::after,button.chip:hover::after,.seg:hover::after,.fab:hover::after,.pill:hover::after,.tbar .ib:hover::after,.tbar .vf:hover::after,#toast button:hover::after{opacity:.08}
+.btn:active::after,.sn:active::after,.pr:active::after,button.chip:active::after,.seg:active::after,.fab:active::after,.pill:active::after,.tbar .ib:active::after,.tbar .vf:active::after,#toast button:active::after{opacity:.12}
 .btn:disabled::after{opacity:0}
 .app{min-height:100vh;display:flex;flex-wrap:wrap;align-items:flex-start}
 nav{flex:1 1 220px;max-width:280px;padding:16px 12px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;max-height:100vh;overflow:hidden auto}
@@ -46,7 +46,7 @@ nav{flex:1 1 220px;max-width:280px;padding:16px 12px;display:flex;flex-direction
 .bk{display:flex;gap:8px;margin-top:8px}.bk .btn{flex:1;text-decoration:none;padding:0 12px}
 .syncs>:first-child{border-top-left-radius:var(--lgp);border-top-right-radius:var(--lgp)}
 .syncs>:last-child{border-bottom-left-radius:var(--lgp);border-bottom-right-radius:var(--lgp)}
-main{flex:999 1 560px;min-width:0;background:var(--s);border-radius:var(--xl);margin:12px 12px 12px 0;padding:28px;display:flex;flex-direction:column;gap:24px}
+main{flex:999 1 560px;min-width:0;min-height:calc(100vh - 24px);background:var(--s);border-radius:var(--xl);margin:12px 12px 12px 0;padding:28px;display:flex;flex-direction:column;gap:24px}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
 header h1{flex:1 1 200px}
 .search{flex:1 1 240px;max-width:360px;display:flex;align-items:center;gap:12px;height:56px;padding:0 20px;border-radius:var(--full);background:var(--sh);color:var(--ov);transition:background-color var(--efd) var(--ef)}
@@ -72,9 +72,15 @@ header h1{flex:1 1 200px}
 .pr.sel .t2,.pr.pk .t2{color:var(--onsecc)}
 .ck{width:0;height:24px;flex:none;margin-right:-12px;border-radius:50%;display:grid;place-items:center;overflow:hidden;color:transparent;box-shadow:inset 0 0 0 2px var(--ol);opacity:0;transition:width var(--fsd) var(--fs),margin var(--fsd) var(--fs),opacity var(--efd) var(--ef)}
 .ck svg{width:16px;height:16px}
-.pr:hover .ck,.pickbar~* .ck,.pr.pk .ck{width:24px;margin-right:0;opacity:1}
+.pr:hover .ck,main:has(.pickbar) .ck,.pr.pk .ck{width:24px;margin-right:0;opacity:1}
 .pr.pk .ck{background:var(--p);color:var(--onp);box-shadow:none}
-.pickbar{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0;padding:8px 8px 8px 16px;border-radius:var(--xl,28px);background:var(--shh);box-shadow:0 2px 8px rgba(0,0,0,.15)}
+/* a bar docked to the bottom of the page; its menus open upwards */
+.dock{position:sticky;bottom:24px;align-self:center;z-index:7;margin-top:auto}
+.dock .menu{top:auto;bottom:calc(100% + 14px)}
+.pickbar{max-width:100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 8px 8px 20px;border-radius:var(--xl);background:var(--shh);box-shadow:0 4px 14px rgb(0 0 0/.22);animation:rise var(--fsd) var(--fs) both}
+.pickbar.still{animation:none} /* redrawn, not newly shown */
+/* the toast sits above a docked bar rather than over it */
+:root:has(main .dock) #toast{bottom:112px}
 .pickbar b{margin-right:auto}
 .opt{display:flex;align-items:center;gap:10px;margin-top:10px;padding:10px 12px;border-radius:var(--lgp);background:var(--secc);color:var(--onsecc);font-size:13px;cursor:pointer}
 .opt input{width:18px;height:18px;accent-color:var(--p);margin:0}
@@ -105,7 +111,8 @@ header h1{flex:1 1 200px}
 .seg:first-child{border-radius:20px var(--sm) var(--sm) 20px}
 .seg:last-child{border-radius:var(--sm) 20px 20px var(--sm)}
 .seg[aria-pressed=true]{background:var(--p);color:var(--onp);border-radius:20px}
-aside{flex:1 1 340px;max-width:440px;min-width:0;background:var(--sc);border-radius:var(--xl);padding:24px;display:flex;flex-direction:column;gap:16px}
+aside{flex:1 1 340px;max-width:440px;min-width:0;background:var(--sc);border-radius:var(--xl);padding:24px;display:flex;flex-direction:column;gap:16px;
+  position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
 aside .row{background:var(--s)}
 .who{display:flex;align-items:center;gap:16px}
 .who .name{display:block;font-size:24px;line-height:32px;font-weight:700;letter-spacing:-.25px}
@@ -192,8 +199,8 @@ select option{background:var(--sc);color:var(--on)}
 .tbtns .cc{background:var(--cb);color:var(--cf)}@media (prefers-color-scheme:dark){.tbtns .cc{background:var(--cbd);color:var(--cfd)}}.tbtns .btn.sug{box-shadow:inset 0 0 0 2px currentColor}
 /* Plan, Remind me and Need to reply under a contact's name, each icon above its name */
 .cpr{display:flex;gap:2px}.cpr>span{flex:1;position:relative;display:flex}
-.cpr .btn{flex:1;height:64px;flex-direction:column;gap:2px;font-size:12px;border-radius:var(--sm)}
-.cpr>:first-child .btn{border-radius:20px var(--sm) var(--sm) 20px}.cpr>:last-child .btn{border-radius:var(--sm) 20px 20px var(--sm)}
+.cpr .btn{--i:var(--sm);flex:1;height:64px;flex-direction:column;gap:2px;font-size:12px;border-radius:var(--i)}.cpr .btn:active{--i:var(--xs)}
+.cpr>:first-child .btn{border-radius:32px var(--i) var(--i) 32px}.cpr>:last-child .btn{border-radius:var(--i) 32px 32px var(--i)}
 .cpr svg{width:20px;height:20px}.cpr .menu{left:0;right:auto}
 .lgwho{display:flex;align-items:center;gap:12px}.lgwho .name{display:block;font-size:20px;font-weight:700}
 /* split button: Done, and a chevron that opens the snooze menu */
@@ -204,26 +211,43 @@ select option{background:var(--sc);color:var(--on)}
 .menu{position:absolute;right:0;top:calc(100% + 4px);z-index:5;min-width:180px;padding:6px;border-radius:var(--lg);background:var(--sh);box-shadow:0 4px 14px rgb(0 0 0/.18);display:flex;flex-direction:column;gap:2px}
 .menu button{height:44px;border:0;border-radius:var(--md);background:transparent;text-align:left;padding:0 14px;font-weight:500;cursor:pointer}.menu button:hover{background:var(--shh)}
 .menu .sep{height:1px;background:var(--olv);margin:4px 8px}
-/* FAB menu: quick adds that rise from the button */
-.fabm{position:fixed;right:28px;bottom:28px;z-index:8;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
-.fabm .it{height:56px;padding:0 22px 0 18px;border:0;border-radius:28px;background:var(--pc);color:var(--onpc);display:flex;align-items:center;gap:12px;font-size:16px;font-weight:600;cursor:pointer;box-shadow:0 3px 10px rgb(0 0 0/.16);animation:rise var(--fsd) var(--fs) both}
-.fabm .it:nth-child(2){animation-delay:30ms}.fabm .it:nth-child(1){animation-delay:60ms}
+/* Home's floating buttons, as the phone's: round with only an icon, or wide with words; Log contact is the main one.
+   At the top Log contact is the wide one; scrolled down it shrinks and Remind me widens instead. */
+.pills{display:flex;gap:10px}
+.pill{height:56px;min-width:56px;padding:0 16px;border:0;border-radius:28px;background:var(--shh);color:var(--on);display:inline-flex;align-items:center;justify-content:center;font-size:16px;font-weight:600;
+  box-shadow:0 2px 6px rgb(0 0 0/.18),0 6px 16px -6px rgb(0 0 0/.24);transition:border-radius 200ms var(--press)}
+.pill:active{border-radius:var(--lg)}
+.pill.pri{background:var(--pc);color:var(--onpc)}
+.pill .lb{max-width:0;overflow:hidden;white-space:nowrap;opacity:0;transition:max-width var(--spd) var(--sp),margin var(--spd) var(--sp),opacity var(--efd) var(--ef)}
+:root:not(.scrolled) .pill[data-quick=log] .lb,.scrolled .pill[data-quick=nudge] .lb{max-width:260px;margin-left:10px;opacity:1}
 @keyframes rise{from{opacity:0;transform:translateY(16px) scale(.9)}}
-.fabm .main{width:64px;height:64px;padding:0;justify-content:center;border-radius:var(--lg);background:var(--p);color:var(--onp)}
-.fabm .main svg{transition:transform var(--fsd) var(--fs)}.fabm .main[aria-expanded=true]{border-radius:32px}.fabm .main[aria-expanded=true] svg{transform:rotate(135deg)}
-dialog{border:0;border-radius:var(--xl);padding:24px;background:var(--sc);color:var(--on);width:min(440px,calc(100vw - 32px));box-shadow:0 8px 30px rgb(0 0 0/.3)}
+dialog{border:0;border-radius:var(--xl);padding:28px 32px;background:var(--sc);color:var(--on);width:min(620px,calc(100vw - 32px));max-height:calc(100vh - 48px);box-shadow:0 8px 30px rgb(0 0 0/.3)}
+dialog h2{font-size:24px;line-height:32px}
+dialog .seg{height:44px;padding:0 18px;font-size:15px}dialog .fld{font-size:13px}
+/* the person picker, as the phone's: a title, a search, whoever is waiting on you, then everyone */
+dialog.picker{width:min(760px,calc(100vw - 32px));height:min(820px,calc(100vh - 48px));padding:0}
+dialog.picker form{height:100%;gap:0}
+.pkhead{display:flex;align-items:center;gap:12px;padding:20px 24px 12px 16px}.pkhead>span{flex:1;min-width:0}
+.pkhead .t2{font-size:14px}.pkhead .t2.ok{color:var(--p);font-weight:600}
+dialog.picker .search{max-width:none;margin:0 24px 8px;flex:none}
+.pklist{flex:1;overflow:auto;padding:0 24px 24px;overscroll-behavior:contain}
+.pklist .pin{background:var(--sc);margin:12px -4px 6px}.pklist .pin:first-child{margin-top:0}
+.pklist .pr{background:var(--s);min-height:64px}.pklist .pr:focus-visible{outline-offset:-2px}
 dialog::backdrop{background:rgb(0 0 0/.32)}
 dialog form{display:flex;flex-direction:column;gap:16px}
 /* the contact panel: centred header and a floating toolbar of this person's actions */
 .who.c{flex-direction:column;text-align:center;gap:8px}.who.c .chips{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
-.tbar{position:sticky;bottom:16px;align-self:center;z-index:4;display:flex;align-items:center;gap:4px;padding:8px 8px 8px 12px;border-radius:var(--full);background:var(--pc);color:var(--onpc);box-shadow:0 4px 14px rgb(0 0 0/.2)}
-.tbar .ib{width:44px;height:44px;border-radius:22px;display:grid;place-items:center;color:inherit;position:relative}
-.tbar .ib::after{content:'';position:absolute;inset:0;border-radius:inherit;background:currentColor;opacity:0;transition:opacity var(--fed) var(--fe)}.tbar .ib:hover::after{opacity:.08}
+.tbar{position:sticky;bottom:0;align-self:center;z-index:4;display:flex;align-items:center;gap:8px}
+.tbar .tb{display:flex;align-items:center;gap:4px;padding:8px;border-radius:var(--full);background:var(--shh);color:var(--on);box-shadow:0 4px 14px rgb(0 0 0/.22)}
+.tbar .ib{width:48px;height:48px;border:0;border-radius:24px;display:grid;place-items:center;background:transparent;color:inherit;transition:border-radius 200ms var(--press)}
+.tbar .ib.f{background:var(--p);color:var(--onp)}
+.tbar .ib:active{border-radius:var(--md)}
 .tbar .ib.off{opacity:.38;pointer-events:none}
-.tbar .vf{height:56px;padding:0 18px;margin-left:8px;border:0;border-radius:var(--lg);background:var(--p);color:var(--onp);display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;transition:border-radius 200ms var(--press)}.tbar .vf:active{border-radius:var(--xl)}
+.tbar .vf{width:64px;height:64px;border:0;border-radius:var(--lg);background:var(--pc);color:var(--onpc);display:grid;place-items:center;box-shadow:0 4px 14px rgb(0 0 0/.22);transition:border-radius 200ms var(--press)}
+.tbar .vf:active{border-radius:var(--xl)}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:200ms;animation-timing-function:linear}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0s!important;animation-duration:0s!important}}
-@media (max-width:640px){nav{max-width:none;flex-direction:row;flex-wrap:wrap;position:relative;max-height:none}.brand{width:100%;padding-bottom:4px}.sn{width:auto;height:48px}.syncs{margin-top:0;width:100%}main{margin:0 8px 8px;padding:16px}h1{font-size:28px;line-height:36px}aside{max-width:none}}
+@media (max-width:640px){nav{max-width:none;flex-direction:row;flex-wrap:wrap;position:relative;max-height:none}.brand{width:100%;padding-bottom:4px}.sn{width:auto;height:48px}.syncs{margin-top:0;width:100%}main{margin:0 8px 8px;padding:16px;min-height:0}h1{font-size:28px;line-height:36px}aside{max-width:none;position:static;max-height:none;overflow:visible}}
 </style>
 <script>
 // Colours follow the desktop's accent (KDE's, read by the program), built the Material way: tonal palettes from the
@@ -295,7 +319,6 @@ const ICON = {
 let S = null;              // latest state from the server
 const OLD = {pending: 'home'};
 let view = OLD[location.hash.slice(1)] || location.hash.slice(1) || 'home';
-let fabOpen = false;   // the quick-add menu on Home
 let menuFor = null;   // the pending row whose snooze menu is open
 let sel = null;            // selected person id
 let selTier = null;        // tier being edited
@@ -316,11 +339,12 @@ let showSkipped = false;   // Sort into tiers lists the people skipped
 const justDone = new Map(); // person -> their Home rows, kept a moment after Done so the check can show
 const DONE_CHECK_MS = 450;  // as on the phone
 // Sections folded away by their header, remembered in this browser.
-let folded = {};
-try { folded = JSON.parse(localStorage.getItem('pcrm-folded') || '{}') || {}; } catch (e) {}
+const stored = (k) => { try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) { return {}; } };
+const keep = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+const folded = stored('pcrm-folded');
 function toggleFold(k) {
   if (folded[k]) delete folded[k]; else folded[k] = true;
-  try { localStorage.setItem('pcrm-folded', JSON.stringify(folded)); } catch (e) {}
+  keep('pcrm-folded', folded);
   render(true);
 }
 
@@ -506,25 +530,72 @@ async function logContact(p, channel, source = 'MANUAL', direction = 'OUT', at =
   }
   if (rows.length) setTimeout(() => { if (justDone.get(p.id) === rows) { justDone.delete(p.id); if (view === 'home') render(true); } }, DONE_CHECK_MS);
 }
-// Who to choose from in a dialog: whoever is waiting on you first, in Home's order, then everyone by name.
-function pickerPeople() {
+// The people you pick most often, counted in this browser as the phone counts them, so the usual few come first.
+const picks = stored('pcrm-picks');
+function countPick(id) { picks[id] = (picks[id] || 0) + 1; keep('pcrm-picks', picks); }
+/**
+ * Pick a person, as the phone's picker: a title, a search, whoever is waiting on you (in Home's order), then everyone,
+ * most picked first. Enter takes the first match. With [many] it stays open for the next one: the search clears and
+ * the person picked leaves the list, with their name shown so you can see it worked.
+ */
+function personPicker(title, onPick, {many = false, hint = 'Name or nickname', except = () => false} = {}) {
   const rank = new Map();
   for (const [kind] of PENDING) for (const x of ofKind(kind)) if (!rank.has(x.person)) rank.set(x.person, rank.size);
-  return [...S.people].sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9) || a.name.localeCompare(b.name));
-}
-const personField = (label = 'Person') => `<label class="fld">${label}<input id="qa-who" list="qa-names" autocomplete="off" required placeholder="Start typing a name"><datalist id="qa-names">${pickerPeople().map((p) => `<option value="${esc(p.name)}">${esc([p.nick, personSummary(p)].filter(Boolean).join(' · '))}</option>`).join('')}</datalist></label>`;
-// The person typed into a dialog: an exact name, or the only one whose name or nickname has what was typed.
-function typedPerson() {
-  const s = ($('qa-who')?.value || '').trim().toLowerCase();
-  if (!s) return null;
-  const exact = S.people.find((x) => x.name.toLowerCase() === s);
-  if (exact) return exact;
-  const some = S.people.filter((x) => x.name.toLowerCase().includes(s) || (x.nick || '').toLowerCase().includes(s));
-  return some.length === 1 ? some[0] : null;
+  const added = [], addedIds = new Set();
+  // Nothing the order or the rows depend on changes while the picker is open, so build them once.
+  const base = S.people.filter((p) => !except(p))
+    .sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9) || (picks[b.id] || 0) - (picks[a.id] || 0) || a.name.localeCompare(b.name))
+    .map((p) => ({p, hay: [p.name, p.nick || '', ...igHandles(p.ig)].join('\n').toLowerCase(),
+      html: `<button type="button" class="pr" data-pp="${p.id}">${avatar(p)}<span class="m"><span class="t1">${esc(p.name)}</span><span class="t2">${esc([p.nick, personSummary(p)].filter(Boolean).join(' · '))}</span></span></button>`}));
+  const dlg = dialog(`<div class="pkhead"><button type="button" class="ib0" data-pkclose title="Close" aria-label="Close">${svg('close')}</button>
+      <span><h2>${esc(title)}</h2><span class="t2" id="pk-sub" role="status"></span></span><button class="btn" value="done" id="pk-done" hidden>Done</button></div>
+    <label class="search">${svg('search')}<input id="pk-q" type="search" autocomplete="off" placeholder="${esc(hint)}" aria-label="${esc(hint)}"></label>
+    <div class="pklist" id="pk-list"></div>`);
+  dlg.classList.add('picker');
+  const shown = () => {
+    const s = $('pk-q').value.trim().toLowerCase().replace(/^@/, '');
+    return base.filter((e) => !addedIds.has(e.p.id) && (!s || e.hay.includes(s)));
+  };
+  const draw = () => {
+    const list = shown(), waiting = list.filter((e) => rank.has(e.p.id)), rest = list.filter((e) => !rank.has(e.p.id));
+    const rows = (es) => '<div class="grp">' + es.map((e) => e.html).join('') + '</div>';
+    $('pk-list').innerHTML = !list.length ? '<p class="empty">No one matches. Try part of a name or a nickname.</p>'
+      : (waiting.length ? pin('Waiting on you', waiting.length) + rows(waiting) + pin('Everyone', null) : '') + (rest.length ? rows(rest) : '');
+    const sub = $('pk-sub'), n = added.length;
+    sub.classList.toggle('ok', n > 0);
+    sub.textContent = n ? `Added ${firstName(added[n - 1].name)}${n > 1 ? ` · ${n} so far` : ''}` : peopleCount(base.length);
+    $('pk-done').hidden = !n;
+  };
+  const choose = (p) => {
+    countPick(p.id);
+    if (!many) { dlg.close(); onPick(p); return; }
+    added.push(p); addedIds.add(p.id); onPick(p);
+    $('pk-q').value = ''; draw(); $('pk-q').focus();
+  };
+  // A row may outlive its person: a sync can remove someone while the picker is open.
+  const pickRow = (r) => { const p = person(r.dataset.pp); if (p) choose(p); else { r.remove(); gone(); } };
+  dlg.addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-pkclose]')) { dlg.close(); return; }
+    const r = ev.target.closest('[data-pp]'); if (r) pickRow(r);
+  });
+  $('pk-q').addEventListener('input', draw);
+  dlg.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && ev.target.id === 'pk-q') { ev.preventDefault(); const r = $('pk-list').querySelector('[data-pp]'); if (r) pickRow(r); }
+    else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      const rows = [...dlg.querySelectorAll('[data-pp]')], j = rows.indexOf(document.activeElement) + (ev.key === 'ArrowDown' ? 1 : -1);
+      (j < 0 ? $('pk-q') : rows[Math.min(j, rows.length - 1)])?.focus();
+    }
+  });
+  draw();
+  dlg.showModal();
+  $('pk-q').focus();
 }
 const segs = (id, value, opts) => `<span class="cg wrap" id="${id}" role="group" data-value="${value}">${opts.map(([k, v]) => `<button type="button" class="seg" data-seg="${k}" aria-pressed="${String(k) === String(value)}">${v}</button>`).join('')}</span>`;
+// When a dialog is asked for someone the app no longer has (removed or merged on the phone).
+function gone() { menuFor = null; render(true); toast('That person is no longer in the app.'); }
 function dialog(html) {
-  fabOpen = false; menuFor = null; barMenu = null;
+  menuFor = null; barMenu = null;
   if (view === 'home') render(true);
   // Closed ones go first: not every browser sends "close", and their fields share ids with the new one's.
   document.querySelectorAll('dialog:not([open])').forEach((x) => x.remove());
@@ -535,13 +606,14 @@ function dialog(html) {
   return dlg;
 }
 /**
- * Log contact, as the phone's log sheet: who (when not given), whether you contacted them or need to reply, how,
+ * Log contact, as the phone's log sheet: whether you contacted them or need to reply, how,
  * when, and anything to bring up next time. [done]: the Pending row's key whose birthday or date it clears.
  */
 function logDialog(pid, {channel = null, reply = false, done = null} = {}) {
-  let p = pid ? person(pid) : null;
+  const p = pid && person(pid);
+  if (!p) { gone(); return; }
   const when = [[0, 'Just now'], [1, 'Earlier today'], [2, 'Yesterday'], [3, 'Pick a date…']];
-  const dlg = dialog(`<div id="lg-head"></div>${p ? '' : personField()}
+  const dlg = dialog(`<div id="lg-head"></div>
     ${segs('lg-mode', reply ? 1 : 0, [[0, 'I contacted them'], [1, 'I need to reply']])}
     <div class="fld"><span id="lg-how"></span>${segs('lg-ch', channel || (reply ? 'SMS' : 'CALL'), Object.entries(CH))}</div>
     <div class="fld" id="lg-whenf">When${segs('lg-when', 0, when)}<input type="date" id="lg-day" max="${todayInput()}" hidden aria-label="Day you were in touch"></div>
@@ -551,13 +623,11 @@ function logDialog(pid, {channel = null, reply = false, done = null} = {}) {
   let nextTouched = false;
   const update = () => {
     const r = $('lg-mode').dataset.value === '1';
-    const who = p || typedPerson();
-    $('lg-head').innerHTML = who ? `<div class="lgwho">${avatar(who)}<span><span class="name">${esc(who.name)}</span><span class="t2">${esc(tier(who.tier)?.name || 'No tier')} · ${esc(contactedLine(who).replace(/^./, (c) => c.toLowerCase()))}</span></span></div>`
-      : `<h2>${r ? 'Who do you need to reply to?' : 'Who did you contact?'}</h2>`;
+    $('lg-head').innerHTML = `<div class="lgwho">${avatar(p)}<span><span class="name">${esc(p.name)}</span><span class="t2">${esc(tier(p.tier)?.name || 'No tier')} · ${esc(contactedLine(p).replace(/^./, (c) => c.toLowerCase()))}</span></span></div>`;
     $('lg-how').textContent = r ? 'Where they wrote' : 'How';
     $('lg-whenf').hidden = r;
     $('lg-ok').textContent = r ? 'Remind me to reply' : 'Log contact';
-    if (who && !nextTouched) $('lg-next').value = who.nextTime;
+    if (!nextTouched) $('lg-next').value = p.nextTime;
   };
   dlg.addEventListener('seg', (ev) => {
     if (ev.detail === 'lg-when' && $('lg-when').dataset.value === '3') { const i = $('lg-day'); try { i.showPicker(); } catch (e) { i.hidden = false; i.focus(); } }
@@ -568,12 +638,9 @@ function logDialog(pid, {channel = null, reply = false, done = null} = {}) {
     if (v) b.textContent = dayName(dayAt(v));
   });
   $('lg-next').addEventListener('input', () => { nextTouched = true; });
-  $('qa-who')?.addEventListener('input', update);
   update();
   dlg.querySelector('form').addEventListener('submit', (ev) => {
     if (ev.submitter?.value !== 'ok') return;
-    const who = p || typedPerson();
-    if (!who) { ev.preventDefault(); $('qa-err').textContent = 'Choose someone from the list.'; return; }
     const r = $('lg-mode').dataset.value === '1', ch = $('lg-ch').dataset.value, w = Number($('lg-when').dataset.value), t = Date.now();
     if (!r && w === 3 && !$('lg-day').value) { ev.preventDefault(); $('qa-err').textContent = 'Choose the day, or another answer under When.'; return; }
     const at = r || w === 0 ? t : w === 1 ? t - 3 * 3600000 : w === 2 ? t - DAY : dayAt($('lg-day').value);
@@ -581,11 +648,11 @@ function logDialog(pid, {channel = null, reply = false, done = null} = {}) {
     if (!r) {
       // The time is only a guess within that day: if they called or wrote later that day, this was your answer.
       const end = Math.min(t, new Date(at).setHours(24, 0, 0, 0));
-      for (const x of S.pending) if (x.person === who.id && (x.kind === 'CALL_BACK' || x.kind === 'TEXT_BACK') && x.since >= at && x.since < end) extra.push({id: markId(pkey(x)), f:{dismissedAt: t}});
+      for (const x of S.pending) if (x.person === p.id && (x.kind === 'CALL_BACK' || x.kind === 'TEXT_BACK') && x.since >= at && x.since < end) extra.push({id: markId(pkey(x)), f:{dismissedAt: t}});
       if (done) extra.push({id: markId(done), f:{dismissedAt: t}});
     }
-    if ($('lg-next').value !== who.nextTime) extra.push({id: who.id, f:{nextTime: $('lg-next').value}});
-    logContact(who, ch, 'MANUAL', r ? 'IN' : 'OUT', at, extra);
+    if ($('lg-next').value !== p.nextTime) extra.push({id: p.id, f:{nextTime: $('lg-next').value}});
+    logContact(p, ch, 'MANUAL', r ? 'IN' : 'OUT', at, extra);
   });
   dlg.showModal();
 }
@@ -655,8 +722,10 @@ function render(force) {
   renderNav();
   if ((dirty || document.activeElement?.closest('#editor')) && !force) return; // keep what is being typed or chosen
   const m = $('main');
+  const hadBar = !!m.querySelector('.pickbar');
   const keep = document.activeElement && document.activeElement.id === 'q';
   m.innerHTML = ({home: vHome, recent: vRecent, tiers: vTiers, sort: vSort, people: vPeople, match: vMatch}[view] || vHome)();
+  if (hadBar) m.querySelector('.pickbar')?.classList.add('still');
   if (keep) { const i = $('q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
 }
 const head = (title, extra = '', sub = '') => `<header><h1>${title}${sub ? `<span class="sub">${sub}</span>` : ''}</h1>${extra}</header>`;
@@ -718,7 +787,7 @@ function editor() {
       ${S.tiers.length > 1 ? `<div class="fld">Order<div class="btns"><button class="btn ton sm" data-tiermove="-1" ${at > 0 ? '' : 'disabled'}>${svg('up')}Earlier</button><button class="btn ton sm" data-tiermove="1" ${at < S.tiers.length - 1 ? '' : 'disabled'}>${svg('down')}Later</button><span class="t2">${at + 1} of ${S.tiers.length}</span></div></div>` : ''}
       <span class="t2 saved" role="status">Changes save by themselves</span>
       <div><h3 style="margin-top:4px">Queue · ${members.length}</h3>${members.length ? '<div class="grp">' + members.map((p) => `<div class="row pend" data-pick="${p.id}" tabindex="0">${avatar(p)}<span class="m"><span class="t1">${esc(p.name)}</span><span class="t2">${contactedLine(p)}</span></span><button class="ib0" data-untier="${p.id}" title="Remove from ${esc(t.name)}" aria-label="Remove ${esc(p.name)} from tier">${svg('close')}</button></div>`).join('') + '</div>' : ''}
-        <div class="btns" style="margin-top:8px"><input id="qa-who" class="in" style="flex:1;min-width:0" list="tier-add" autocomplete="off" placeholder="Add people: start typing a name" aria-label="Add a person to ${esc(t.name)}"><datalist id="tier-add">${S.people.filter((p) => p.tier !== t.id).map((p) => `<option value="${esc(p.name)}">${esc(personSummary(p))}</option>`).join('')}</datalist><button class="btn ton" data-tieradd>${svg('plus')}Add</button></div></div>
+        <div class="btns" style="margin-top:8px"><button class="btn ton" data-tieradd>${svg('plus')}Add people</button></div></div>
       <div class="btns"><button class="btn txt" data-close>Close</button><button class="btn err" data-deltier>Delete tier</button></div></aside>`;
   }
   const p = sel && person(sel);
@@ -757,11 +826,11 @@ function editor() {
       <div class="row"><label class="fld m">Instagram<input id="p-ig" value="${esc(igHandles(p.ig).join(', '))}" autocomplete="off" placeholder="Add a username to open the chat from here; separate several with commas"></label></div></div>
       <span class="t2">Name, numbers, birthday and dates come from your phone contacts and are read-only here.</span></div>
     <div><h3 style="margin-top:4px">History</h3>${hist ? '<div class="grp">' + hist + '</div>' + (grouped.length > HISTORY_SHOWN ? `<button class="btn txt sm" data-hist style="margin-top:6px">${historyAll ? 'Show fewer' : `Show ${grouped.length - HISTORY_SHOWN} older`}</button>` : '') : '<span class="t2">No interactions recorded yet.</span>'}</div>
-    <div class="tbar" role="toolbar" aria-label="Actions for ${esc(p.name)}">
-      <a class="ib ${digits.length > 9 ? '' : 'off'}" ${digits.length > 9 ? `href="https://wa.me/${digits}"` : 'aria-disabled="true"'} target="_blank" rel="noopener" data-chat="WHATSAPP" title="Open WhatsApp (counts as contact)" aria-label="Open WhatsApp">${svg('wa')}</a>
-      ${igHandles(p.ig).length ? igHandles(p.ig).map((h) => `<a class="ib" href="https://ig.me/m/${encodeURIComponent(h)}" target="_blank" rel="noopener" data-chat="INSTAGRAM" title="Open Instagram: @${esc(h)} (counts as contact)" aria-label="Open Instagram @${esc(h)}">${svg('ig')}</a>`).join('')
-        : `<a class="ib off" aria-disabled="true" title="Add an Instagram username first" aria-label="Open Instagram">${svg('ig')}</a>`}
-      <button class="vf" data-log title="Log contact (l)">${svg('edit')}Log contact</button></div></aside>`;
+    <div class="tbar"><span class="tb" role="toolbar" aria-label="Get in touch with ${esc(p.name)}">
+      <a class="ib f ${digits.length > 9 ? '' : 'off'}" ${digits.length > 9 ? `href="https://wa.me/${digits}"` : 'aria-disabled="true"'} target="_blank" rel="noopener" data-chat="WHATSAPP" title="WhatsApp ${first} (counts as contact)" aria-label="WhatsApp ${first}">${svg('wa')}</a>
+      ${igHandles(p.ig).length ? igHandles(p.ig).map((h) => `<a class="ib" href="https://ig.me/m/${encodeURIComponent(h)}" target="_blank" rel="noopener" data-chat="INSTAGRAM" title="Instagram @${esc(h)} (counts as contact)" aria-label="Instagram @${esc(h)}">${svg('ig')}</a>`).join('')
+        : `<button type="button" class="ib" data-addig title="Add ${first}'s Instagram" aria-label="Add ${first}'s Instagram">${svg('ig')}</button>`}</span>
+      <button class="vf" data-log title="Log contact (l)" aria-label="Log contact">${svg('edit')}</button></div></aside>`;
 }
 // "04-17" as "17 April", "1990-04-17" as "17 April 1990", as on the phone.
 function dateText(d) {
@@ -792,16 +861,17 @@ const setAt = (id, d) => { $(id).value = localInput(d); $(id).dispatchEvent(new 
 const plusDays = (n, h, m = 0, from = new Date()) => { const d = new Date(from); d.setDate(d.getDate() + n); if (h != null) d.setHours(h, m, 0, 0); return d; };
 // Plan a call or hangout, as the phone's plan dialog: what, when (with Today, Tomorrow, In a week), and how long it goes into the calendar.
 function planDialog(pid, kind = 'CALL') {
-  const p0 = pid && person(pid);
-  const dlg = dialog(`<h2 id="pl-title"></h2>${p0 ? '' : personField('Plan with')}
+  const p = pid && person(pid);
+  if (!p) { gone(); return; }
+  const dlg = dialog(`<h2 id="pl-title"></h2>
     ${segs('qa-kind', kind, [['CALL', 'Call'], ['HANGOUT', 'Hangout']])}
     <label class="fld">When<input id="qa-at" type="datetime-local" value="${localInput(defaultPlanTime())}"></label>
     <div class="btns">${[['Today', 0], ['Tomorrow', 1], ['In a week', 7]].map(([l, n]) => `<button type="button" class="chip" data-plday="${n}">${l}</button>`).join('')}</div>
     <span class="t2" id="qa-err" role="alert"></span>
     <div class="btns" style="justify-content:flex-end"><button class="btn txt" value="cancel" formnovalidate>Cancel</button><button class="btn" value="ok">Plan</button></div>`);
   const update = () => {
-    const p = p0 || typedPerson(), k = $('qa-kind').dataset.value, at = atOf('qa-at');
-    $('pl-title').textContent = p ? planTitle(k, p.name) : 'Plan a call or hangout';
+    const k = $('qa-kind').dataset.value, at = atOf('qa-at');
+    $('pl-title').textContent = planTitle(k, p.name);
     const err = $('qa-err');
     err.style.color = at > Date.now() ? '' : 'var(--e)';
     err.textContent = !(at > Date.now()) ? 'That time has passed; choose a later one.'
@@ -813,8 +883,7 @@ function planDialog(pid, kind = 'CALL') {
   update();
   dlg.querySelector('form').addEventListener('submit', async (ev) => {
     if (ev.submitter?.value !== 'ok') return;
-    const p = p0 || typedPerson(), k = $('qa-kind').dataset.value, at = atOf('qa-at');
-    if (!p) { ev.preventDefault(); $('qa-err').textContent = 'Choose someone from the list.'; return; }
+    const k = $('qa-kind').dataset.value, at = atOf('qa-at');
     if (!(at > Date.now())) { ev.preventDefault(); update(); return; }
     const id = 'e:' + uid(), title = planTitle(k, p.name);
     await flush();
@@ -824,19 +893,20 @@ function planDialog(pid, kind = 'CALL') {
 }
 // Remind me to call or message someone, as the phone's reminder sheet; [old] changes an existing reminder.
 function nudgeDialog(pid, old = null) {
-  const p0 = pid && person(pid);
+  const p = pid && person(pid);
+  if (!p) { gone(); return; }
   const start = old ? new Date(old.at) : defaultNudgeTime();
   const shortcuts = [['In 1 hour', 'h']].concat(new Date().getHours() < 18 ? [['This evening', 'e']] : [], [['Tomorrow', 't']]);
-  const dlg = dialog(`<h2 id="nd-title"></h2>${p0 ? '' : personField('Remind me about')}
-    ${segs('qa-kind', old?.kind || (p0?.lastChannel === 'CALL' ? 'CALL' : 'MESSAGE'), Object.entries(NUDGE))}
+  const dlg = dialog(`<h2 id="nd-title"></h2>
+    ${segs('qa-kind', old?.kind || (p.lastChannel === 'CALL' ? 'CALL' : 'MESSAGE'), Object.entries(NUDGE))}
     <label class="fld">When<input id="qa-at" type="datetime-local" value="${localInput(start)}"></label>
     <div class="btns">${shortcuts.map(([l, k]) => `<button type="button" class="chip" data-ndat="${k}">${l}</button>`).join('')}</div>
     <label class="fld">Note to yourself<input id="qa-note" maxlength="2000" autocomplete="off" placeholder="e.g. ask how the interview went" value="${esc(old?.note || '')}"></label>
     <span class="t2" id="qa-err" role="alert"></span>
     <div class="btns" style="justify-content:flex-end"><button class="btn txt" value="cancel" formnovalidate>Cancel</button><button class="btn" value="ok">${old ? 'Save' : 'Remind me'}</button></div>`);
   const update = () => {
-    const p = p0 || typedPerson(), k = $('qa-kind').dataset.value, ok = atOf('qa-at') > Date.now();
-    $('nd-title').textContent = old ? 'Change reminder' : `Remind me to ${NUDGE[k].toLowerCase()} ${p ? firstName(p.name) : 'someone'}`;
+    const k = $('qa-kind').dataset.value, ok = atOf('qa-at') > Date.now();
+    $('nd-title').textContent = old ? 'Change reminder' : `Remind me to ${NUDGE[k].toLowerCase()} ${firstName(p.name)}`;
     const err = $('qa-err');
     err.style.color = ok ? '' : 'var(--e)';
     err.textContent = ok ? `Your phone notifies you at that time, with your note and a button to ${NUDGE[k].toLowerCase()} them.` : 'That time has passed; choose a later one.';
@@ -851,8 +921,7 @@ function nudgeDialog(pid, old = null) {
   update();
   dlg.querySelector('form').addEventListener('submit', async (ev) => {
     if (ev.submitter?.value !== 'ok') return;
-    const p = p0 || typedPerson(), at = atOf('qa-at');
-    if (!p) { ev.preventDefault(); $('qa-err').textContent = 'Choose someone from the list.'; return; }
+    const at = atOf('qa-at');
     if (!(at > Date.now())) { ev.preventDefault(); update(); return; }
     await flush();
     addNudge(p, $('qa-kind').dataset.value, at, $('qa-note').value.trim(), old);
@@ -883,15 +952,15 @@ function vPeople() {
   const choosing = picked.size > 0;
   const rows = [...groups].map(([k, ps]) => pin(k, null) + '<div class="grp">' + ps.map((p) => `<button class="pr ${p.id === sel && !choosing ? 'sel' : ''} ${picked.has(p.id) ? 'pk' : ''}" data-pick="${p.id}" ${choosing ? `aria-pressed="${picked.has(p.id)}"` : ''}><span class="ck" data-check="${p.id}" title="Choose ${esc(p.name)} (or Ctrl-click the row)">${svg('check')}</span>${avatar(p)}<span class="m"><span class="t1">${esc(p.name)}</span><span class="t2">${esc(hit(p) || personSummary(p))}</span></span>${choosing ? '' : lateChip(p)}</button>`).join('') + '</div>').join('');
   const all = list.length && list.every((p) => picked.has(p.id)), skippedAll = [...picked].every((id) => person(id)?.skip);
-  const bar = choosing ? `<div class="pickbar" role="toolbar" aria-label="Change everyone chosen"><b>${picked.size} chosen</b>
+  const bar = choosing ? `<div class="dock pickbar" role="toolbar" aria-label="Change everyone chosen"><b>${picked.size} chosen</b>
     <button class="btn txt sm" data-pickall>${all ? 'Unselect everyone shown' : 'Select everyone shown'}</button>
     <button class="btn ton sm" data-pickskip>${skippedAll ? 'Bring back' : 'Skip'}</button>
     <select id="pick-tier" class="in" aria-label="Put everyone chosen in a tier"><option value="">Set tier…</option>${S.tiers.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}<option value="none">No tier</option></select>
     <button class="btn txt sm" data-pickclear>Done</button></div>` : '';
   const filter = `<select id="people-filter" class="in" aria-label="Show">${[['all', 'All tiers'], ...S.tiers.map((t) => [t.id, t.name]), ['none', 'No tier'], ['skip', 'Skipped']].map(([k, v]) => `<option value="${k}" ${k === peopleFilter ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
   const empty = !S.people.length ? 'No contacts yet. People come from your phone contacts once the phone has synced.' : 'No one matches. Try part of a name, a nickname or a word from your notes.';
-  return head('People', searchBox() + filter, peopleCount(S.people.length)) + bar +
-    `<div class="cols"><div class="grow">${rows || `<p class="empty">${empty}</p>`}</div>${editor()}</div>`;
+  return head('People', searchBox() + filter, peopleCount(S.people.length)) +
+    `<div class="cols"><div class="grow">${rows || `<p class="empty">${empty}</p>`}</div>${editor()}</div>` + bar;
 }
 
 const PENDING = [['CALL_BACK', 'Call back'], ['TEXT_BACK', 'Text back'], ['BIRTHDAY', 'Birthdays and dates'], ['REACH_OUT', 'Overdue']];
@@ -1037,7 +1106,7 @@ function homeBar() {
   const keys = homeKeys(), all = keys.length && keys.every((k) => homePicked.has(k));
   const rows = [...homePicked].filter((k) => !k.startsWith('plan:')).length, plans = homePicked.size - rows;
   const m = (k, items) => barMenu === k ? `<span class="menu" role="menu">${items}</span>` : '';
-  return `<div class="pickbar" role="toolbar" aria-label="Change every row chosen"><b>${homePicked.size} chosen</b>
+  return `<div class="dock pickbar" role="toolbar" aria-label="Change every row chosen"><b>${homePicked.size} chosen</b>
     <button class="btn txt sm" data-hall>${all ? 'Unselect all' : 'Select all'}</button>
     <span class="mw"><button class="btn ton sm" data-bar="snooze" aria-haspopup="menu" aria-expanded="${barMenu === 'snooze'}" ${rows ? '' : 'disabled title="Plans have a time of their own"'}>Snooze</button>${m('snooze',
       '<button role="menuitem" data-hsnz="4h">Later today</button><button role="menuitem" data-hsnz="1d">Tomorrow</button><button role="menuitem" data-hsnz="7d">Next week</button><span class="sep"></span><button role="menuitem" data-hsnz="pick">Pick a date</button><input type="date" data-hsnzdate hidden min="' + todayInput() + '">')}</span>
@@ -1061,10 +1130,9 @@ function vHome() {
     const nd = nextDue(), d = nd && dayName(nd[1]);
     pend = `<p class="empty">All caught up. No calls to return, messages to answer, birthdays or dates coming up, or people overdue.${nd ? `<br><br>Next up: ${esc(nd[0].name)}, ${d === 'Today' || d === 'Tomorrow' ? d.toLowerCase() : 'on ' + d}.` : ''}</p>`;
   }
-  out += (homePicked.size ? homeBar() : '') + `<div class="list">${pend}</div>`;
+  out += `<div class="list">${pend}</div>`;
   const n = S.pending.length;
-  const fab = `<div class="fabm">${fabOpen ? `<button class="it" data-quick="nudge">${svg('bell')}Remind me</button><button class="it" data-quick="reply">${svg('reply')}I need to reply</button><button class="it" data-quick="plan">${svg('cal')}Plan a call or hangout</button><button class="it" data-quick="log">${svg('edit')}Log contact</button>` : ''}<button class="it main" data-fab aria-expanded="${fabOpen}" aria-label="${fabOpen ? 'Close menu' : 'Quick add'}" title="Quick add (a)">${svg('plus')}</button></div>`;
-  return head('Home', '', n ? `${n} waiting on you` : 'All caught up') + out + fab;
+  return head('Home', '', n ? `${n} waiting on you` : 'All caught up') + out + (homePicked.size ? homeBar() : pills());
 }
 
 // Batch edits from the People page, with one Undo for all of them.
@@ -1082,12 +1150,19 @@ async function batchSkip() {
   picked.clear();
   if (await send(ops)) toast(`${back ? 'Brought back' : 'Skipped'} ${peopleCount(ps.length)}`, () => send(undo));
 }
+// Home's floating buttons, as the phone's; Log contact is wide at the top of the page, Remind me once scrolled down.
+const pill = (what, icon, label, pri) => `<button class="pill${pri ? ' pri' : ''}" data-quick="${what}" title="${label}" aria-label="${label}">${svg(icon)}<span class="lb">${label}</span></button>`;
+const pills = () => `<div class="dock pills">${pill('nudge', 'bell', 'Remind me')}${pill('reply', 'reply', 'I need to reply')}${pill('plan', 'cal', 'Plan a call or hangout')}${pill('log', 'edit', 'Log contact', true)}</div>`;
+const onScroll = () => document.documentElement.classList.toggle('scrolled', scrollY > 40);
+addEventListener('scroll', onScroll, {passive: true}); onScroll();
 // Quick add from Home, as the phone's pills: each asks who first.
-function quickAdd(what) {
-  if (what === 'plan') planDialog(null);
-  else if (what === 'nudge') nudgeDialog(null);
-  else logDialog(null, {reply: what === 'reply'});
-}
+const QUICK = {
+  log: ['Who did you contact?', (id) => logDialog(id)],
+  reply: ['Who do you need to reply to?', (id) => logDialog(id, {reply: true})],
+  plan: ['Plan with', (id) => planDialog(id)],
+  nudge: ['Remind me about', (id) => nudgeDialog(id)],
+};
+function quickAdd(what) { const [title, open] = QUICK[what] || QUICK.log; personPicker(title, (p) => open(p.id)); }
 // Several Home rows at once, with one Undo for all of them (dismissAll, snoozeAll and logAll on the phone).
 function homeChosen() {
   const rows = S.pending.filter((x) => x.kind !== 'PLAN' && homePicked.has(pkey(x)));
@@ -1203,14 +1278,14 @@ document.addEventListener('click', async (ev) => {
     else { batchSkip(); return; }
     render(true); return;
   }
-  const t = ev.target.closest('[data-fab],[data-quick],[data-menu],[data-bar],[data-snz],[data-hsnz],[data-hlog],[data-hdismiss],[data-hall],[data-hclear],[data-fold],[data-recent],[data-unlog],' +
+  const t = ev.target.closest('[data-addig],[data-quick],[data-menu],[data-bar],[data-snz],[data-hsnz],[data-hlog],[data-hdismiss],[data-hall],[data-hclear],[data-fold],[data-recent],[data-unlog],' +
     '[data-go],[data-pick],[data-pickgo],[data-plango],[data-expand],[data-tier],[data-newtier],[data-reply],[data-log],[data-chat],[data-delix],[data-deltier],[data-close],[data-color],' +
     '[data-tiermove],[data-untier],[data-tieradd],[data-sorttier],[data-sortskip],[data-sortback],[data-showskipped],[data-done],[data-dismiss],[data-flag],[data-link-clear],[data-link-to],' +
     '[data-planwith],[data-planyes],[data-planno],[data-nudgefor],[data-editnudge],[data-delnudge],[data-pausefor],[data-resume],[data-seg],[data-hist],[data-restore]');
   if (!t) return;
   const d = t.dataset;
   if ('restore' in d) { $('restore-file').value = ''; $('restore-file').click(); return; }
-  if ('fab' in d) { fabOpen = !fabOpen; render(true); return; }
+  if ('addig' in d) { const i = $('p-ig'); i.scrollIntoView({block: 'center', behavior: calm() ? 'auto' : 'smooth'}); i.focus({preventScroll: true}); return; }
   if (d.quick) { quickAdd(d.quick); return; }
   if (d.menu) { menuFor = menuFor === d.menu ? null : d.menu; menuAt = d.at || null; render(true); return; }
   if (d.bar) { barMenu = barMenu === d.bar ? null : d.bar; render(true); return; }
@@ -1278,11 +1353,8 @@ document.addEventListener('click', async (ev) => {
   else if (d.tiermove) moveTier(selTier, Number(d.tiermove));
   else if (d.untier) setTierOf(person(d.untier), null);
   else if ('tieradd' in d) {
-    const p = typedPerson();
-    if (!p) { toast('Choose someone from the list.'); return; }
-    await setTierOf(p, selTier, true);
-    toast(`Added ${firstName(p.name)} to ${tier(selTier)?.name}`);
-    $('qa-who')?.focus();
+    const tid = selTier;
+    personPicker(`Add to ${tier(tid)?.name}`, (p) => setTierOf(p, tid, true), {many: true, except: (p) => p.tier === tid});
   }
   else if (d.sorttier) { const [pid, tid] = d.sorttier.split('|'); setTierOf(person(pid), tid); }
   else if (d.sortskip || d.sortback) {
@@ -1357,8 +1429,9 @@ const VIEWS = ['home', 'recent', 'tiers', 'people', 'match'];
 document.addEventListener('keydown', async (ev) => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName);
   if (ev.key === 'Escape') {
+    if (document.querySelector('dialog[open]')) return; // the dialog closes itself; the page's choices stay
     if (typing) ev.target.blur();
-    else if (fabOpen || menuFor || barMenu || picked.size || homePicked.size) { fabOpen = false; menuFor = null; barMenu = null; picked.clear(); homePicked.clear(); render(true); }
+    else if (menuFor || barMenu || picked.size || homePicked.size) { menuFor = null; barMenu = null; picked.clear(); homePicked.clear(); render(true); }
     return;
   }
   if (typing || ev.ctrlKey || ev.metaKey || ev.altKey || !S || document.querySelector('dialog[open]')) return;
@@ -1366,7 +1439,7 @@ document.addEventListener('keydown', async (ev) => {
   // Rows and cards that act like buttons answer Enter and Space.
   if ((k === 'Enter' || k === ' ') && ev.target.matches('[data-expand],[data-pickgo],[data-plango],[data-go],[data-pick],[data-showskipped]') && !/^(BUTTON|A)$/.test(ev.target.tagName)) { ev.preventDefault(); ev.target.click(); return; }
   if (k >= '1' && k <= '5') { await flush(); go(VIEWS[k - 1]); }
-  else if (k === 'a' && view === 'home') { fabOpen = !fabOpen; render(true); }
+  else if (k === 'a') quickAdd('log');
   else if (k === '/') { if ($('q')) { ev.preventDefault(); $('q').focus(); } }
   else if (k === 'j' || k === 'k' || k === 'ArrowDown' || k === 'ArrowUp') {
     const rows = [...document.querySelectorAll('.pr[data-pick]')];
@@ -1380,7 +1453,7 @@ document.addEventListener('keydown', async (ev) => {
   else if (k === 'n' && $('p-next')) { ev.preventDefault(); $('p-next').focus(); }
   else if (k === 'l' && sel && $('p-note')) { ev.preventDefault(); logDialog(sel); }
   else if (k === 'r' && sel && $('p-note')) { ev.preventDefault(); logDialog(sel, {reply: true}); }
-  else if (k === '?') toast('Keys: 1 to 5 switch view · a quick add on Home · / search · j and k move between people · n next time · l log contact · r need to reply · Esc closes a menu or stops choosing');
+  else if (k === '?') toast('Keys: 1 to 5 switch view · a log contact with anyone · / search · j and k move between people · n next time · l log contact · r need to reply · Esc closes a menu or stops choosing');
 });
 window.addEventListener('hashchange', () => { const v = OLD[location.hash.slice(1)] || location.hash.slice(1); if (v && v !== view) { view = v; render(true); } });
 load();
