@@ -307,6 +307,10 @@ class Backend(QObject):
 
 def main():
     os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
+    # rpmbuild sets every packaged file's mtime to the changelog date, and Qt's QML cache (~/.cache/pcrm-control)
+    # trusts path + mtime, so after an upgrade the window kept running an old compiled Main.qml. The window is
+    # small enough to compile at each start.
+    os.environ.setdefault("QML_DISABLE_DISK_CACHE", "1")
     app = QGuiApplication(sys.argv)
     app.setApplicationName("pcrm-control")
     app.setApplicationDisplayName("PCRM")
