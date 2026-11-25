@@ -1,6 +1,6 @@
 # Personal CRM for Galaxy S25+: feasibility study and accepted suggestions
 
-Status: suggestions accepted 14 Nov 2026; mockup accepted 15 Nov 2026. The app (`android/`) and desktop side (`desktop/`) are built and were tested on an emulator on 15 Nov 2026; see `README.md` for what is and is not checked. The device spike in `spike/` has not been run on the phone yet, so WhatsApp and Instagram notification handling is still provisional. One limit found during the build that this study missed: RCS chats are not readable, only classic SMS.
+Status: suggestions accepted 14 Nov 2026; mockup accepted 15 Nov 2026. The app (`android/`) and desktop side (`desktop/`) are built and were tested on an emulator on 15 Nov 2026; see `README.md` for what is and is not checked. The device spike in `spike/` was later run on the S25+, and WhatsApp and Instagram messages and calls have since been checked there (see `README.md`). One limit found during the build that this study missed: RCS chats are not readable, only classic SMS.
 
 ## Verdict
 

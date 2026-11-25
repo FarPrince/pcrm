@@ -7,51 +7,47 @@ contact with, when, and on which channel. Message text is never read or stored.
 |---|---|
 | `android/` | The phone app (Kotlin, Jetpack Compose, Material 3 Expressive) |
 | `desktop/` | The computer side: `pcrm_desktop.py` and its page, no packages needed, plus `pcrm_control.py` and `control/`, the on/off window in Qt Quick, built with material-3-expressive-qt (its `M3E` module is copied into `control/M3E`). The page follows Material 3 Expressive as described in material-3-expressive-qt: colour roles, the expressive corner scale, spring motion and state layers. Its colours are built from the desktop's accent colour (KDE's, or the settings portal's), and light or dark follows the system. Contact photos come from the phone as 96-pixel thumbnails (about 3 KB each) inside the same sync |
-| `spike/` | Throwaway test app that records how WhatsApp and Instagram notifications look on your phone, and checks which Gemini Nano models apps may use. The Nano check was run on the S25+ (only basic speech-to-text was available; the AI features were dropped) |
+| `spike/` | Throwaway test app that recorded how WhatsApp and Instagram notifications look on the phone, and checked which Gemini Nano models apps may use. Both were run on the S25+ (only basic speech-to-text was available, so the AI features were dropped) |
 | `docs/feasibility.md` | The study and the accepted suggestions |
 | `design/` | Sources of the mockup |
 | `packaging/` | The Fedora RPM: user service started at login, the PCRM window and its menu entry |
 
 ## What has and has not been checked
 
-Checked on an Android 16 emulator (not on the S25+): contact, call and SMS import, tiers and queue
-rotation, Pending including birthdays, the log sheet, all four widgets, the widget setup screen,
-the app lock, the encrypted database, sync in both directions with the desktop app, and restoring
-everything from the sync folder after the app's data was wiped. The shrunk release build was installed
-over the debug build there and kept its data; its screens and widgets opened without errors.
+Checked on an Android 16 emulator: contact, call and SMS import, tiers and queue rotation, Pending
+including birthdays, the log sheet, all four widgets, the widget setup screen, the app lock, the
+encrypted database, sync in both directions with the desktop app, and restoring everything from the
+sync folder after the app's data was wiped.
 
-Not checked anywhere yet:
+Checked on the S25+ (version 0.1, with a testing log that has since been removed): WhatsApp and
+Instagram messages (Instagram stories, posts and likes are skipped), WhatsApp and Instagram calls
+you made and missed ones, matching senders to contacts and the "Who is this?" question, the note
+prompt after a call, the **Logged automatically** check, calendar plans and **Did it happen?**, and
+the overdue reminders.
 
-- **WhatsApp and Instagram notifications.** The emulator has neither app. The listener in
-  `android/.../notif/NotifListener.kt` is a best guess until the spike is run on the phone.
-- **The WhatsApp and Instagram chat links** (`wa.me`, `ig.me`), for the same reason.
-- **Anything specific to Samsung One UI**: widget sizes on its home screen grid, contact photos,
-  and its "restricted settings" step for notification access.
+Not checked on the phone yet:
+
+- **App calls you answered** and **group calls** (the "who was on it" question). Version 0.2 made both
+  more reliable from what the log showed, but neither has been seen working.
+- **The "next time" line while someone rings**, the **morning summary** and **reminders you set**.
+- **Calls and texts read in the background** from the phone's own call log and SMS store.
 - **Syncthing itself.** Sync was tested by copying the folder between emulator and computer by hand.
 - **GitHub sync against a real repository.** The encryption, the phone's GitHub calls (against a stand-in
   server) and the computer's git side (against a local repository) are covered by tests, and the phone
   was seen reaching GitHub and rejecting a made-up token. No real upload has been done yet.
 - **Restoring a backup onto a freshly installed phone.** Backup and restore were tested on the emulator
-  (saving a backup, restoring it again) and on the computer (restoring the phone's backup into an empty
-  folder), but not by wiping the phone and restoring. The CSV export was not opened and inspected.
-- **Background import and reminders on the real phone.** On the emulator the "next time" line appeared
-  while a contact rang, the note prompt appeared after the call, and a birthday notice was posted.
-  Whether One UI's battery saving delays the background import, and how the ringing notice looks
-  over Samsung's call screen, is unknown. The morning summary and the Call button on a birthday
-  notice were not exercised.
-- **Tidying the GitHub repository** was tested against a local git repository, not GitHub itself.
+  and on the computer, not by wiping the phone and restoring. The CSV export was not inspected.
+- **Widget sizes on One UI's home screen grid.**
 - The desktop page's autosave and keyboard shortcuts were not tried in a browser; the server side is tested.
   Its look (light and dark, a grey and a vivid accent, a phone-width window) was checked with made-up data.
-- **The calendar on the real phone.** You use Google Calendar, which keeps its events in the same phone
-  calendar store PCRM reads and writes, as on the emulator. Not yet seen: events PCRM adds appearing in
-  Google Calendar and on calendar.google.com, and guests of your own events being listed.
 
 ## Install on the phone
 
 1. On the phone: Settings > About phone > Software information, tap **Build number** seven times,
    then Settings > Developer options > **USB debugging** on.
 2. Plug the phone into this computer and tap **Allow** on the phone.
-3. Install:
+3. Download the newest `pcrm-v*.apk` from the repository's Releases page on GitHub and install it
+   with `adb install -r` and that file's path, or build it (below) and install the build:
 
 ```bash
 ~/Android/Sdk/platform-tools/adb install -r ~/Downloads/pcrm/android/app/build/outputs/apk/release/app-release.apk
@@ -218,6 +214,15 @@ Reach out and Tier queue have a setup screen, reachable again from the widget's 
   yesterday", "texted Sam 2 days ago", "need to reply to Mo" or "lunch with Hana friday 1pm". It offers
   one button per matching person. A phrase about the future becomes a plan. It is simple word
   matching on the phone, nothing is sent anywhere.
+- **Detect messages** (Settings > Detection): off, only calls (phone, WhatsApp and Instagram) are logged
+  by themselves; SMS and WhatsApp and Instagram messages are not.
+- **"Who is this?"**: when a WhatsApp or Instagram sender who is not matched yet messages or calls, a
+  notification offers up to two guessed contacts, Choose and Ignore. It asks once per sender. Linking an
+  Instagram sender adds their username to the person in PCRM.
+- **Merging duplicates** in PCRM syncs: the other devices merge the same people, with their numbers,
+  history and plans. Your phone's contacts are never changed; PCRM only reads them.
+- **Due soon** on Home: when more than three people are waiting, the three most pressing are shown as
+  cards above the list. A flick or a drag past half a card moves one card.
 - **Search** on People and on the desktop also looks in notes, "next time" and Instagram names, and
   shows the line that matched.
 
@@ -246,8 +251,8 @@ With calendar access (Settings > Calendar), PCRM also:
   who is not a contact) or "Was Yan there?" (a name written with "?").
 
 WhatsApp and Instagram calls are read from their notifications and logged as calls: a call that rang first
-is one you answered, one that did not is one you made, and "Missed voice call" is missed. Their length is how
-long the call-in-progress notification showed. A group call's notification names only the group, so when it
+(or that Android marks as incoming) is one you answered, one that did not is one you made, and "Missed voice call" is missed. Their length is how
+long the call-in-progress notification showed. A group call's notification names only the group (or a group chat PCRM has seen), so when it
 ends a notification asks who was on it; the people you pick are logged as calls of that length.
 
 Everything else the app logs by itself (calls and SMS from the phone's logs, WhatsApp and Instagram messages from
@@ -270,12 +275,10 @@ cd ~/Downloads/pcrm/desktop && python3 test_desktop.py
 
 ## The emulator
 
-An Android 16 emulator was installed to test the app (about 7 GB in `~/Android/Sdk/emulator`,
-`~/Android/Sdk/system-images` and `~/.android/avd`). It crashes with its default graphics mode on
-this machine; this mode works:
+An Android 16 emulator (AVD `pcrm`) was used for testing and has since been removed. To set it up
+again, install the emulator and an Android 16 x86_64 system image with `sdkmanager`, create an AVD, and
+start it in the one graphics mode that works on this machine (the default crashes):
 
 ```bash
 ~/Android/Sdk/emulator/emulator -avd pcrm -gpu swangle_indirect
 ```
-
-To remove it and get the space back, delete those three folders.
