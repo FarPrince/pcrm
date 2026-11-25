@@ -503,12 +503,15 @@ class State:
 
             latest = {}
             talk = {}  # person -> the times you contacted them or took their call
+            touch = {}  # person -> every call or message either way, missed calls aside (for suggesting a tier)
             for x in inter:
                 p = "p:" + x["person"] if x.get("person") else None
                 if p not in people:
                     continue
                 l = latest.setdefault(p, {})
                 at, d, ch = x["at"], x.get("direction"), x.get("channel")
+                if d != "MISSED":
+                    touch.setdefault(p, []).append(at)
                 answered = is_answered(x)
                 # An answered call counts as contact, the same as anything outgoing.
                 if d == "OUT" or answered:
@@ -546,6 +549,9 @@ class State:
                     "pausedUntil": f.get("pausedUntil") or 0, "skip": bool(f.get("skip")), "tieredAt": f.get("tieredAt") or 0,
                     "birthday": f.get("birthday"), "dates": upcoming_dates(f, dt.date.today()), "lastContactAt": l.get("out"), "lastChannel": l.get("outChannel"),
                     "photo": photo_tag(f.get("photo")),
+                    # For Sort into tiers: the latest call or message either way, and how often you are in touch.
+                    "activity": max(l.get(k, 0) for k in ("out", "answered", "missed", "textIn")),
+                    "gap": None if tier in tiers or f.get("skip") else touch_gap(touch.get(i, []), now),
                 })
             out_people.sort(key=lambda p: p["name"].lower())
 
@@ -572,7 +578,8 @@ class State:
                 "recent": [
                     {"id": x["id"], "person": "p:" + x["person"] if x.get("person") else None,
                      "account": "a:" + x["account"] if x.get("account") else None,
-                     "channel": x.get("channel"), "direction": x.get("direction"), "at": x["at"], "source": x.get("source")}
+                     "channel": x.get("channel"), "direction": x.get("direction"), "at": x["at"], "source": x.get("source"),
+                     "extKey": x.get("extKey")}
                     for x in inter[:600]
                 ],
                 "accounts": [
@@ -694,6 +701,16 @@ def rhythm_days(times, now):
         return None
     gaps = sorted(b - a for a, b in zip(days, days[1:]))
     return gaps[len(gaps) // 2]
+
+
+def touch_gap(times, now):
+    """How many days usually pass between days you are in touch at all, or the time since the last if longer;
+    None with fewer than three such days (touchGap in Logic.kt)."""
+    days = sorted({dt.date.fromtimestamp(t / 1000).toordinal() for t in times if now - 365 * DAY_MS < t <= now})
+    if len(days) < 3:
+        return None
+    gaps = sorted(b - a for a, b in zip(days, days[1:]))
+    return max(1, gaps[len(gaps) // 2], dt.date.fromtimestamp(now / 1000).toordinal() - days[-1])
 
 
 def cadence_of(p, tier):

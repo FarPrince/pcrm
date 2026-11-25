@@ -277,6 +277,21 @@ class DesktopTest(unittest.TestCase):
         self.assertEqual(8, d.cadence_of({"cadence": -1, "rhythm": 5}, {"cadenceDays": 7}))
         self.assertEqual(7, d.cadence_of({"cadence": -1, "rhythm": None}, {"cadenceDays": 7}))
 
+    def test_sorting_into_tiers_knows_how_often_you_are_in_touch(self):
+        days = lambda *n: [self.now - x * DAY for x in n]
+        self.assertIsNone(d.touch_gap(days(1, 8), self.now))
+        self.assertEqual(7, d.touch_gap(days(1, 1, 8, 15), self.now))
+        self.assertEqual(30, d.touch_gap(days(30, 32, 34), self.now))  # quiet since: the time since counts
+        write(self.folder, "phone-a1b2", [
+            {"ts": 300, "dev": "phone-a1b2", "id": "p:lin", "f": {"name": "Lin Wu", "tier": None, "phones": "[]"}}] + [
+            {"ts": 300 + n, "dev": "phone-a1b2", "id": f"i:l{n}", "f": {"person": "lin", "account": None, "channel": "SMS", "direction": "IN", "at": self.now - n * DAY, "source": "SMS_LOG", "extKey": f"sms:l{n}"}}
+            for n in (2, 5, 8)])
+        people = {p["id"]: p for p in self.state.view()["people"]}
+        self.assertEqual(3, people["p:lin"]["gap"])
+        self.assertEqual(self.now - 2 * DAY, people["p:lin"]["activity"])
+        self.assertIsNone(people["p:hana"]["gap"])               # in a tier already
+        self.assertEqual(self.now - 3600_000, people["p:hana"]["activity"])  # a missed call is still activity
+
     def test_half_written_and_foreign_lines_are_skipped(self):
         with open(self.folder / "changes-phone-a1b2.jsonl", "a") as fh:
             fh.write('{"ts": 300, "dev": "phone-a1b2", "id": "p:hana", "f": {"note": "cut o')

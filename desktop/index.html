@@ -88,7 +88,7 @@ header h1{flex:1 1 200px}
 .av.big{width:96px;height:96px;font-size:32px}
 .cc{background:var(--cb);color:var(--cf)}@media (prefers-color-scheme:dark){.cc{background:var(--cbd);color:var(--cfd)}}.sw.wheel{background:conic-gradient(red,#ff0,lime,cyan,blue,#f0f,red);overflow:hidden}.sw.wheel input{opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer;border:0;padding:0}
 .c0{background:var(--pc);color:var(--onpc)}.c1{background:var(--tc);color:var(--ontc)}.c2{background:var(--secc);color:var(--onsecc)}.c3{background:var(--shh);color:var(--ov)}.c4{background:var(--ec);color:var(--onec)}
-.chip{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:var(--sm);font-size:13px;font-weight:600;background:var(--shh);color:var(--ov);white-space:nowrap;border:0}
+.chip svg{width:16px;height:16px}.chip{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:var(--sm);font-size:13px;font-weight:600;background:var(--shh);color:var(--ov);white-space:nowrap;border:0}
 /* buttons are pills that squash toward a rounded square while pressed */
 .btn{border:0;height:40px;padding:0 18px;border-radius:20px;background:var(--p);color:var(--onp);font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;transition:border-radius 200ms var(--press)}
 .btn:active{border-radius:var(--md)}
@@ -125,7 +125,7 @@ select option{background:var(--sc);color:var(--on)}
 .row{display:flex;align-items:center;gap:12px;min-height:64px;padding:8px 16px;background:var(--sc)}
 .row>.m{flex:1;min-width:0}
 .row .acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px;justify-content:flex-end}
-.list{max-width:880px}
+.list{min-width:0}
 .grow{flex:999 1 420px;min-width:0}
 .btns{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .empty{color:var(--ov);padding:8px 6px;max-width:60ch}
@@ -148,16 +148,56 @@ select option{background:var(--sc);color:var(--on)}
 .cnt{min-width:24px;height:20px;padding:0 7px;border-radius:var(--full);display:inline-grid;place-items:center;font-size:11px;font-weight:700;background:var(--secc);color:var(--onsecc)}
 .cnt.u{background:var(--e);color:var(--one)}
 .sub{display:block;font-size:14px;color:var(--ov);font-weight:500;letter-spacing:0}
-/* Due soon: a strip where the most pressing card is the widest */
-.duehd{display:flex;align-items:baseline;justify-content:space-between;padding:0 4px}
-.due{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px;scrollbar-width:thin}
-.dc{flex:none;width:150px;height:172px;border-radius:var(--xl);padding:16px;border:0;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;text-align:left;scroll-snap-align:start;cursor:pointer;transition:border-radius var(--fsd) var(--fs),transform var(--fsd) var(--fs)}
-.dc:first-child{width:210px}.dc:hover{border-radius:var(--lgp)}.dc:active{transform:scale(.97)}
-.dc .av{width:48px;height:48px}.dc:first-child .av{width:56px;height:56px}
-.dc b{display:block;font-size:17px;line-height:22px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dc span.d{font-size:13px;font-weight:600}
-.dc.t{background:var(--tc);color:var(--ontc)}.dc.e{background:var(--ec);color:var(--onec)}.dc.n{background:var(--secc);color:var(--onsecc)}.dc.p{background:var(--pc);color:var(--onpc)}
+.pin .l{flex:1}
+/* a header that folds its section away, as on the phone */
+.pin .fold{flex:1;display:flex;align-items:center;gap:4px;border:0;background:none;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.pin .fold svg{width:20px;height:20px;transition:transform var(--fsd) var(--fs)}.pin .fold[aria-expanded=false] svg{transform:rotate(-90deg)}
+/* Due soon: the three most pressing people side by side, each led by a big round face as on the phone */
+.duehd{padding:0 6px 8px}
+.due{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.dc{position:relative;min-width:0;border-radius:var(--xl);padding:14px 8px 12px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;cursor:pointer;background:var(--bg);color:var(--fg);transition:border-radius var(--fsd) var(--fs),transform var(--fsd) var(--fs)}
+.dc:hover{border-radius:var(--lgp)}.dc:not(:has(.menu)):active{transform:scale(.97)}.dc:has(.menu){z-index:6}
+.dc.t{--bg:var(--tc);--fg:var(--ontc)}.dc.e{--bg:var(--ec);--fg:var(--onec)}.dc.n{--bg:var(--secc);--fg:var(--onsecc)}.dc.p{--bg:var(--pc);--fg:var(--onpc)}
+.dc .face{position:relative;margin-bottom:8px}.dc .av{width:72px;height:72px;font-size:24px}
+.dc .go{position:absolute;right:-10px;bottom:-6px;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--fg);color:var(--bg);box-shadow:0 0 0 3px var(--bg)}.dc .go svg{width:18px;height:18px}
+.dc b,.dc .d,.dc .tp{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dc b{font-size:14px;line-height:20px;font-weight:600}.dc .d{font-size:12px;font-weight:600}
+.dc .tp{margin-top:6px;padding:2px 8px;border-radius:var(--full);font-size:11px;font-weight:600;background:color-mix(in srgb,var(--fg) 12%,transparent)}
+.dc .nt{margin-top:6px;display:flex;gap:3px;font-size:12px;text-align:left;max-width:100%}.dc .nt svg{width:12px;height:12px;margin-top:3px}
+.dc .nt span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.dc .menu{color:var(--on);text-align:left}
+.av.round{border-radius:50%}
+/* Done: the face turns into a check for a moment before the row leaves */
+.av.ok{background:var(--p)!important;color:var(--onp)!important;animation:pop var(--fsd) var(--fs)}
+@keyframes pop{from{transform:scale(.6)}}
+/* a Pending row: a click opens it to show its buttons, as a tap does on the phone */
+.pend{cursor:pointer;flex-wrap:wrap}
+.pend .below{flex-basis:100%;padding:0 0 4px 52px;cursor:default}
+.pend .latebar{max-width:none;margin:0 0 8px}
+.pend .acts2{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.pend .acts2 .sp{flex:1}
+.row.pk{background:var(--secc);color:var(--onsecc)}.row.pk .t2{color:var(--onsecc)}
+.row:hover .ck,.row.pk .ck{width:24px;margin-right:0;opacity:1}.row.pk .ck{background:var(--p);color:var(--onp);box-shadow:none}
+.tib{width:40px;height:40px;flex:none;border:0;border-radius:20px;display:grid;place-items:center;background:var(--secc);color:var(--onsecc);cursor:pointer;position:relative;transition:border-radius 200ms var(--press)}
+.tib:active{border-radius:var(--md)}.tib svg{width:20px;height:20px}
+.tib::after{content:'';position:absolute;inset:0;border-radius:inherit;background:currentColor;opacity:0;transition:opacity var(--fed) var(--fe)}.tib:hover::after{opacity:.08}
+.ib0{border:0;background:transparent;color:var(--ov);width:40px;height:40px;border-radius:20px;display:grid;place-items:center;cursor:pointer}.ib0:hover{background:var(--shh)}.ib0 svg{width:20px;height:20px}
+.ib0:disabled{opacity:.38;cursor:default;background:transparent}
+/* something a list needs you to do, as a tinted card at its top with one button */
+.acard{display:flex;align-items:center;gap:12px;padding:16px;border-radius:var(--lgp);background:var(--tc);color:var(--ontc);cursor:pointer}
+.acard .m{flex:1;min-width:0}.acard b{display:block;font-size:16px;font-weight:600}.acard .btn{background:var(--ter);color:var(--onter)}
+.cg.wrap{flex-wrap:wrap}
+.tbtns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.tbtns .btn{height:36px;padding:0 14px;border-radius:18px}
+.tbtns .c0{background:var(--pc);color:var(--onpc)}.tbtns .c1{background:var(--tc);color:var(--ontc)}.tbtns .c2{background:var(--secc);color:var(--onsecc)}.tbtns .c3{background:var(--shh);color:var(--ov)}.tbtns .c4{background:var(--ec);color:var(--onec)}
+.tbtns .cc{background:var(--cb);color:var(--cf)}@media (prefers-color-scheme:dark){.tbtns .cc{background:var(--cbd);color:var(--cfd)}}.tbtns .btn.sug{box-shadow:inset 0 0 0 2px currentColor}
+/* Plan, Remind me and Need to reply under a contact's name, each icon above its name */
+.cpr{display:flex;gap:2px}.cpr>span{flex:1;position:relative;display:flex}
+.cpr .btn{flex:1;height:64px;flex-direction:column;gap:2px;font-size:12px;border-radius:var(--sm)}
+.cpr>:first-child .btn{border-radius:20px var(--sm) var(--sm) 20px}.cpr>:last-child .btn{border-radius:var(--sm) 20px 20px var(--sm)}
+.cpr svg{width:20px;height:20px}.cpr .menu{left:0;right:auto}
+.lgwho{display:flex;align-items:center;gap:12px}.lgwho .name{display:block;font-size:20px;font-weight:700}
 /* split button: Done, and a chevron that opens the snooze menu */
-.split{position:relative;display:inline-flex;gap:2px}
+.split{position:relative;display:inline-flex;gap:2px}.mw{position:relative;display:inline-flex}
 .split .btn:first-child{border-radius:16px 4px 4px 16px}.split .btn:last-child{border-radius:4px 16px 16px 4px;padding:0 8px}
 .split .btn[aria-expanded=true]:last-child{border-radius:16px}
 .split svg{width:18px;height:18px;transition:transform var(--fsd) var(--fs)}.split [aria-expanded=true] svg{transform:rotate(180deg)}
@@ -250,6 +290,7 @@ const ICON = {
   people:'<circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/>',
   match:'<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
   plus:'<path d="M12 5v14M5 12h14"/>', search:'<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>',
+  send:'<path d="M4 12l16-8-6 16-3-7z"/>', close:'<path d="M6 6l12 12M18 6L6 18"/>', up:'<path d="M6 15l6-6 6 6"/>',
 };
 let S = null;              // latest state from the server
 const OLD = {pending: 'home'};
@@ -265,6 +306,23 @@ let historyAll = false;   // the person's whole history is shown, not only the l
 const HISTORY_SHOWN = 5;
 let dirty = false;         // the editor has unsaved typing; do not redraw it
 let failed = false;
+let menuAt = null;         // where menuFor's menu is open: 'row' (a Pending row) or 'due' (a Due soon card)
+let expanded = new Set();  // Home rows opened to show their buttons, as a tap does on the phone
+let homePicked = new Set(); // Home rows chosen to act on together, by row key
+let barMenu = null;        // the open menu on Home's choosing bar: 'snooze' or 'log'
+let recentCh = '';         // Recent's source filter; '' for all
+let peopleFilter = 'all';  // People: 'all' (everyone in a tier), a tier id, 'none' or 'skip'
+let showSkipped = false;   // Sort into tiers lists the people skipped
+const justDone = new Map(); // person -> their Home rows, kept a moment after Done so the check can show
+const DONE_CHECK_MS = 450;  // as on the phone
+// Sections folded away by their header, remembered in this browser.
+let folded = {};
+try { folded = JSON.parse(localStorage.getItem('pcrm-folded') || '{}') || {}; } catch (e) {}
+function toggleFold(k) {
+  if (folded[k]) delete folded[k]; else folded[k] = true;
+  try { localStorage.setItem('pcrm-folded', JSON.stringify(folded)); } catch (e) {}
+  render(true);
+}
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -317,8 +375,21 @@ function hit(p) {
     const i = text.toLowerCase().indexOf(s);
     if (i >= 0) return label + (i > 24 ? '…' : '') + text.slice(Math.max(0, i - 24), i + s.length + 40).replace(/\n/g, ' ').trim() + (i + s.length + 40 < text.length ? '…' : '');
   }
+  const h = igHandles(p.ig).find((x) => x.toLowerCase().includes(s.replace(/^@/, '')));
+  return h ? 'Instagram: @' + h : null;
+}
+const ago = (at) => age(at) === 'now' ? 'just now' : age(at) + ' ago';
+// The same lines the phone shows under a name (contactedLine and personSummary in Common.kt).
+const contactedLine = (p) => p.lastContactAt ? 'Last contacted ' + ago(p.lastContactAt) : 'Not contacted yet';
+const personSummary = (p) => [tier(p.tier)?.name || (p.skip ? 'Skipped' : ''), p.lastContactAt ? 'talked ' + ago(p.lastContactAt) : 'not contacted yet'].filter(Boolean).join(' · ');
+// Where the desktop can open a chat: WhatsApp with a number, Instagram with a username. Calls and texts need the phone.
+function chatHref(p, ch) {
+  if (ch === 'WHATSAPP') { const d = (p.phones[0]?.[0] || '').replace(/\D/g, ''); return d.length > 9 ? 'https://wa.me/' + d : null; }
+  if (ch === 'INSTAGRAM') { const h = igHandles(p.ig)[0]; return h ? 'https://ig.me/m/' + encodeURIComponent(h) : null; }
   return null;
 }
+// Opening the chat counts as contact, as on the phone.
+const chatLink = (p, ch, cls) => { const href = chatHref(p, ch); return href ? `<a class="${cls}" href="${href}" target="_blank" rel="noopener" data-chat="${ch}" data-for="${p.id}" title="Open ${CH[ch]}" aria-label="Message ${esc(p.name)} on ${CH[ch]}">${svg(ch === 'WHATSAPP' ? 'wa' : 'ig')}</a>` : ''; };
 const paused = (p) => S.now < (p.pausedUntil || 0);
 function daysLate(p) {
   const c = cadenceOf(p);
@@ -332,14 +403,6 @@ const lateWords = (late) => late < 0 ? 'Never contacted' : late === 1 ? '1 day l
 // 't' while a little late (up to 3 days, or a quarter of the cadence), 'e' after that; never contacted counts as very late.
 const lateCls = (late, cad) => late > 0 && (late <= 3 || late * 4 <= cad) ? 't' : 'e';
 const lateChip = (p) => { const l = daysLate(p); return l ? `<span class="lc ${lateCls(l, cadenceOf(p))}">${lateWords(l)}</span>` : ''; };
-function last(p) {
-  const late = daysLate(p);
-  if (paused(p)) return '<span class="t2">Paused</span>';
-  if (late > 0) return `<span class="late">${lateWords(late)}</span>`;
-  if (!p.lastContactAt) return `<span class="${late ? 'late' : 't2'}">Never contacted</span>`;
-  const a = age(p.lastContactAt);
-  return `<span class="t2">${a === 'now' ? 'Just now' : a + ' ago'}</span>`;
-}
 const queue = (tid) => S.people.filter((p) => p.tier === tid).sort((a, b) => paused(a) - paused(b) || (a.lastContactAt || 0) - (b.lastContactAt || 0) || a.name.localeCompare(b.name));
 // A tier colour is 0 to 4 for the theme's own, or a picked colour stored as ARGB (negative). The phone works out the same shades.
 const PRESETS = [0xDF2020, 0xEC6D13, 0xF2B90D, 0x8CCC33, 0x40BF60, 0x33CCB2, 0x26ACD9, 0x2662D9, 0x4539C6, 0x8B39C6, 0xCC33A6, 0xA67959].map((c) => (c | 0xFF000000) | 0);
@@ -430,13 +493,101 @@ function dayAt(v) {
   const [y, mo, da] = v.split('-').map(Number);
   return Math.min(Date.now(), new Date(y, mo - 1, da, 12).getTime());
 }
-async function logContact(p, channel, source = 'MANUAL', direction = 'OUT', at = Date.now()) {
+// [extra]: more changes saved with it, such as reminders it answers or a new "Next time".
+async function logContact(p, channel, source = 'MANUAL', direction = 'OUT', at = Date.now(), extra = []) {
   const id = 'i:' + uid();
   await flush();
-  if (await send([{id, f:{person: p.id.slice(2), account: null, channel, direction, at, source, extKey: null}}])) {
+  // On Home the person's rows stay a moment with a check before they leave, as on the phone.
+  const rows = direction === 'OUT' ? S.pending.filter((x) => x.person === p.id && x.kind !== 'PLAN') : [];
+  if (rows.length) justDone.set(p.id, rows);
+  if (await send([{id, f:{person: p.id.slice(2), account: null, channel, direction, at, source, extKey: null}}, ...extra])) {
     loadHistory();
     toast(direction === 'IN' ? `To reply: ${p.name} · ${CH[channel]}. Listed under Text back until you contact them.` : `Logged: ${p.name} · ${CH[channel]}. Moved to the end of the queue.`, async () => { await send([{id, del:true}]); loadHistory(); });
   }
+  if (rows.length) setTimeout(() => { if (justDone.get(p.id) === rows) { justDone.delete(p.id); if (view === 'home') render(true); } }, DONE_CHECK_MS);
+}
+// Who to choose from in a dialog: whoever is waiting on you first, in Home's order, then everyone by name.
+function pickerPeople() {
+  const rank = new Map();
+  for (const [kind] of PENDING) for (const x of ofKind(kind)) if (!rank.has(x.person)) rank.set(x.person, rank.size);
+  return [...S.people].sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9) || a.name.localeCompare(b.name));
+}
+const personField = (label = 'Person') => `<label class="fld">${label}<input id="qa-who" list="qa-names" autocomplete="off" required placeholder="Start typing a name"><datalist id="qa-names">${pickerPeople().map((p) => `<option value="${esc(p.name)}">${esc([p.nick, personSummary(p)].filter(Boolean).join(' · '))}</option>`).join('')}</datalist></label>`;
+// The person typed into a dialog: an exact name, or the only one whose name or nickname has what was typed.
+function typedPerson() {
+  const s = ($('qa-who')?.value || '').trim().toLowerCase();
+  if (!s) return null;
+  const exact = S.people.find((x) => x.name.toLowerCase() === s);
+  if (exact) return exact;
+  const some = S.people.filter((x) => x.name.toLowerCase().includes(s) || (x.nick || '').toLowerCase().includes(s));
+  return some.length === 1 ? some[0] : null;
+}
+const segs = (id, value, opts) => `<span class="cg wrap" id="${id}" role="group" data-value="${value}">${opts.map(([k, v]) => `<button type="button" class="seg" data-seg="${k}" aria-pressed="${String(k) === String(value)}">${v}</button>`).join('')}</span>`;
+function dialog(html) {
+  fabOpen = false; menuFor = null; barMenu = null;
+  if (view === 'home') render(true);
+  // Closed ones go first: not every browser sends "close", and their fields share ids with the new one's.
+  document.querySelectorAll('dialog:not([open])').forEach((x) => x.remove());
+  const dlg = document.createElement('dialog');
+  dlg.innerHTML = `<form method="dialog">${html}</form>`;
+  document.body.append(dlg);
+  dlg.addEventListener('close', () => dlg.remove());
+  return dlg;
+}
+/**
+ * Log contact, as the phone's log sheet: who (when not given), whether you contacted them or need to reply, how,
+ * when, and anything to bring up next time. [done]: the Pending row's key whose birthday or date it clears.
+ */
+function logDialog(pid, {channel = null, reply = false, done = null} = {}) {
+  let p = pid ? person(pid) : null;
+  const when = [[0, 'Just now'], [1, 'Earlier today'], [2, 'Yesterday'], [3, 'Pick a date…']];
+  const dlg = dialog(`<div id="lg-head"></div>${p ? '' : personField()}
+    ${segs('lg-mode', reply ? 1 : 0, [[0, 'I contacted them'], [1, 'I need to reply']])}
+    <div class="fld"><span id="lg-how"></span>${segs('lg-ch', channel || (reply ? 'SMS' : 'CALL'), Object.entries(CH))}</div>
+    <div class="fld" id="lg-whenf">When${segs('lg-when', 0, when)}<input type="date" id="lg-day" max="${todayInput()}" hidden aria-label="Day you were in touch"></div>
+    <label class="fld">Next time<input id="lg-next" maxlength="2000" autocomplete="off" placeholder="Something to bring up, or a note to yourself"></label>
+    <span class="t2" id="qa-err" role="alert"></span>
+    <div class="btns" style="justify-content:flex-end"><button class="btn txt" value="cancel" formnovalidate>Cancel</button><button class="btn" value="ok" id="lg-ok"></button></div>`);
+  let nextTouched = false;
+  const update = () => {
+    const r = $('lg-mode').dataset.value === '1';
+    const who = p || typedPerson();
+    $('lg-head').innerHTML = who ? `<div class="lgwho">${avatar(who)}<span><span class="name">${esc(who.name)}</span><span class="t2">${esc(tier(who.tier)?.name || 'No tier')} · ${esc(contactedLine(who).replace(/^./, (c) => c.toLowerCase()))}</span></span></div>`
+      : `<h2>${r ? 'Who do you need to reply to?' : 'Who did you contact?'}</h2>`;
+    $('lg-how').textContent = r ? 'Where they wrote' : 'How';
+    $('lg-whenf').hidden = r;
+    $('lg-ok').textContent = r ? 'Remind me to reply' : 'Log contact';
+    if (who && !nextTouched) $('lg-next').value = who.nextTime;
+  };
+  dlg.addEventListener('seg', (ev) => {
+    if (ev.detail === 'lg-when' && $('lg-when').dataset.value === '3') { const i = $('lg-day'); try { i.showPicker(); } catch (e) { i.hidden = false; i.focus(); } }
+    update();
+  });
+  $('lg-day').addEventListener('change', () => {
+    const v = $('lg-day').value, b = $('lg-when').querySelector('[data-seg="3"]');
+    if (v) b.textContent = dayName(dayAt(v));
+  });
+  $('lg-next').addEventListener('input', () => { nextTouched = true; });
+  $('qa-who')?.addEventListener('input', update);
+  update();
+  dlg.querySelector('form').addEventListener('submit', (ev) => {
+    if (ev.submitter?.value !== 'ok') return;
+    const who = p || typedPerson();
+    if (!who) { ev.preventDefault(); $('qa-err').textContent = 'Choose someone from the list.'; return; }
+    const r = $('lg-mode').dataset.value === '1', ch = $('lg-ch').dataset.value, w = Number($('lg-when').dataset.value), t = Date.now();
+    if (!r && w === 3 && !$('lg-day').value) { ev.preventDefault(); $('qa-err').textContent = 'Choose the day, or another answer under When.'; return; }
+    const at = r || w === 0 ? t : w === 1 ? t - 3 * 3600000 : w === 2 ? t - DAY : dayAt($('lg-day').value);
+    const extra = [];
+    if (!r) {
+      // The time is only a guess within that day: if they called or wrote later that day, this was your answer.
+      const end = Math.min(t, new Date(at).setHours(24, 0, 0, 0));
+      for (const x of S.pending) if (x.person === who.id && (x.kind === 'CALL_BACK' || x.kind === 'TEXT_BACK') && x.since >= at && x.since < end) extra.push({id: markId(pkey(x)), f:{dismissedAt: t}});
+      if (done) extra.push({id: markId(done), f:{dismissedAt: t}});
+    }
+    if ($('lg-next').value !== who.nextTime) extra.push({id: who.id, f:{nextTime: $('lg-next').value}});
+    logContact(who, ch, 'MANUAL', r ? 'IN' : 'OUT', at, extra);
+  });
+  dlg.showModal();
 }
 async function loadHistory() {
   if (!sel) return;
@@ -451,7 +602,7 @@ function enter(el, rise = 12) {
 }
 let leaving = null;
 async function go(v) {
-  view = v; location.hash = v; q = '';
+  view = v; location.hash = v; q = ''; menuFor = null; barMenu = null; homePicked.clear(); expanded.clear();
   const m = $('main');
   renderNav();
   if (!calm() && m.firstChild) {
@@ -469,7 +620,7 @@ function pick(id) { sel = id; selTier = null; dirty = false; history = []; histo
 function renderNav() {
   if (!S) { $('nav').innerHTML = '<span class="brand">Personal CRM</span>'; return; }
   const unmatched = S.accounts.filter((a) => !a.person && !a.isGroup && !a.ignored).length;
-  const item = (v, label, n) => `<button class="sn ${view === v ? 'on' : ''}" data-go="${v}" ${view === v ? 'aria-current="page"' : ''}>${svg(v)}<span class="l">${label}</span>${n ? `<span class="badge ${v === 'home' ? '' : 't'}">${n}</span>` : ''}</button>`;
+  const item = (v, label, n, on = view === v || (v === 'tiers' && view === 'sort')) => `<button class="sn ${on ? 'on' : ''}" data-go="${v}" ${on ? 'aria-current="page"' : ''}>${svg(v)}<span class="l">${label}</span>${n ? `<span class="badge ${v === 'home' ? '' : 't'}">${n}</span>` : ''}</button>`;
   const phones = Object.entries(S.devices).filter(([d]) => d !== 'desktop');
   let sync;
   if (failed) sync = '<div class="sync warn"><b>Not running</b>The PCRM desktop program has stopped. Start it again.</div>';
@@ -505,73 +656,118 @@ function render(force) {
   if ((dirty || document.activeElement?.closest('#editor')) && !force) return; // keep what is being typed or chosen
   const m = $('main');
   const keep = document.activeElement && document.activeElement.id === 'q';
-  m.innerHTML = ({home: vHome, recent: vRecent, tiers: vTiers, people: vPeople, match: vMatch}[view] || vHome)();
+  m.innerHTML = ({home: vHome, recent: vRecent, tiers: vTiers, sort: vSort, people: vPeople, match: vMatch}[view] || vHome)();
   if (keep) { const i = $('q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
 }
 const head = (title, extra = '', sub = '') => `<header><h1>${title}${sub ? `<span class="sub">${sub}</span>` : ''}</h1>${extra}</header>`;
 const searchBox = () => `<label class="search">${svg('search')}<input id="q" type="search" placeholder="Search names, nicknames and notes" aria-label="Search names, nicknames and notes" value="${esc(q)}"></label>`;
 const match = (p) => hit(p) !== null;
 
+// Under a name on a tier card, as on the phone: paused, how late, or how long ago; nothing for someone not contacted yet.
+function tierLine(p) {
+  const late = daysLate(p);
+  if (paused(p)) return '<span class="t2">Paused</span>';
+  if (late > 0) return `<span class="late" style="color:var(--${lateCls(late, cadenceOf(p)) === 't' ? 'ter' : 'e'})">${lateWords(late)}</span>`;
+  return p.lastContactAt ? `<span class="t2">${ago(p.lastContactAt).replace(/^./, (c) => c.toUpperCase())}</span>` : '';
+}
 function vTiers() {
   const cards = S.tiers.map((t) => {
     const people = queue(t.id).filter(match);
-    return `<section class="tier"><div><h2>${esc(t.name)}</h2><button ${tcx(t.color, 'chip')} data-tier="${t.id}" title="Edit tier">${cadence(t.cadenceDays)}</button></div>` +
-      (people.length ? '<div class="grp">' + people.map((p) => `<button class="pr ${p.id === sel ? 'sel' : ''}" data-pick="${p.id}">${avatar(p)}<span class="m"><span class="t1">${esc(p.name)}</span>${last(p)}</span></button>`).join('') + '</div>' : '<span class="t2" style="padding:6px 10px">No one here yet</span>') + '</section>';
+    return `<section class="tier"><div><span style="flex:1;min-width:0"><h2>${esc(t.name)}</h2><span class="t2">${cadence(t.cadenceDays)} · ${peopleCount(queue(t.id).length)}</span></span><button ${tcx(t.color, 'chip')} data-tier="${t.id}" title="Edit ${esc(t.name)}">${svg('edit')}Edit</button></div>` +
+      (people.length ? '<div class="grp">' + people.map((p) => `<button class="pr ${p.id === sel ? 'sel' : ''}" data-pick="${p.id}">${avatar(p)}<span class="m"><span class="t1">${esc(p.name)}</span>${tierLine(p)}</span></button>`).join('') + '</div>'
+        : `<span class="t2" style="display:block;padding:6px 12px">${q ? 'No one here matches.' : 'No one in this tier yet. Use Edit to add people.'}</span>`) + '</section>';
   }).join('');
-  const none = S.people.filter((p) => !p.tier).length;
-  return head('Tiers', searchBox() + `<button class="fab" data-newtier>${svg('plus')}New tier</button>`, `${S.tiers.length} ${S.tiers.length === 1 ? 'tier' : 'tiers'} · ${peopleCount(S.people.length)}`) +
-    `<div class="cols"><div class="board">${cards || '<p class="empty">No tiers yet. Create one to start a queue.</p>'}</div>${editor()}</div>` +
-    (none ? `<p class="empty">${none} ${none === 1 ? 'person has' : 'people have'} no tier. Assign them under <a href="#people" data-go="people" style="color:var(--p);font-weight:600">People</a>.</p>` : '');
+  const none = S.people.filter((p) => !p.tier && !p.skip).length;
+  return head('Tiers', searchBox() + `<button class="fab" data-newtier>${svg('plus')}New tier</button>`, `${S.tiers.length} ${S.tiers.length === 1 ? 'tier' : 'tiers'} · ${peopleCount(S.people.filter((p) => p.tier).length)}`) +
+    (none ? actionCard(none === 1 ? '1 person without a tier' : none + ' people without a tier', 'Sort them into tiers, one click each', 'Sort', 'sort') : '') +
+    `<div class="cols"><div class="board">${cards || '<p class="empty">No tiers yet. Create one to start a queue.</p>'}</div>${editor()}</div>`;
+}
+
+// Sort into tiers, as on the phone: everyone without a tier, whoever you were in touch with most recently first,
+// with the tier nearest to how often you talk suggested. One click puts them in a tier; Skip stops reminders.
+function suggestTier(gap) {
+  const timed = S.tiers.filter((t) => t.cadenceDays > 0);
+  if (gap == null || !timed.length || gap > 2 * Math.max(...timed.map((t) => t.cadenceDays))) return null;
+  return timed.reduce((a, b) => Math.abs(Math.log(b.cadenceDays / gap)) < Math.abs(Math.log(a.cadenceDays / gap)) ? b : a);
+}
+function vSort() {
+  const s = q.trim().toLowerCase();
+  const hits = S.people.filter((p) => !p.tier && (!s || p.name.toLowerCase().includes(s) || (p.nick || '').toLowerCase().includes(s)));
+  const shown = hits.filter((p) => !p.skip).sort((a, b) => (b.activity || 0) - (a.activity || 0) || a.name.localeCompare(b.name));
+  const skipped = hits.filter((p) => p.skip);
+  const rows = shown.map((p) => {
+    const sug = suggestTier(p.gap);
+    return `<div class="row"><span class="m"><span class="who" style="gap:12px">${avatar(p)}<span class="m"><a class="t1" href="#people" data-pickgo="${p.id}">${esc(p.name)}</a><span class="t2">${p.activity ? 'In touch ' + ago(p.activity) : 'No calls or messages seen'}${p.gap ? ' · about every ' + every(p.gap) : ''}${sug ? ' · suggests ' + esc(sug.name) : ''}</span></span></span>
+      <span class="tbtns">${S.tiers.map((t) => `<button ${tcx(t.color, 'btn' + (t.id === sug?.id ? ' sug' : ''))} data-sorttier="${p.id}|${t.id}" ${t.id === sug?.id ? 'title="Suggested"' : ''}>${t.id === sug?.id ? svg('check') : ''}${esc(t.name)}</button>`).join('')}<button class="btn txt" data-sortskip="${p.id}" title="Not in a tier, no reminders">Skip</button></span></span></div>`;
+  }).join('');
+  const skippedRows = skipped.length ? `<div class="grp" style="margin-top:16px"><div class="row pend" data-showskipped tabindex="0"><span class="m"><span class="t1">Skipped · ${skipped.length}</span><span class="t2">Not in a tier, no reminders</span></span><span class="btn txt sm">${showSkipped ? 'Hide' : 'Show'}</span></div>` +
+    (showSkipped ? skipped.map((p) => `<div class="row"><span class="m"><span class="t1">${esc(p.name)}</span></span><button class="btn txt sm" data-sortback="${p.id}">Restore</button></div>`).join('') : '') + '</div>' : '';
+  return head('Sort into tiers', searchBox(), shown.length ? peopleCount(shown.length) + ' without a tier' : '') +
+    `<div class="list">${rows ? `<div class="grp">${rows}</div>` : `<p class="empty">${s ? 'No one matches. Try part of a name or a nickname.' : 'Everyone is sorted: everyone has a tier or has been skipped.'}</p>`}${skippedRows}</div>`;
 }
 
 function editor() {
   if (selTier) {
     const t = tier(selTier);
     if (!t) return '';
+    const members = queue(t.id), at = S.tiers.indexOf(t);
     return `<aside id="editor"><h2>Edit tier</h2>
-      <label class="fld">Name<input id="t-name" value="${esc(t.name)}"></label>
+      <label class="fld">Name<input id="t-name" value="${esc(t.name)}" autocomplete="off"></label>
       <label class="fld">Contact every<select id="t-cad">${[...new Set([1, 2, 3, 7, 14, 30, 60, 90, 180, 365, t.cadenceDays, 0])].sort((a, b) => (a || 1e9) - (b || 1e9)).map((d) => `<option value="${d}" ${d === t.cadenceDays ? 'selected' : ''}>${d ? cadence(d) : 'No cadence'}</option>`).join('')}</select></label>
       <div class="fld">Colour<div class="swatches">${[0, 1, 2, 3, 4, ...PRESETS].map((c, i) => `<button type="button" ${tcx(c, 'sw')} data-color="${c}" aria-pressed="${c === t.color}" aria-label="Colour ${i + 1}"></button>`).join('')}${(() => { const own = t.color < 0 && !PRESETS.includes(t.color); return `<label ${own ? tcx(t.color, 'sw') : 'class="sw wheel"'} data-color="${own ? t.color : ''}" aria-pressed="${own}" title="Custom colour"><input type="color" id="t-own" aria-label="Custom colour" value="#${((own ? t.color : 0x2662D9) & 0xFFFFFF).toString(16).padStart(6, '0')}"></label>`; })()}</div></div>
-      <div class="btns"><button class="btn" data-savetier>Save</button><button class="btn txt" data-close>Close</button><button class="btn err" data-deltier>Delete tier</button></div></aside>`;
+      ${S.tiers.length > 1 ? `<div class="fld">Order<div class="btns"><button class="btn ton sm" data-tiermove="-1" ${at > 0 ? '' : 'disabled'}>${svg('up')}Earlier</button><button class="btn ton sm" data-tiermove="1" ${at < S.tiers.length - 1 ? '' : 'disabled'}>${svg('down')}Later</button><span class="t2">${at + 1} of ${S.tiers.length}</span></div></div>` : ''}
+      <span class="t2 saved" role="status">Changes save by themselves</span>
+      <div><h3 style="margin-top:4px">Queue · ${members.length}</h3>${members.length ? '<div class="grp">' + members.map((p) => `<div class="row pend" data-pick="${p.id}" tabindex="0">${avatar(p)}<span class="m"><span class="t1">${esc(p.name)}</span><span class="t2">${contactedLine(p)}</span></span><button class="ib0" data-untier="${p.id}" title="Remove from ${esc(t.name)}" aria-label="Remove ${esc(p.name)} from tier">${svg('close')}</button></div>`).join('') + '</div>' : ''}
+        <div class="btns" style="margin-top:8px"><input id="qa-who" class="in" style="flex:1;min-width:0" list="tier-add" autocomplete="off" placeholder="Add people: start typing a name" aria-label="Add a person to ${esc(t.name)}"><datalist id="tier-add">${S.people.filter((p) => p.tier !== t.id).map((p) => `<option value="${esc(p.name)}">${esc(personSummary(p))}</option>`).join('')}</datalist><button class="btn ton" data-tieradd>${svg('plus')}Add</button></div></div>
+      <div class="btns"><button class="btn txt" data-close>Close</button><button class="btn err" data-deltier>Delete tier</button></div></aside>`;
   }
   const p = sel && person(sel);
   if (!p) return '<aside id="editor"><p class="empty">Choose a person to see and edit their details.</p></aside>';
-  const num = p.phones[0]?.[0], digits = (num || '').replace(/\D/g, '');
+  const digits = (p.phones[0]?.[0] || '').replace(/\D/g, ''), first = esc(firstName(p.name));
   const grouped = bursts(history, (h) => groupsAsMessages(h) ? h.channel : null);
-  const hist = (historyAll ? grouped : grouped.slice(0, HISTORY_SHOWN)).map((b) => { const h = b[0]; return `<div class="row"><span class="m"><span class="t1">${CH[h.channel] || h.channel}</span><span class="t2">${burstLabel(b, h.source === 'TAP' ? 'Opened chat' : h.source === 'MANUAL' && h.direction === 'IN' ? 'To reply, added by you' : h.source === 'MANUAL' ? 'Logged by you' : h.direction === 'OUT' ? 'Outgoing' : h.direction === 'IN' ? 'Incoming' : 'Missed')} · ${whenSpan(b)}</span></span>${h.source === 'MANUAL' || h.source === 'TAP' ? `<button class="btn txt sm" data-delix="${h.id}" aria-label="Remove this entry">Remove</button>` : ''}</div>`; }).join('');
+  // As on the phone: when it was, then how; entries you made yourself can be removed.
+  const hist = (historyAll ? grouped : grouped.slice(0, HISTORY_SHOWN)).map((b) => { const h = b[0]; return `<div class="row"><span class="m"><span class="t1">${dayName(b[b.length - 1].at)} ${span(b)}</span><span class="t2">${CH[h.channel] || h.channel} · ${burstLabel(b, h.source === 'TAP' ? 'Opened chat' : h.source === 'MANUAL' && h.direction === 'IN' ? 'To reply, added by you' : h.source === 'MANUAL' ? 'Logged by you' : h.direction === 'OUT' ? 'Outgoing' : h.direction === 'IN' ? 'Incoming' : 'Missed')}</span></span>${h.source === 'MANUAL' || h.source === 'TAP' ? `<button class="ib0" data-delix="${h.id}" title="Remove" aria-label="Remove this ${CH[h.channel] || ''} entry">${svg('close')}</button>` : ''}</div>`; }).join('');
+  const t = tier(p.tier), own = p.cadence, isPaused = paused(p);
+  const keep = own == null ? (t ? `${cadence(t.cadenceDays)} · same as ${esc(t.name)}` : 'No reminders · not in a tier')
+    : own === 0 ? `Never, just for ${first}`
+    : own === -1 ? (p.rhythm ? `Your usual rhythm · reminds after ${cadenceOf(p)} days` : `Your usual rhythm · too little history yet, so ${t ? 'same as ' + esc(t.name) : 'no reminders'}`)
+    : `${cadence(own)} · just for ${first}`;
+  const pauseMenu = menuFor === 'pause' ? `<span class="menu" role="menu">${[['1 week', 7], ['1 month', 30], ['3 months', 90]].map(([l, d]) => `<button role="menuitem" data-pausefor="${d}">${l}</button>`).join('')}</span>` : '';
+  const planMenu = menuFor === 'plan' ? `<span class="menu" role="menu"><button role="menuitem" data-planwith="CALL">Plan a call</button><button role="menuitem" data-planwith="HANGOUT">Plan a hangout</button></span>` : '';
   return `<aside id="editor">
-    <div class="who c">${avatar(p, 'big')}<span class="name">${esc(p.name)}</span>
-      <span class="chips"><span ${tcx(tier(p.tier)?.color, 'chip')}>${esc(tier(p.tier)?.name || 'No tier')}</span>${lateChip(p)}</span>
-      <span class="t2">${paused(p) ? 'Paused' : p.lastContactAt ? 'Last contacted ' + (age(p.lastContactAt) === 'now' ? 'just now' : age(p.lastContactAt) + ' ago') : 'Not contacted yet'}</span></div>
-    <label class="fld">Tier<select id="p-tier"><option value="">No tier</option>${S.tiers.map((t) => `<option value="${t.id}" ${t.id === p.tier ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
-    <label class="fld">Contact every<select id="p-cad"><option value="">${tier(p.tier) ? 'Same as ' + esc(tier(p.tier).name) + ' (' + cadence(tier(p.tier).cadenceDays).toLowerCase() + ')' : 'No reminders (not in a tier)'}</option><option value="-1" ${p.cadence === -1 ? 'selected' : ''}>${p.rhythm ? 'Our usual rhythm (about every ' + every(p.rhythm) + ')' : 'Our usual rhythm (once there is enough history)'}</option>${[1, 3, 7, 14, 30, 60, 90, 180, 365, 0].map((d) => `<option value="${d}" ${d === p.cadence ? 'selected' : ''}>${d ? cadence(d) : 'Never remind me about them'}</option>`).join('')}</select>${p.rhythm ? `<span class="hint">You usually talk every ${every(p.rhythm)}.</span>` : ''}</label>
-    <label class="fld">Instagram usernames<input id="p-ig" value="${esc(igHandles(p.ig).join(', '))}" autocomplete="off" placeholder="Separate several with commas"></label>
-    <label class="fld">Next time<input id="p-next" value="${esc(p.nextTime)}" placeholder="Something to bring up when you next talk"><span class="hint">Shown on the phone when they call, and next to them on Home.</span></label>
-    <label class="fld">Private notes<textarea id="p-note">${esc(p.note)}</textarea></label>
+    <div class="who c">${avatar(p, 'big')}<span class="name">${esc(p.name)}</span>${p.nick ? `<span class="t2" style="font-size:16px">“${esc(p.nick)}”</span>` : ''}
+      <span class="chips"><span ${tcx(t?.color, 'chip')}>${esc(t?.name || 'No tier')}</span>${lateChip(p)}</span>
+      <span class="t2">${contactedLine(p)}</span></div>
+    <div class="cpr"><span><button class="btn ton" data-menu="plan" aria-haspopup="menu" aria-expanded="${menuFor === 'plan'}">${svg('cal')}Plan</button>${planMenu}</span>
+      <span><button class="btn ton" data-nudgefor="${p.id}">${svg('bell')}Remind me</button></span>
+      <span><button class="btn ton" data-reply title="They wrote and it is your turn (r)">${svg('reply')}Need to reply</button></span></div>
+    ${plansOf(p.id).length ? `<div><h3 style="margin-top:4px">Plans</h3><div class="grp">${plansOf(p.id).map(planRow).join('')}</div></div>` : ''}
+    ${nudgesOf(p.id).length ? `<div><h3 style="margin-top:4px">Reminders you set</h3><div class="grp">${nudgesOf(p.id).map(nudgeRow).join('')}</div></div>` : ''}
+    <label class="fld">Next time<input id="p-next" value="${esc(p.nextTime)}" placeholder="Something to bring up"><span class="hint">Shown on the phone when they call, and next to them on Home.</span></label>
+    <label class="fld">Notes<textarea id="p-note" placeholder="Private notes">${esc(p.note)}</textarea></label>
     <span id="saved" class="t2 saved" role="status" title="Tier, cadence, username, next time and notes save by themselves">Saved automatically</span>
-    <div class="fld" role="group" aria-labelledby="touch-l"><span id="touch-l">How you were in touch</span>
-      <div class="btns"><select id="log-ch" class="in" aria-label="Channel">${Object.entries(CH).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
-      <input id="log-day" class="in" type="date" value="${todayInput()}" max="${todayInput()}" aria-label="Day you were in touch" title="Day you were in touch, for Log contact">
-      <button class="btn ton" data-reply>${svg('reply')}I need to reply</button></div>
-      <span class="hint"><b>Log contact</b> (at the bottom): you reached out on the day chosen, and they move to the back of their queue. <b>I need to reply</b>: they wrote and it is your turn; they stay under Text back until you contact them.</span></div>
-    <div><h3 style="margin-top:4px">Plans</h3><div class="grp">${plansOf(p.id).map(planRow).join('')}</div>
-      <div class="btns" style="margin-top:8px"><span class="cg" id="plan-kind" role="group" aria-label="What to plan" data-value="CALL"><button type="button" class="seg" data-seg="CALL" aria-pressed="true">Call</button><button type="button" class="seg" data-seg="HANGOUT" aria-pressed="false">Hangout</button></span>
-      <input id="plan-at" class="in" type="datetime-local" aria-label="When" value="${localInput(defaultPlanTime())}">
-      <button class="btn ton" data-plan>Plan</button></div>
-      <span class="t2">The phone adds it to your calendar the next time it syncs.</span></div>
-    <div><h3 style="margin-top:4px">Reminders you set</h3>${nudgesOf(p.id).length ? '<div class="grp">' + nudgesOf(p.id).map(nudgeRow).join('') + '</div>' : ''}
-      <div class="btns" style="margin-top:8px"><span class="cg" id="nudge-kind" role="group" aria-label="Remind me to" data-value="${p.lastChannel === 'CALL' ? 'CALL' : 'MESSAGE'}">${Object.entries(NUDGE).map(([k, v]) => `<button type="button" class="seg" data-seg="${k}" aria-pressed="${(p.lastChannel === 'CALL') === (k === 'CALL')}">${v}</button>`).join('')}</span>
-      <input id="nudge-at" class="in" type="datetime-local" aria-label="When to remind you" value="${localInput(defaultNudgeTime())}"></div>
-      <div class="btns" style="margin-top:8px"><input id="nudge-note" class="in" style="flex:1;min-width:0" maxlength="2000" aria-label="Note to yourself" placeholder="Note to yourself, e.g. ask how the interview went">
-      <button class="btn ton" data-nudge>${svg('bell')}Remind me</button></div>
-      <span class="t2">Your phone notifies you at that time, with your note and a button to call or message them.</span></div>
-    <p class="t2" style="margin:0">${p.phones.map((x) => esc(fmtPhone(x[0]))).join(' · ') || 'No phone number'}${(p.dates || []).map((u) => '<br>' + esc(u.label + ' ' + u.date.split('-').reverse().join('/') + (u.years ? (u.birthday ? ', turns ' : ', ') + u.years + (u.birthday ? '' : u.years === 1 ? ' year' : ' years') : '') + ' ' + (u.days === 0 ? 'today' : u.days === 1 ? 'tomorrow' : 'in ' + u.days + ' days'))).join('')}<br>Name, numbers, birthday and dates come from your phone contacts and are read-only here. Opening a chat from here counts as contact.</p>
+    <div><h3 style="margin-top:4px">Keep in touch</h3>
+      <label class="fld">Tier<select id="p-tier"><option value="">No tier</option>${S.tiers.map((x) => `<option value="${x.id}" ${x.id === p.tier ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+      <label class="fld" style="margin-top:12px">Contact every<select id="p-cad"><option value="">${t ? 'Same as ' + esc(t.name) + ' (' + cadence(t.cadenceDays).toLowerCase() + ')' : 'No reminders'}</option><option value="-1" ${own === -1 ? 'selected' : ''}>${p.rhythm ? 'Our usual rhythm (about every ' + every(p.rhythm) + ')' : 'Our usual rhythm (once there is enough history)'}</option>${[1, 3, 7, 14, 30, 60, 90, 180, 365, 0].map((d) => `<option value="${d}" ${d === own ? 'selected' : ''}>${d ? cadence(d) : 'Never remind me about them'}</option>`).join('')}</select><span class="hint">${keep}${p.rhythm ? `. You usually talk every ${every(p.rhythm)}.` : ''}</span></label>
+      <div class="grp" style="margin-top:12px"><div class="row"><span class="m"><span class="t1">${isPaused ? 'Paused' : 'Pause reminders'}</span><span class="t2">${isPaused ? `No reach-out reminder for ${age(S.now - (p.pausedUntil - S.now))} more` : 'For when they are away or you need a break'}</span></span>
+        ${isPaused ? '<button class="btn txt sm" data-resume>Resume</button>' : `<span class="mw"><button class="btn txt sm" data-menu="pause" aria-haspopup="menu" aria-expanded="${menuFor === 'pause'}">Pause</button>${pauseMenu}</span>`}</div></div></div>
+    <div><h3 style="margin-top:4px">Contact details</h3><div class="grp">
+      ${p.phones.map((x) => `<div class="row"><span class="m"><span class="t1">${esc(fmtPhone(x[0]))}</span><span class="t2">${esc(x[1] || 'Phone')}</span></span></div>`).join('')}
+      ${(p.dates || []).map((u) => `<div class="row"><span class="m"><span class="t1">${esc(dateText(u.date))}</span><span class="t2">${esc(u.label + ' · ' + (u.days === 0 ? 'today' : u.days === 1 ? 'tomorrow' : 'in ' + u.days + ' days') + (u.years ? (u.birthday ? ' · turns ' + u.years : ' · ' + u.years + (u.years === 1 ? ' year' : ' years')) : ''))}</span></span></div>`).join('')}
+      <div class="row"><label class="fld m">Instagram<input id="p-ig" value="${esc(igHandles(p.ig).join(', '))}" autocomplete="off" placeholder="Add a username to open the chat from here; separate several with commas"></label></div></div>
+      <span class="t2">Name, numbers, birthday and dates come from your phone contacts and are read-only here.</span></div>
     <div><h3 style="margin-top:4px">History</h3>${hist ? '<div class="grp">' + hist + '</div>' + (grouped.length > HISTORY_SHOWN ? `<button class="btn txt sm" data-hist style="margin-top:6px">${historyAll ? 'Show fewer' : `Show ${grouped.length - HISTORY_SHOWN} older`}</button>` : '') : '<span class="t2">No interactions recorded yet.</span>'}</div>
     <div class="tbar" role="toolbar" aria-label="Actions for ${esc(p.name)}">
-      <a class="ib ${digits.length > 9 ? '' : 'off'}" ${digits.length > 9 ? `href="https://wa.me/${digits}"` : 'aria-disabled="true"'} target="_blank" rel="noopener" data-chat="WHATSAPP" title="Open WhatsApp" aria-label="Open WhatsApp">${svg('wa')}</a>
-      ${igHandles(p.ig).length ? igHandles(p.ig).map((h) => `<a class="ib" href="https://ig.me/m/${encodeURIComponent(h)}" target="_blank" rel="noopener" data-chat="INSTAGRAM" title="Open Instagram: @${esc(h)}" aria-label="Open Instagram @${esc(h)}">${svg('ig')}</a>`).join('')
+      <a class="ib ${digits.length > 9 ? '' : 'off'}" ${digits.length > 9 ? `href="https://wa.me/${digits}"` : 'aria-disabled="true"'} target="_blank" rel="noopener" data-chat="WHATSAPP" title="Open WhatsApp (counts as contact)" aria-label="Open WhatsApp">${svg('wa')}</a>
+      ${igHandles(p.ig).length ? igHandles(p.ig).map((h) => `<a class="ib" href="https://ig.me/m/${encodeURIComponent(h)}" target="_blank" rel="noopener" data-chat="INSTAGRAM" title="Open Instagram: @${esc(h)} (counts as contact)" aria-label="Open Instagram @${esc(h)}">${svg('ig')}</a>`).join('')
         : `<a class="ib off" aria-disabled="true" title="Add an Instagram username first" aria-label="Open Instagram">${svg('ig')}</a>`}
-      <button class="vf" data-log title="Log contact on the channel chosen above (l)">${svg('edit')}Log contact</button></div></aside>`;
+      <button class="vf" data-log title="Log contact (l)">${svg('edit')}Log contact</button></div></aside>`;
+}
+// "04-17" as "17 April", "1990-04-17" as "17 April 1990", as on the phone.
+function dateText(d) {
+  const [m, day] = d.slice(-5).split('-').map(Number), y = d.length > 5 ? Number(d.slice(0, 4)) : null;
+  if (!m || !day) return d;
+  return new Date(y || 2000, m - 1, day).toLocaleDateString(undefined, y ? {day: 'numeric', month: 'long', year: 'numeric'} : {day: 'numeric', month: 'long'});
 }
 const pad2 = (n) => String(n).padStart(2, '0');
 const localInput = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
@@ -579,13 +775,89 @@ const localInput = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d
 function defaultPlanTime() { const d = new Date(); if (d.getHours() >= 17) d.setDate(d.getDate() + 1); d.setHours(18, 0, 0, 0); return d; }
 // Seven this evening while that is an hour or more away, otherwise nine tomorrow; the same as the phone.
 function defaultNudgeTime() { const d = new Date(); if (d.getHours() >= 18) { d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); } else d.setHours(19, 0, 0, 0); return d; }
+// A reminder you set: click it to change it, as on the phone.
 function nudgeRow(x) {
-  return `<div class="row"><span class="m"><span class="t1">${NUDGE[x.kind] || 'Reminder'} · ${when(x.at)}</span>${x.note ? `<span class="t2">${esc(x.note)}</span>` : ''}</span><span class="acts">` +
-    `<button class="btn txt sm" data-delnudge="${x.id}" aria-label="Remove this reminder">Remove</button></span></div>`;
+  return `<div class="row" style="cursor:pointer" data-editnudge="${x.id}" title="Change this reminder"><span class="m"><span class="t1">${NUDGE[x.kind] || 'Reminder'} · ${when(x.at)}</span>${x.note ? `<span class="t2">${esc(x.note)}</span>` : ''}</span>` +
+    `<button class="ib0" data-delnudge="${x.id}" title="Remove" aria-label="Remove this reminder">${svg('close')}</button></div>`;
 }
-async function addNudge(p, kind, at, note) {
-  const id = 'r:' + uid(), f = {person: p.id.slice(2), kind, at, note, done: false};
-  if (await send([{id, f}])) toast(`I'll remind you to ${NUDGE[kind].toLowerCase()} ${firstName(p.name)} · ${when(at)}. Your phone sends it.`, () => send([{id, del:true}]));
+// [old]: the reminder being changed, saved under its own id.
+async function addNudge(p, kind, at, note, old = null) {
+  const id = old?.id || 'r:' + uid(), f = {person: p.id.slice(2), kind, at, note, done: false};
+  if (await send([{id, f}])) toast(old ? 'Reminder changed' : `I'll remind you to ${NUDGE[kind].toLowerCase()} ${firstName(p.name)} · ${when(at)}. Your phone sends it.`,
+    () => send([old ? {id, f:{kind: old.kind, at: old.at, note: old.note}} : {id, del:true}]));
+}
+// A time from a datetime-local field, and the reverse; shortcuts set the field.
+const atOf = (id) => new Date($(id).value).getTime();
+const setAt = (id, d) => { $(id).value = localInput(d); $(id).dispatchEvent(new Event('input', {bubbles: true})); };
+const plusDays = (n, h, m = 0, from = new Date()) => { const d = new Date(from); d.setDate(d.getDate() + n); if (h != null) d.setHours(h, m, 0, 0); return d; };
+// Plan a call or hangout, as the phone's plan dialog: what, when (with Today, Tomorrow, In a week), and how long it goes into the calendar.
+function planDialog(pid, kind = 'CALL') {
+  const p0 = pid && person(pid);
+  const dlg = dialog(`<h2 id="pl-title"></h2>${p0 ? '' : personField('Plan with')}
+    ${segs('qa-kind', kind, [['CALL', 'Call'], ['HANGOUT', 'Hangout']])}
+    <label class="fld">When<input id="qa-at" type="datetime-local" value="${localInput(defaultPlanTime())}"></label>
+    <div class="btns">${[['Today', 0], ['Tomorrow', 1], ['In a week', 7]].map(([l, n]) => `<button type="button" class="chip" data-plday="${n}">${l}</button>`).join('')}</div>
+    <span class="t2" id="qa-err" role="alert"></span>
+    <div class="btns" style="justify-content:flex-end"><button class="btn txt" value="cancel" formnovalidate>Cancel</button><button class="btn" value="ok">Plan</button></div>`);
+  const update = () => {
+    const p = p0 || typedPerson(), k = $('qa-kind').dataset.value, at = atOf('qa-at');
+    $('pl-title').textContent = p ? planTitle(k, p.name) : 'Plan a call or hangout';
+    const err = $('qa-err');
+    err.style.color = at > Date.now() ? '' : 'var(--e)';
+    err.textContent = !(at > Date.now()) ? 'That time has passed; choose a later one.'
+      : `The phone puts it in your calendar${p ? ` as "${planTitle(k, p.name)}"` : ''}, ${k === 'CALL' ? '30 minutes' : '2 hours'} long. Change it there if you like; the app follows.`;
+  };
+  dlg.addEventListener('seg', update);
+  dlg.addEventListener('input', update);
+  dlg.addEventListener('click', (ev) => { const b = ev.target.closest('[data-plday]'); if (b) setAt('qa-at', plusDays(Number(b.dataset.plday), null, 0, new Date($('qa-at').value))); });
+  update();
+  dlg.querySelector('form').addEventListener('submit', async (ev) => {
+    if (ev.submitter?.value !== 'ok') return;
+    const p = p0 || typedPerson(), k = $('qa-kind').dataset.value, at = atOf('qa-at');
+    if (!p) { ev.preventDefault(); $('qa-err').textContent = 'Choose someone from the list.'; return; }
+    if (!(at > Date.now())) { ev.preventDefault(); update(); return; }
+    const id = 'e:' + uid(), title = planTitle(k, p.name);
+    await flush();
+    if (await send([{id, f:{person: p.id.slice(2), kind: k, at, end: at + (k === 'CALL' ? 30 : 120) * 60000, title, state:'OPEN', ours:true}}])) toast(`Planned: ${title}. The phone adds it to your calendar.`, () => send([{id, f:{state:'NO'}}]));
+  });
+  dlg.showModal();
+}
+// Remind me to call or message someone, as the phone's reminder sheet; [old] changes an existing reminder.
+function nudgeDialog(pid, old = null) {
+  const p0 = pid && person(pid);
+  const start = old ? new Date(old.at) : defaultNudgeTime();
+  const shortcuts = [['In 1 hour', 'h']].concat(new Date().getHours() < 18 ? [['This evening', 'e']] : [], [['Tomorrow', 't']]);
+  const dlg = dialog(`<h2 id="nd-title"></h2>${p0 ? '' : personField('Remind me about')}
+    ${segs('qa-kind', old?.kind || (p0?.lastChannel === 'CALL' ? 'CALL' : 'MESSAGE'), Object.entries(NUDGE))}
+    <label class="fld">When<input id="qa-at" type="datetime-local" value="${localInput(start)}"></label>
+    <div class="btns">${shortcuts.map(([l, k]) => `<button type="button" class="chip" data-ndat="${k}">${l}</button>`).join('')}</div>
+    <label class="fld">Note to yourself<input id="qa-note" maxlength="2000" autocomplete="off" placeholder="e.g. ask how the interview went" value="${esc(old?.note || '')}"></label>
+    <span class="t2" id="qa-err" role="alert"></span>
+    <div class="btns" style="justify-content:flex-end"><button class="btn txt" value="cancel" formnovalidate>Cancel</button><button class="btn" value="ok">${old ? 'Save' : 'Remind me'}</button></div>`);
+  const update = () => {
+    const p = p0 || typedPerson(), k = $('qa-kind').dataset.value, ok = atOf('qa-at') > Date.now();
+    $('nd-title').textContent = old ? 'Change reminder' : `Remind me to ${NUDGE[k].toLowerCase()} ${p ? firstName(p.name) : 'someone'}`;
+    const err = $('qa-err');
+    err.style.color = ok ? '' : 'var(--e)';
+    err.textContent = ok ? `Your phone notifies you at that time, with your note and a button to ${NUDGE[k].toLowerCase()} them.` : 'That time has passed; choose a later one.';
+  };
+  dlg.addEventListener('seg', update);
+  dlg.addEventListener('input', update);
+  dlg.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-ndat]'); if (!b) return;
+    const d = new Date(); d.setSeconds(0, 0);
+    setAt('qa-at', b.dataset.ndat === 'h' ? new Date(d.getTime() + 3600000) : b.dataset.ndat === 'e' ? plusDays(0, 19) : plusDays(1, 9));
+  });
+  update();
+  dlg.querySelector('form').addEventListener('submit', async (ev) => {
+    if (ev.submitter?.value !== 'ok') return;
+    const p = p0 || typedPerson(), at = atOf('qa-at');
+    if (!p) { ev.preventDefault(); $('qa-err').textContent = 'Choose someone from the list.'; return; }
+    if (!(at > Date.now())) { ev.preventDefault(); update(); return; }
+    await flush();
+    addNudge(p, $('qa-kind').dataset.value, at, $('qa-note').value.trim(), old);
+  });
+  dlg.showModal();
 }
 function planRow(x) {
   const over = x.end <= S.now;
@@ -594,64 +866,114 @@ function planRow(x) {
 }
 function renderEditor() { const e = $('editor'); if (e) e.outerHTML = editor(); }
 
-const pin = (title, n, urgent, id = '') => `<h3 class="pin"${id ? ` id="${id}"` : ''}>${title}<span class="cnt ${urgent ? 'u' : ''}">${n}</span></h3>`;
+// A section header pinned while its section scrolls by, with a count; given [fold], a click folds the section away.
+const pin = (title, n, urgent, fold = '') => `<h3 class="pin">${fold
+  ? `<button type="button" class="fold" data-fold="${esc(fold)}" aria-expanded="${!folded[fold]}" title="${folded[fold] ? 'Show' : 'Hide'}">${svg('down')}<span>${title}</span></button>`
+  : `<span class="l">${title}</span>`}${n == null ? '' : `<span class="cnt ${urgent ? 'u' : ''}">${n}</span>`}</h3>`;
+// A section of rows under a folding header.
+const section = (title, n, urgent, fold, rows) => pin(title, n, urgent, fold) + (folded[fold] ? '' : `<div class="grp">${rows}</div>`);
 
 function vPeople() {
-  const list = S.people.filter(match);
-  const talked = (p) => (tier(p.tier)?.name || 'No tier') + ' · ' + (paused(p) ? 'paused' : p.lastContactAt ? 'talked ' + (age(p.lastContactAt) === 'now' ? 'just now' : age(p.lastContactAt) + ' ago') : 'not contacted yet');
+  // As on the phone: "All tiers" is everyone you put in one, unless you are searching; then one tier, No tier or Skipped.
+  if (peopleFilter !== 'all' && peopleFilter !== 'none' && peopleFilter !== 'skip' && !tier(peopleFilter)) peopleFilter = 'all';
+  const inFilter = (p) => peopleFilter === 'all' ? q.trim() || p.tier : peopleFilter === 'none' ? !p.tier && !p.skip : peopleFilter === 'skip' ? p.skip : p.tier === peopleFilter;
+  const list = S.people.filter((p) => match(p) && inFilter(p));
   const groups = new Map();
   for (const p of list) { const k = /^[a-z]/i.test(p.name) ? p.name[0].toUpperCase() : '#'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p); }
   const choosing = picked.size > 0;
-  const rows = [...groups].map(([k, ps]) => pin(k, ps.length) + '<div class="grp">' + ps.map((p) => `<button class="pr ${p.id === sel && !choosing ? 'sel' : ''} ${picked.has(p.id) ? 'pk' : ''}" data-pick="${p.id}" ${choosing ? `aria-pressed="${picked.has(p.id)}"` : ''}><span class="ck" data-check="${p.id}" title="Choose ${esc(p.name)} (or Ctrl-click the row)">${svg('check')}</span>${avatar(p)}<span class="m"><span class="t1">${esc(p.name)}</span><span class="t2">${esc(hit(p) || talked(p))}</span></span>${lateChip(p)}</button>`).join('') + '</div>').join('');
+  const rows = [...groups].map(([k, ps]) => pin(k, null) + '<div class="grp">' + ps.map((p) => `<button class="pr ${p.id === sel && !choosing ? 'sel' : ''} ${picked.has(p.id) ? 'pk' : ''}" data-pick="${p.id}" ${choosing ? `aria-pressed="${picked.has(p.id)}"` : ''}><span class="ck" data-check="${p.id}" title="Choose ${esc(p.name)} (or Ctrl-click the row)">${svg('check')}</span>${avatar(p)}<span class="m"><span class="t1">${esc(p.name)}</span><span class="t2">${esc(hit(p) || personSummary(p))}</span></span>${choosing ? '' : lateChip(p)}</button>`).join('') + '</div>').join('');
   const all = list.length && list.every((p) => picked.has(p.id)), skippedAll = [...picked].every((id) => person(id)?.skip);
   const bar = choosing ? `<div class="pickbar" role="toolbar" aria-label="Change everyone chosen"><b>${picked.size} chosen</b>
-    <select id="pick-tier" class="in" aria-label="Put everyone chosen in a tier"><option value="">Set tier…</option>${S.tiers.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}<option value="none">No tier</option></select>
+    <button class="btn txt sm" data-pickall>${all ? 'Unselect everyone shown' : 'Select everyone shown'}</button>
     <button class="btn ton sm" data-pickskip>${skippedAll ? 'Bring back' : 'Skip'}</button>
-    <button class="btn txt sm" data-pickall>${all ? 'Unselect all shown' : 'Select all shown'}</button>
+    <select id="pick-tier" class="in" aria-label="Put everyone chosen in a tier"><option value="">Set tier…</option>${S.tiers.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}<option value="none">No tier</option></select>
     <button class="btn txt sm" data-pickclear>Done</button></div>` : '';
-  return head('People', searchBox(), peopleCount(S.people.length)) + bar +
-    `<div class="cols"><div class="grow">${rows || '<p class="empty">No one matches. People come from your phone contacts once the phone has synced.</p>'}</div>${editor()}</div>`;
+  const filter = `<select id="people-filter" class="in" aria-label="Show">${[['all', 'All tiers'], ...S.tiers.map((t) => [t.id, t.name]), ['none', 'No tier'], ['skip', 'Skipped']].map(([k, v]) => `<option value="${k}" ${k === peopleFilter ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
+  const empty = !S.people.length ? 'No contacts yet. People come from your phone contacts once the phone has synced.' : 'No one matches. Try part of a name, a nickname or a word from your notes.';
+  return head('People', searchBox() + filter, peopleCount(S.people.length)) + bar +
+    `<div class="cols"><div class="grow">${rows || `<p class="empty">${empty}</p>`}</div>${editor()}</div>`;
 }
 
 const PENDING = [['CALL_BACK', 'Call back'], ['TEXT_BACK', 'Text back'], ['BIRTHDAY', 'Birthdays and dates'], ['REACH_OUT', 'Overdue']];
-const ofKind = (kind) => S.pending.filter((x) => (x.kind === kind || (kind === 'BIRTHDAY' && x.kind === 'DATE')) && person(x.person))
-  .sort((a, b) => kind === 'REACH_OUT' ? a.since - b.since : kind === 'BIRTHDAY' ? a.days - b.days : b.since - a.since);
-// Due soon, as on the phone (dueSoon in App.kt): calls to return, then messages, then dates soonest first, then the
-// most overdue; one card per person. Only the three most pressing, and only when more than three are waiting, so
-// with three or fewer everyone is simply in the list.
+const pkey = (x) => `${x.person}|${x.kind}${x.ref ? ':' + x.ref : ''}`;
+// What Home lists: the pending rows, and for a moment after Done the rows that just left, so their check can show.
+function pendingShown() {
+  if (!justDone.size) return S.pending;
+  const now = new Set(S.pending.map(pkey));
+  return S.pending.concat([...justDone.values()].flat().filter((x) => !now.has(pkey(x))));
+}
+// In the phone's one order (pendingOrder in Common.kt): calls and messages to return newest first, birthdays and
+// dates soonest first, then the people most overdue (never contacted after them).
+const ofKind = (kind) => pendingShown().filter((x) => (x.kind === kind || (kind === 'BIRTHDAY' && x.kind === 'DATE')) && person(x.person))
+  .sort((a, b) => kind === 'REACH_OUT' ? daysLate(person(b.person)) - daysLate(person(a.person)) : kind === 'BIRTHDAY' ? a.days - b.days : b.since - a.since);
+// Due soon, as on the phone (dueSoon in App.kt): the three most pressing people, and only when more than three are
+// waiting, so with three or fewer everyone is simply in the list.
 function dueSoon() {
   const seen = new Set(), out = [];
-  const add = (x) => { if (!seen.has(x.person)) { seen.add(x.person); out.push(x); } };
-  ofKind('CALL_BACK').forEach(add); ofKind('TEXT_BACK').forEach(add); ofKind('BIRTHDAY').forEach(add);
-  ofKind('REACH_OUT').sort((a, b) => daysLate(person(b.person)) - daysLate(person(a.person))).forEach(add);
+  for (const [kind] of PENDING) for (const x of ofKind(kind)) if (!seen.has(x.person)) { seen.add(x.person); out.push(x); }
   return out.length > 3 ? out.slice(0, 3) : [];
 }
-const pkey = (x) => `${x.person}|${x.kind}${x.ref ? ':' + x.ref : ''}`;
-function dueCard(x, i) {
-  const p = person(x.person), late = daysLate(p), first = firstName(p.name);
-  const [cls, line] = x.kind === 'CALL_BACK' ? ['n', 'Call back · ' + age(x.since)] : x.kind === 'TEXT_BACK' ? ['n', 'Reply · ' + age(x.since)]
+// The quickest answer the desktop can give: the chat they wrote in, or for anyone else the way you last talked.
+const directChat = (x, p) => chatLink(p, x.kind === 'TEXT_BACK' ? x.channel : x.kind === 'CALL_BACK' ? null : p.lastChannel, 'go');
+// What a long-press on a Due soon card offers on the phone; here a right-click, or the menu key.
+const dueMenu = (key) => `<span class="menu" role="menu"><button role="menuitem" data-done="${key}">Done</button><span class="sep"></span>
+  <button role="menuitem" data-snz="pick">Snooze till a day you pick</button><button role="menuitem" data-snz="1d">Snooze till tomorrow 9:00</button><button role="menuitem" data-snz="7d">Snooze for a week</button>
+  <input type="date" data-snzdate hidden min="${todayInput()}"><span class="sep"></span><button role="menuitem" data-dismiss="${key}">Dismiss</button></span>`;
+// A Due soon card: the face with the quickest answer on it, the name, what happened, the tier and "Next time".
+function dueCard(x) {
+  const p = person(x.person), late = daysLate(p), t = tier(p.tier), key = pkey(x);
+  const [cls, line] = x.kind === 'CALL_BACK' ? ['n', 'Missed call · ' + age(x.since)] : x.kind === 'TEXT_BACK' ? ['n', 'Reply · ' + age(x.since)]
     : x.kind === 'REACH_OUT' ? [lateCls(late, cadenceOf(p)), lateWords(late)] : ['p', x.line];
-  return `<button class="dc ${cls}" data-pickgo="${p.id}" title="${esc(p.name)}">${avatar(p)}<span style="max-width:100%"><b>${esc(i === 0 ? p.name : first)}</b><span class="d">${esc(line)}</span></span></button>`;
+  return `<div class="dc ${cls}" role="button" tabindex="0" data-pickgo="${p.id}" data-duemenu="${key}" title="${esc(p.name)}: open their page; right-click for Done, snooze or dismiss">
+    <span class="face">${avatar(p, 'round')}${directChat(x, p)}</span><b>${esc(p.name)}</b><span class="d">${esc(line)}</span>
+    ${t ? `<span class="tp">${esc(t.name)}</span>` : ''}${p.nextTime ? `<span class="nt">${svg('edit')}<span>${esc(p.nextTime)}</span></span>` : ''}
+    ${menuFor === key && menuAt === 'due' ? dueMenu(key) : ''}</div>`;
 }
+// The round check for choosing a row; a Ctrl-click on the row does the same.
+const homeCheck = (k, name) => `<span class="ck" data-hcheck="${esc(k)}" title="Choose ${esc(name)} (or Ctrl-click the row)">${svg('check')}</span>`;
+// The face, or for a moment after Done a check in its place.
+const faceOrDone = (p, done) => done ? `<span class="av ok" role="img" aria-label="Done">${svg('check')}</span>` : avatar(p);
+/** The tier and cadence, as a reach-out row says how late in its chip instead (reachOutLine in App.kt). */
+function reachLine(p) {
+  const t = tier(p.tier);
+  return [t?.name, t || p.cadence != null ? cadence(cadenceOf(p)).toLowerCase() : ''].filter(Boolean).join(' · ') + (p.rhythm ? ' · usually every ' + every(p.rhythm) : '');
+}
+// A Pending row, as on the phone: a click opens it for Open, Dismiss and Done with its snooze choices.
 function pendingRow(x) {
-  const p = person(x.person), late = daysLate(p), key = pkey(x), cad = cadenceOf(p);
-  const detail = x.kind === 'CALL_BACK' ? `Missed call · ${age(x.since)} ago` : x.kind === 'TEXT_BACK' ? `${CH[x.channel] || 'Message'} · ${age(x.since)} ago`
-    : x.kind === 'REACH_OUT' ? [tier(p.tier)?.name, cad ? 'every ' + every(cad) : '', p.rhythm ? 'usually every ' + every(p.rhythm) : ''].filter(Boolean).join(' · ') : x.line;
-  const bar = x.kind === 'REACH_OUT' && late > 0 && cad > 0 ? `<span class="latebar" style="color:var(--${lateCls(late, cad) === 't' ? 'ter' : 'e'})" title="${late} of ${cad} days past due"><i style="width:${Math.min(100, Math.round(late / cad * 100))}%"></i></span>` : '';
-  const open = menuFor === key;
-  return `<div class="row">${avatar(p)}<span class="m"><a class="t1" href="#people" data-pickgo="${p.id}">${esc(p.name)}</a><span class="t2">${esc(detail)}</span>${p.nextTime ? `<span class="t2">Next time: ${esc(p.nextTime)}</span>` : ''}${bar}</span>
-    ${x.kind === 'REACH_OUT' ? lateChip(p) : ''}<span class="acts">
-    <button class="btn txt sm" data-dismiss="${key}">Dismiss</button>
-    <span class="split"><button class="btn ton sm" data-done="${key}" data-ch="${x.channel || 'OTHER'}">Done</button><button class="btn ton sm" data-menu="${key}" aria-haspopup="menu" aria-expanded="${open}" aria-label="Snooze ${esc(p.name)}">${svg('down')}</button>
-    ${open ? `<span class="menu" role="menu"><button role="menuitem" data-snz="4h">Snooze · Later today</button><button role="menuitem" data-snz="1d">Snooze · Tomorrow</button><button role="menuitem" data-snz="7d">Snooze · Next week</button><span class="sep"></span><button role="menuitem" data-snz="pick">Pick a date…</button><input type="date" data-snzdate hidden min="${localInput(new Date()).slice(0, 10)}"></span>` : ''}</span></span></div>`;
+  const p = person(x.person), late = daysLate(p), key = pkey(x), cad = cadenceOf(p), reach = x.kind === 'REACH_OUT';
+  const choosing = homePicked.size > 0, chosen = homePicked.has(key), open = expanded.has(key) && !choosing, done = justDone.has(p.id);
+  const detail = x.kind === 'CALL_BACK' ? `Missed call · ${ago(x.since)}` : x.kind === 'TEXT_BACK' ? `${CH[x.channel] || 'Message'} · ${ago(x.since)}` : reach ? reachLine(p) : x.line;
+  // Calls and texts need the phone: there the button opens Log contact for this row.
+  const answer = reach || choosing ? '' : directChat(x, p).replace('class="go"', 'class="tib"')
+    || `<button class="tib" data-done="${key}" data-ch="${x.channel || ''}" title="Log contact" aria-label="Log contact with ${esc(p.name)}">${svg('send')}</button>`;
+  const fill = late < 0 || cad <= 0 ? 100 : Math.max(8, Math.min(100, Math.round(late / cad * 100)));
+  const bar = reach && late ? `<span class="latebar" style="color:var(--${lateCls(late, cad) === 't' ? 'ter' : 'e'})" title="${late > 0 ? `${late} of ${cad} days past due` : 'Never contacted'}"><i style="width:${fill}%"></i></span>` : '';
+  const menu = menuFor === key && menuAt === 'row';
+  return `<div class="row pend ${chosen ? 'pk' : ''}" data-expand="${key}" tabindex="0" aria-expanded="${open}">${homeCheck(key, p.name)}${faceOrDone(p, done)}<span class="m"><span class="t1">${esc(p.name)}</span><span class="t2">${esc(detail)}</span>${p.nextTime ? `<span class="t2">Next time: ${esc(p.nextTime)}</span>` : ''}</span>
+    ${reach ? lateChip(p) : answer}
+    ${open ? `<div class="below">${bar}<div class="acts2"><button class="btn txt sm" data-pickgo="${p.id}">Open</button><button class="btn txt sm" data-dismiss="${key}">Dismiss</button><span class="sp"></span>
+    <span class="split"><button class="btn ton sm" data-done="${key}" data-ch="${x.channel || ''}">${svg('check')}Done</button><button class="btn ton sm" data-menu="${key}" data-at="row" aria-haspopup="menu" aria-expanded="${menu}" aria-label="Snooze options">${svg('down')}</button>
+    ${menu ? `<span class="menu" role="menu"><button role="menuitem" data-snz="4h">Snooze · Later today</button><button role="menuitem" data-snz="1d">Snooze · Tomorrow</button><button role="menuitem" data-snz="7d">Snooze · Next week</button><span class="sep"></span><button role="menuitem" data-snz="pick">Pick a date</button><input type="date" data-snzdate hidden min="${todayInput()}"></span>` : ''}</span></div></div>` : ''}</div>`;
 }
+// Planned, and "Did it happen?": a click opens their page.
 function planRows(list) {
   return list.map((x) => {
     const p = person(x.person); if (!p) return '';
-    const over = x.end <= S.now;
-    return `<div class="row">${avatar(p)}<span class="m"><a class="t1" href="#people" data-pickgo="${p.id}">${esc(p.name)}</a><span class="t2">${esc(x.title)} · ${when(x.at)}</span>${p.nextTime ? `<span class="t2">Next time: ${esc(p.nextTime)}</span>` : ''}</span><span class="acts">` +
-      (over ? `<button class="btn txt sm" data-planno="${x.id}">No</button><button class="btn ton sm" data-planyes="${x.id}">Yes</button>` : `<button class="btn txt sm" data-planno="${x.id}">Cancel</button>`) + '</span></div>';
+    const over = x.end <= S.now, k = 'plan:' + x.id, choosing = homePicked.size > 0;
+    return `<div class="row pend ${homePicked.has(k) ? 'pk' : ''}" data-plango="${p.id}" data-pkey="${k}" tabindex="0">${homeCheck(k, p.name)}${avatar(p)}<span class="m"><span class="t1">${esc(p.name)}</span><span class="t2">${esc(x.title)} · ${when(x.at)}</span>${p.nextTime ? `<span class="t2">Next time: ${esc(p.nextTime)}</span>` : ''}</span><span class="acts">` +
+      (choosing ? '' : over ? `<button class="btn txt sm" data-planno="${x.id}">No</button><button class="btn ton sm" data-planyes="${x.id}">Yes</button>` : `<button class="btn txt sm" data-planno="${x.id}">Cancel</button>`) + '</span></div>';
   }).join('');
+}
+// Who is due next once everyone is caught up (nextDue in Logic.kt), for "All caught up".
+function nextDue() {
+  let best = null;
+  for (const p of S.people) {
+    const c = cadenceOf(p), from = p.lastContactAt || p.tieredAt;
+    if (c <= 0 || p.skip || !from) continue;
+    const at = Math.max(from + c * DAY, p.pausedUntil || 0);
+    if (at > S.now && (!best || at < best[1])) best = [p, at];
+  }
+  return best;
 }
 
 // A run of messages with someone on one app, each within 30 minutes of the next, shows as one entry; the same as the phone.
@@ -676,46 +998,75 @@ const sameMinute = (b) => hm(b[b.length - 1].at) === hm(b[0].at);
 const span = (b) => sameMinute(b) ? hm(b[0].at) : hm(b[b.length - 1].at) + '–' + hm(b[0].at);
 // The same with the day, for a contact's history.
 const whenSpan = (b) => sameMinute(b) ? when(b[0].at) : when(b[b.length - 1].at) + '–' + hm(b[0].at);
-// Today, Yesterday, then "Sat 21 Nov", as on the phone.
+// Today, Yesterday, Tomorrow, then "Sat 21 Nov", as on the phone.
 const DAY_FMT = new Intl.DateTimeFormat(undefined, {weekday: 'short', day: 'numeric', month: 'short'});
 const dayName = (at) => {
   const d = new Date(at), t = new Date(); t.setHours(0, 0, 0, 0);
   const days = Math.round((t - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
-  return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : DAY_FMT.format(d);
+  return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : days === -1 ? 'Tomorrow' : DAY_FMT.format(d);
 };
+// Entries this app made, which Recent can remove; the phone's own call and SMS records would only come back.
+const REMOVABLE = ['MANUAL', 'TAP', 'NOTIFICATION'];
+const RECENT_FILTERS = [['', 'All sources'], ['CALL', 'Calls'], ['SMS', 'Messages'], ['WHATSAPP', 'WhatsApp'], ['INSTAGRAM', 'Instagram']];
+// A card at the top of a list for the one thing there that needs doing, as on the phone.
+const actionCard = (title, body, button, go) => `<div class="acard" data-go="${go}" role="button" tabindex="0"><span class="m"><b>${title}</b>${body}</span><span class="btn">${button}</span></div>`;
 function vRecent() {
   const acc = Object.fromEntries(S.accounts.map((a) => [a.id, a]));
+  const unmatched = S.accounts.filter((a) => !a.person && !a.isGroup && !a.ignored).length;
   const days = [];
-  for (const b of bursts(S.recent, (r) => groupsAsMessages(r) ? (r.person || r.account) + '|' + r.channel : null)) {
+  for (const b of bursts(S.recent.filter((r) => !recentCh || r.channel === recentCh), (r) => groupsAsMessages(r) ? (r.person || r.account) + '|' + r.channel : null)) {
     const d = dayName(b[0].at);
     if (!days.length || days[days.length - 1][0] !== d) days.push([d, []]);
     days[days.length - 1][1].push(b);
   }
-  const rec = days.map(([d, bs]) => pin(d, bs.length) + '<div class="grp">' + bs.map((b) => {
+  const rec = days.map(([d, bs]) => section(d, bs.length, false, 'r' + d, bs.map((b) => {
     const r = b[0], p = r.person && person(r.person), name = p ? p.name : acc[r.account]?.name || 'Unknown';
-    const what = burstLabel(b, r.source === 'TAP' ? 'Opened chat' : r.source === 'MANUAL' && r.direction === 'IN' ? 'To reply' : r.direction === 'OUT' ? 'Outgoing' : r.direction === 'IN' ? 'Incoming' : 'Missed');
-    return `<div class="row">${p ? avatar(p) : `<span class="av">${face(name)}</span>`}<span class="m">${p ? `<a class="t1" href="#people" data-pickgo="${p.id}">${esc(name)}</a>` : `<span class="t1">${esc(name)}</span>`}<span class="t2">${CH[r.channel] || r.channel} · ${what}${p ? '' : ' · not matched'}</span></span><span class="t2">${span(b)}</span></div>`;
-  }).join('') + '</div>').join('');
-  return head('Recent', '', 'Everyone\'s calls and messages, newest first') + `<div class="list">${rec || '<p class="empty">Nothing yet. Interactions appear here after the phone has synced.</p>'}</div>`;
+    const what = burstLabel(b, r.source === 'TAP' ? 'Opened chat' : r.source === 'MANUAL' && r.direction === 'IN' ? 'To reply' : r.source === 'MANUAL' ? 'Logged' : r.direction === 'OUT' ? 'Outgoing' : r.direction === 'IN' ? 'Incoming' : 'Missed');
+    const gone = b.filter((x) => REMOVABLE.includes(x.source)).map((x) => x.id);
+    return `<div class="row pend" ${p ? `data-pickgo="${p.id}"` : 'data-go="match"'} tabindex="0" title="${p ? 'Open ' + esc(name) : 'Match this account to a person'}">${p ? avatar(p) : `<span class="av">${face(name)}</span>`}<span class="m"><span class="t1">${esc(name)}</span><span class="t2">${CH[r.channel] || r.channel} · ${what}${p ? '' : ' · not matched'}</span></span><span class="t2">${span(b)}</span>` +
+      (gone.length ? `<button class="ib0" data-unlog="${gone.join(',')}" title="Remove" aria-label="Remove this entry">${svg('close')}</button>` : '') + '</div>';
+  }).join(''))).join('');
+  const filter = `<span class="cg wrap" role="group" aria-label="Show">${RECENT_FILTERS.map(([k, v]) => `<button type="button" class="seg" data-recent="${k}" aria-pressed="${k === recentCh}">${v}</button>`).join('')}</span>`;
+  return head('Recent', filter, 'Calls and messages, newest first') +
+    (unmatched ? actionCard(unmatched === 1 ? '1 account to match' : unmatched + ' accounts to match', 'Link them to contacts so their messages count', 'Match', 'match') : '') +
+    `<div class="list">${rec || `<p class="empty">${recentCh ? 'Nothing from ' + RECENT_FILTERS.find(([k]) => k === recentCh)[1] + ' yet.' : 'Nothing yet. Interactions appear here after the phone has synced.'}</p>`}</div>`;
+}
+// Every row Home can choose, by key: the pending rows (plans aside) and the plans, ahead or over.
+const homeKeys = () => S.pending.filter((x) => x.kind !== 'PLAN' && person(x.person)).map(pkey).concat(S.plans.filter((x) => person(x.person)).map((x) => 'plan:' + x.id));
+function homeBar() {
+  const keys = homeKeys(), all = keys.length && keys.every((k) => homePicked.has(k));
+  const rows = [...homePicked].filter((k) => !k.startsWith('plan:')).length, plans = homePicked.size - rows;
+  const m = (k, items) => barMenu === k ? `<span class="menu" role="menu">${items}</span>` : '';
+  return `<div class="pickbar" role="toolbar" aria-label="Change every row chosen"><b>${homePicked.size} chosen</b>
+    <button class="btn txt sm" data-hall>${all ? 'Unselect all' : 'Select all'}</button>
+    <span class="mw"><button class="btn ton sm" data-bar="snooze" aria-haspopup="menu" aria-expanded="${barMenu === 'snooze'}" ${rows ? '' : 'disabled title="Plans have a time of their own"'}>Snooze</button>${m('snooze',
+      '<button role="menuitem" data-hsnz="4h">Later today</button><button role="menuitem" data-hsnz="1d">Tomorrow</button><button role="menuitem" data-hsnz="7d">Next week</button><span class="sep"></span><button role="menuitem" data-hsnz="pick">Pick a date</button><input type="date" data-hsnzdate hidden min="' + todayInput() + '">')}</span>
+    <button class="btn ton sm" data-hdismiss>${plans ? 'Dismiss, and cancel plans' : 'Dismiss'}</button>
+    <span class="mw"><button class="btn sm" data-bar="log" aria-haspopup="menu" aria-expanded="${barMenu === 'log'}">Log contact</button>${m('log',
+      '<span class="t2" style="padding:6px 14px">Contacted them all just now, by</span>' + Object.entries(CH).map(([k, v]) => `<button role="menuitem" data-hlog="${k}">${v}</button>`).join(''))}</span>
+    <button class="btn txt sm" data-hclear>Done</button></div>`;
 }
 function vHome() {
   const due = dueSoon();
-  let out = due.length ? `<div><div class="duehd"><h2>Due soon</h2><button class="btn txt sm" data-jump="pending-top">All ${S.pending.length}</button></div><div class="due">${due.map(dueCard).join('')}</div></div>` : '';
+  let out = due.length ? `<div><h2 class="duehd">Due soon</h2><div class="due">${due.map(dueCard).join('')}</div></div>` : '';
   let pend = '';
-  const ahead = S.plans.filter((x) => x.end > S.now), past = S.plans.filter((x) => x.end <= S.now);
-  if (ahead.length) pend += pin('Planned', ahead.length) + '<div class="grp">' + planRows(ahead) + '</div>';
-  if (past.length) pend += pin('Did it happen?', past.length) + '<div class="grp">' + planRows(past) + '</div>';
+  const ahead = S.plans.filter((x) => x.end > S.now), past = S.plans.filter((x) => x.end <= S.now).sort((a, b) => b.at - a.at);
+  if (ahead.length) pend += section('Planned', ahead.length, false, 'planned', planRows(ahead));
+  if (past.length) pend += section('Did it happen?', past.length, false, 'hPLAN', planRows(past));
   for (const [kind, title] of PENDING) {
     const items = ofKind(kind);
-    if (items.length) pend += pin(title, items.length, kind === 'REACH_OUT') + '<div class="grp">' + items.map(pendingRow).join('') + '</div>';
+    if (items.length) pend += section(title, items.length, kind === 'REACH_OUT', 'h' + kind, items.map(pendingRow).join(''));
   }
-  out += `<div class="list" id="pending-top">${pend || '<p class="empty">All caught up. Nothing planned, no calls to return, messages to answer, birthdays or dates coming up, or people overdue.</p>'}</div>`;
+  if (!pend) {
+    const nd = nextDue(), d = nd && dayName(nd[1]);
+    pend = `<p class="empty">All caught up. No calls to return, messages to answer, birthdays or dates coming up, or people overdue.${nd ? `<br><br>Next up: ${esc(nd[0].name)}, ${d === 'Today' || d === 'Tomorrow' ? d.toLowerCase() : 'on ' + d}.` : ''}</p>`;
+  }
+  out += (homePicked.size ? homeBar() : '') + `<div class="list">${pend}</div>`;
   const n = S.pending.length;
-  const fab = `<div class="fabm">${fabOpen ? `<button class="it" data-quick="plan">${svg('cal')}Plan a call or hangout</button><button class="it" data-quick="nudge">${svg('bell')}Remind me to call or message</button><button class="it" data-quick="reply">${svg('reply')}I need to reply</button><button class="it" data-quick="log">${svg('edit')}Log contact</button>` : ''}<button class="it main" data-fab aria-expanded="${fabOpen}" aria-label="${fabOpen ? 'Close menu' : 'Quick add'}" title="Quick add (a)">${svg('plus')}</button></div>`;
+  const fab = `<div class="fabm">${fabOpen ? `<button class="it" data-quick="nudge">${svg('bell')}Remind me</button><button class="it" data-quick="reply">${svg('reply')}I need to reply</button><button class="it" data-quick="plan">${svg('cal')}Plan a call or hangout</button><button class="it" data-quick="log">${svg('edit')}Log contact</button>` : ''}<button class="it main" data-fab aria-expanded="${fabOpen}" aria-label="${fabOpen ? 'Close menu' : 'Quick add'}" title="Quick add (a)">${svg('plus')}</button></div>`;
   return head('Home', '', n ? `${n} waiting on you` : 'All caught up') + out + fab;
 }
 
-// Quick add from Home: choose a person, then what happened or what to plan.
 // Batch edits from the People page, with one Undo for all of them.
 async function batchTier(t) {
   const ps = [...picked].map(person).filter(Boolean), at = Date.now();
@@ -731,49 +1082,50 @@ async function batchSkip() {
   picked.clear();
   if (await send(ops)) toast(`${back ? 'Brought back' : 'Skipped'} ${peopleCount(ps.length)}`, () => send(undo));
 }
+// Quick add from Home, as the phone's pills: each asks who first.
 function quickAdd(what) {
-  fabOpen = false; render(true);
-  const dlg = document.createElement('dialog');
-  const title = {plan: 'Plan a call or hangout', reply: 'I need to reply', log: 'Log contact', nudge: 'Remind me to call or message'}[what];
-  const people = [...S.people].sort((a, b) => a.name.localeCompare(b.name));
-  dlg.innerHTML = `<form method="dialog"><h2>${title}</h2>
-    <label class="fld">Person<input id="qa-who" list="qa-names" autocomplete="off" required placeholder="Start typing a name"><datalist id="qa-names">${people.map((p) => `<option value="${esc(p.name)}">`).join('')}</datalist></label>
-    ${what === 'plan' ? `<div class="fld">What<span class="cg" id="qa-kind" role="group" data-value="CALL"><button type="button" class="seg" data-seg="CALL" aria-pressed="true">Call</button><button type="button" class="seg" data-seg="HANGOUT" aria-pressed="false">Hangout</button></span></div>
-      <label class="fld">When<input id="qa-at" type="datetime-local" value="${localInput(defaultPlanTime())}"></label>`
-      : what === 'nudge' ? `<div class="fld">Remind me to<span class="cg" id="qa-kind" role="group" data-value="MESSAGE"><button type="button" class="seg" data-seg="CALL" aria-pressed="false">Call</button><button type="button" class="seg" data-seg="MESSAGE" aria-pressed="true">Message</button></span></div>
-      <label class="fld">When<input id="qa-at" type="datetime-local" value="${localInput(defaultNudgeTime())}"></label>
-      <label class="fld">Note to yourself<input id="qa-note" maxlength="2000" autocomplete="off" placeholder="e.g. ask how the interview went"></label>
-      <span class="hint">Your phone notifies you at that time.</span>`
-      : `<label class="fld">Channel<select id="qa-ch">${Object.entries(CH).map(([k, v]) => `<option value="${k}" ${k === (what === 'reply' ? 'WHATSAPP' : 'CALL') ? 'selected' : ''}>${v}</option>`).join('')}</select></label>` +
-        (what === 'log' ? `<label class="fld">When<input id="qa-day" type="date" value="${todayInput()}" max="${todayInput()}"></label>` : '')}
-    <span class="t2" id="qa-err" role="alert"></span>
-    <div class="btns" style="justify-content:flex-end"><button class="btn txt" value="cancel" formnovalidate>Cancel</button><button class="btn" value="ok">${what === 'plan' ? 'Plan' : what === 'reply' ? 'Add to Text back' : what === 'nudge' ? 'Remind me' : 'Log'}</button></div></form>`;
-  document.body.append(dlg);
-  dlg.addEventListener('close', () => dlg.remove());
-  dlg.querySelector('form').addEventListener('submit', async (ev) => {
-    if (ev.submitter?.value !== 'ok') return;
-    const name = $('qa-who').value.trim().toLowerCase();
-    const p = people.find((x) => x.name.toLowerCase() === name) || (people.filter((x) => x.name.toLowerCase().includes(name)).length === 1 ? people.find((x) => x.name.toLowerCase().includes(name)) : null);
-    if (!p) { ev.preventDefault(); $('qa-err').textContent = 'Choose someone from the list.'; return; }
-    if (what === 'plan') {
-      const kind = $('qa-kind').dataset.value, at = new Date($('qa-at').value).getTime();
-      if (!(at > Date.now())) { ev.preventDefault(); $('qa-err').textContent = 'Choose a time that is still ahead.'; return; }
-      const id = 'e:' + uid(), t = planTitle(kind, p.name);
-      if (await send([{id, f:{person: p.id.slice(2), kind, at, end: at + (kind === 'CALL' ? 30 : 120) * 60000, title: t, state:'OPEN', ours:true}}])) toast(`Planned: ${t}. The phone adds it to your calendar.`, () => send([{id, f:{state:'NO'}}]));
-    } else if (what === 'nudge') {
-      const at = new Date($('qa-at').value).getTime();
-      if (!(at > Date.now())) { ev.preventDefault(); $('qa-err').textContent = 'Choose a time that is still ahead.'; return; }
-      addNudge(p, $('qa-kind').dataset.value, at, $('qa-note').value.trim());
-    } else logContact(p, $('qa-ch').value, 'MANUAL', what === 'reply' ? 'IN' : 'OUT', what === 'log' ? dayAt($('qa-day').value) : Date.now());
-  });
-  dlg.showModal();
+  if (what === 'plan') planDialog(null);
+  else if (what === 'nudge') nudgeDialog(null);
+  else logDialog(null, {reply: what === 'reply'});
+}
+// Several Home rows at once, with one Undo for all of them (dismissAll, snoozeAll and logAll on the phone).
+function homeChosen() {
+  const rows = S.pending.filter((x) => x.kind !== 'PLAN' && homePicked.has(pkey(x)));
+  const plans = S.plans.filter((x) => homePicked.has('plan:' + x.id));
+  homePicked.clear(); barMenu = null;
+  return [rows, plans];
+}
+const peopleIn = (rows, plans) => peopleCount(new Set(rows.map((x) => x.person).concat(plans.map((x) => x.person))).size);
+async function homeSnooze(until) {
+  const [rows] = homeChosen();
+  if (!rows.length || !(until > Date.now())) { render(true); return; }
+  const ops = rows.map((x) => ({id: markId(pkey(x)), f:{snoozeUntil: until}}));
+  if (await send(ops)) toast(`Snoozed ${peopleIn(rows, [])}`, () => send(ops.map((o) => ({id: o.id, f:{snoozeUntil: 0}}))));
+}
+async function homeDismiss() {
+  const [rows, plans] = homeChosen(), t = Date.now();
+  const ops = rows.map((x) => ({id: markId(pkey(x)), f:{dismissedAt: t}})).concat(plans.map((x) => ({id: x.id, f:{state: 'NO'}})));
+  if (await send(ops)) toast(`Dismissed ${peopleIn(rows, plans)}`, () => send(rows.map((x) => ({id: markId(pkey(x)), f:{dismissedAt: 0}})).concat(plans.map((x) => ({id: x.id, f:{state: 'OPEN'}})))));
+}
+// Contacted them all just now: each plan counts as happened (logged at its own time), everyone else is logged now,
+// and birthday and date rows are cleared.
+async function homeLog(ch) {
+  const [rows, plans] = homeChosen(), t = Date.now();
+  const ops = [], logs = [];
+  const log = (pid, at) => { const id = 'i:' + uid(); logs.push(id); ops.push({id, f:{person: pid.slice(2), account: null, channel: ch, direction: 'OUT', at, source: 'MANUAL', extKey: null}}); };
+  for (const x of plans) { ops.push({id: x.id, f:{state: 'DONE'}}); log(x.person, Math.min(x.at, t)); }
+  for (const pid of new Set(rows.map((x) => x.person))) if (!plans.some((x) => x.person === pid)) log(pid, t);
+  const dates = rows.filter((x) => x.kind === 'BIRTHDAY' || x.kind === 'DATE').map((x) => markId(pkey(x)));
+  dates.forEach((id) => ops.push({id, f:{dismissedAt: t}}));
+  if (await send(ops)) toast(`Logged ${peopleCount(logs.length)} · ${CH[ch]}`, () => send(logs.map((id) => ({id, del: true}))
+    .concat(plans.map((x) => ({id: x.id, f:{state: 'OPEN'}})), dates.map((id) => ({id, f:{dismissedAt: 0}})))));
 }
 const nineIn = (days) => { const x = new Date(); x.setDate(x.getDate() + days); x.setHours(9, 0, 0, 0); return x.getTime(); };
 function snooze(key, until) {
   menuFor = null;
   if (!key || !(until > Date.now())) { render(true); return; }
   const id = markId(key);
-  send([{id, f:{snoozeUntil: until}}]).then((ok) => ok && toast('Snoozed until ' + new Date(until).toLocaleString(undefined, {weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}), () => send([{id, f:{snoozeUntil: 0}}])));
+  send([{id, f:{snoozeUntil: until}}]).then((ok) => ok && toast(`Snoozed: ${person(key.split('|')[0])?.name || ''} · until ` + new Date(until).toLocaleString(undefined, {weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}), () => send([{id, f:{snoozeUntil: 0}}])));
 }
 const markId = (key) => { const [pid, kind] = key.split('|'); return `m:${pid.slice(2)}:${kind}`; };
 
@@ -809,8 +1161,27 @@ $('restore-file').addEventListener('change', async () => {
   load();
 });
 
+// The time a date picked in a menu means: nine that morning.
+const nineOn = (v) => { const [y, mo, da] = v.split('-').map(Number); return new Date(y, mo - 1, da, 9).getTime(); };
+const showPicker = (i) => { try { i.showPicker(); } catch (e) { i.hidden = false; i.focus(); } };
+let tierTimer;
+const saveTierName = (id, v) => { clearTimeout(tierTimer); if (v.trim()) return send([{id, f:{name: v.trim()}}], true); };
+// Tiers in a new order: each one's place is its sort.
+function moveTier(id, by) {
+  const order = S.tiers.map((t) => t.id), i = order.indexOf(id), j = i + by;
+  if (i < 0 || j < 0 || j >= order.length) return;
+  [order[i], order[j]] = [order[j], order[i]];
+  send(order.map((t, n) => ({id: t, f:{sort: n}})));
+}
+async function setTierOf(p, tid, quiet) {
+  const old = {tier: p.tier ? p.tier.slice(2) : null, tieredAt: p.tieredAt || 0, skip: !!p.skip};
+  if (await send([{id: p.id, f:{tier: tid ? tid.slice(2) : null, tieredAt: tid ? Date.now() : 0, skip: false}}]) && !quiet)
+    toast(`${firstName(p.name)} → ${tid ? tier(tid)?.name : 'No tier'}`, () => send([{id: p.id, f: old}]));
+}
+
 document.addEventListener('click', async (ev) => {
-  if (menuFor && !ev.target.closest('.split')) { menuFor = null; render(true); }
+  // An open menu closes on a click anywhere outside it.
+  if ((menuFor || barMenu) && !ev.target.closest('.menu,[data-menu],[data-bar]')) { menuFor = null; barMenu = null; render(true); }
   // Choosing people: the round check, a Ctrl-click, or any click once someone is chosen.
   const row = ev.target.closest('[data-pick]');
   if (view === 'people' && row && (ev.target.closest('[data-check]') || ev.ctrlKey || ev.metaKey || picked.size)) {
@@ -818,52 +1189,80 @@ document.addEventListener('click', async (ev) => {
     picked.has(id) ? picked.delete(id) : picked.add(id);
     render(true); return;
   }
+  // Choosing Home rows the same way.
+  const hrow = ev.target.closest('[data-expand],[data-pkey]');
+  if (view === 'home' && hrow && (ev.target.closest('[data-hcheck]') || ev.ctrlKey || ev.metaKey || homePicked.size)) {
+    const k = hrow.dataset.expand || hrow.dataset.pkey;
+    homePicked.has(k) ? homePicked.delete(k) : homePicked.add(k);
+    barMenu = null; render(true); return;
+  }
   const pb = ev.target.closest('[data-pickall],[data-pickclear],[data-pickskip]');
   if (pb) {
     if ('pickclear' in pb.dataset) picked.clear();
-    else if ('pickall' in pb.dataset) { const list = S.people.filter(match); list.every((p) => picked.has(p.id)) ? list.forEach((p) => picked.delete(p.id)) : list.forEach((p) => picked.add(p.id)); }
+    else if ('pickall' in pb.dataset) { const list = [...document.querySelectorAll('.pr[data-pick]')].map((r) => r.dataset.pick); list.every((id) => picked.has(id)) ? list.forEach((id) => picked.delete(id)) : list.forEach((id) => picked.add(id)); }
     else { batchSkip(); return; }
     render(true); return;
   }
-  const t = ev.target.closest('[data-fab],[data-quick],[data-menu],[data-snz],[data-jump],[data-go],[data-pick],[data-pickgo],[data-tier],[data-newtier],[data-reply],[data-log],[data-chat],[data-delix],[data-savetier],[data-deltier],[data-close],[data-color],[data-done],[data-dismiss],[data-flag],[data-link-clear],[data-link-to],[data-plan],[data-planyes],[data-planno],[data-nudge],[data-delnudge],[data-seg],[data-hist],[data-restore]');
+  const t = ev.target.closest('[data-fab],[data-quick],[data-menu],[data-bar],[data-snz],[data-hsnz],[data-hlog],[data-hdismiss],[data-hall],[data-hclear],[data-fold],[data-recent],[data-unlog],' +
+    '[data-go],[data-pick],[data-pickgo],[data-plango],[data-expand],[data-tier],[data-newtier],[data-reply],[data-log],[data-chat],[data-delix],[data-deltier],[data-close],[data-color],' +
+    '[data-tiermove],[data-untier],[data-tieradd],[data-sorttier],[data-sortskip],[data-sortback],[data-showskipped],[data-done],[data-dismiss],[data-flag],[data-link-clear],[data-link-to],' +
+    '[data-planwith],[data-planyes],[data-planno],[data-nudgefor],[data-editnudge],[data-delnudge],[data-pausefor],[data-resume],[data-seg],[data-hist],[data-restore]');
   if (!t) return;
   const d = t.dataset;
   if ('restore' in d) { $('restore-file').value = ''; $('restore-file').click(); return; }
   if ('fab' in d) { fabOpen = !fabOpen; render(true); return; }
   if (d.quick) { quickAdd(d.quick); return; }
-  if (d.menu) { menuFor = menuFor === d.menu ? null : d.menu; render(true); return; }
-  if (d.jump) { $(d.jump)?.scrollIntoView({behavior: calm() ? 'auto' : 'smooth', block: 'start'}); return; }
+  if (d.menu) { menuFor = menuFor === d.menu ? null : d.menu; menuAt = d.at || null; render(true); return; }
+  if (d.bar) { barMenu = barMenu === d.bar ? null : d.bar; render(true); return; }
+  if (d.fold) { toggleFold(d.fold); return; }
+  if (d.seg) {
+    const g = t.parentElement; g.dataset.value = d.seg; g.querySelectorAll('.seg').forEach((b) => b.setAttribute('aria-pressed', b === t));
+    t.closest('dialog')?.dispatchEvent(new CustomEvent('seg', {detail: g.id}));
+    return;
+  }
   if (d.snz) {
-    if (d.snz === 'pick') { const i = t.parentElement.querySelector('[data-snzdate]'); try { i.showPicker(); } catch (e) { i.hidden = false; i.focus(); } return; }
+    if (d.snz === 'pick') { showPicker(t.parentElement.querySelector('[data-snzdate]')); return; }
     snooze(menuFor, {'4h': Date.now() + 4 * 3600000, '1d': nineIn(1), '7d': nineIn(7)}[d.snz]); return;
   }
+  if (d.hsnz) {
+    if (d.hsnz === 'pick') { showPicker(t.parentElement.querySelector('[data-hsnzdate]')); return; }
+    homeSnooze({'4h': Date.now() + 4 * 3600000, '1d': nineIn(1), '7d': nineIn(7)}[d.hsnz]); return;
+  }
+  if ('hall' in d) { const keys = homeKeys(); keys.every((k) => homePicked.has(k)) ? homePicked.clear() : keys.forEach((k) => homePicked.add(k)); render(true); return; }
+  if ('hclear' in d) { homePicked.clear(); barMenu = null; render(true); return; }
+  if ('hdismiss' in d) { homeDismiss(); return; }
+  if (d.hlog) { homeLog(d.hlog); return; }
+  if ('recent' in d) { recentCh = d.recent; render(true); return; }
+  if (d.expand) { expanded.has(d.expand) ? expanded.delete(d.expand) : expanded.add(d.expand); menuFor = null; render(true); return; }
+  if ('showskipped' in d) { showSkipped = !showSkipped; render(true); return; }
   if (!t.closest('#editor')) await flush();
   if (d.go) { ev.preventDefault(); go(d.go); }
   else if (d.pick) pick(d.pick);
-  else if (d.pickgo) { ev.preventDefault(); view = 'people'; location.hash = 'people'; pick(d.pickgo); }
+  else if (d.pickgo || d.plango) { ev.preventDefault(); menuFor = null; view = 'people'; location.hash = 'people'; pick(d.pickgo || d.plango); }
   else if (d.tier) { selTier = d.tier; sel = null; dirty = false; render(true); }
   else if ('newtier' in d) {
     const id = 't:' + uid();
-    if (await send([{id, f:{name:'New tier', cadenceDays:0, color: S.tiers.length % 5, sort: Math.max(-1, ...S.tiers.map((x) => x.sort)) + 1}}])) { selTier = id; sel = null; render(true); }
+    if (await send([{id, f:{name:'New tier', cadenceDays:0, color: S.tiers.length % 5, sort: Math.max(-1, ...S.tiers.map((x) => x.sort)) + 1}}])) { selTier = id; sel = null; render(true); $('t-name')?.select(); }
   }
-  else if ('plan' in d) {
-    const p = person(sel), kind = $('plan-kind').dataset.value, at = new Date($('plan-at').value).getTime();
-    if (!(at > Date.now())) { toast('Choose a time that is still ahead.'); return; }
-    const id = 'e:' + uid(), title = planTitle(kind, p.name);
-    await flush();
-    if (await send([{id, f:{person: p.id.slice(2), kind, at, end: at + (kind === 'CALL' ? 30 : 120) * 60000, title, state:'OPEN', ours:true}}])) toast(`Planned: ${title}. The phone adds it to your calendar.`, () => send([{id, f:{state:'NO'}}]));
+  else if (d.unlog) {
+    // Undo puts them back as new entries: a removed record stays removed.
+    const gone = d.unlog.split(',').map((id) => S.recent.find((r) => r.id === id)).filter(Boolean);
+    if (await send(gone.map((r) => ({id: r.id, del: true})))) toast(gone.length === 1 ? 'Removed 1 entry' : `Removed ${gone.length} entries`, () => send(gone.map((r) => ({id: 'i:' + uid(),
+      f:{person: r.person ? r.person.slice(2) : null, account: r.account ? r.account.slice(2) : null, channel: r.channel, direction: r.direction, at: r.at, source: r.source, extKey: r.extKey ?? null}}))));
   }
-  else if ('nudge' in d) {
-    const p = person(sel), at = new Date($('nudge-at').value).getTime();
-    if (!(at > Date.now())) { toast('Choose a time that is still ahead.'); return; }
-    await flush();
-    await addNudge(p, $('nudge-kind').dataset.value, at, $('nudge-note').value.trim());
-  }
+  else if (d.planwith) { menuFor = null; planDialog(sel, d.planwith); }
+  else if (d.nudgefor) nudgeDialog(d.nudgefor);
+  else if (d.editnudge) { const x = (S.nudges || []).find((y) => y.id === d.editnudge); if (x) nudgeDialog(x.person, x); }
   else if (d.delnudge) {
     const x = (S.nudges || []).find((y) => y.id === d.delnudge); if (!x) return;
     // A removed record stays removed, so Undo puts it back as a new one.
     if (await send([{id: x.id, del:true}])) toast('Reminder removed', () => send([{id: 'r:' + uid(), f:{person: x.person.slice(2), kind: x.kind, at: x.at, note: x.note, done: false}}]));
   }
+  else if (d.pausefor) {
+    const p = person(sel), until = Date.now() + Number(d.pausefor) * DAY; menuFor = null;
+    if (await send([{id: p.id, f:{pausedUntil: until}}])) toast(`Paused ${firstName(p.name)} until ${new Date(until).toLocaleDateString(undefined, {day: 'numeric', month: 'short'})}`, () => send([{id: p.id, f:{pausedUntil: 0}}]));
+  }
+  else if ('resume' in d) send([{id: sel, f:{pausedUntil: 0}}]);
   else if (d.planyes || d.planno) {
     const x = S.plans.find((y) => y.id === (d.planyes || d.planno)); if (!x) return;
     const p = person(x.person), id = x.id, log = 'i:' + uid();
@@ -872,57 +1271,81 @@ document.addEventListener('click', async (ev) => {
     if (d.planyes) ops.push({id: log, f:{person: p.id.slice(2), account: null, channel: x.kind === 'CALL' ? 'CALL' : 'IN_PERSON', direction:'OUT', at: Math.min(x.at, Date.now()), source:'MANUAL', extKey: null}});
     if (await send(ops)) { loadHistory(); toast(d.planyes ? `Logged: ${x.title}` : x.end > S.now ? `Cancelled: ${x.title}` : `Not counted: ${x.title}`, async () => { await send([{id, f:{state:'OPEN'}}].concat(d.planyes ? [{id: log, del:true}] : [])); loadHistory(); }); }
   }
-  else if ('reply' in d) logContact(person(sel), $('log-ch').value, 'MANUAL', 'IN');
-  else if ('log' in d) logContact(person(sel), $('log-ch').value, 'MANUAL', 'OUT', dayAt($('log-day')?.value));
-  else if (d.chat) logContact(person(sel), d.chat, 'TAP'); // the link itself opens in a new tab
+  else if ('reply' in d) logDialog(sel, {reply: true});
+  else if ('log' in d) logDialog(sel);
+  else if (d.chat) logContact(person(d.for || sel), d.chat, 'TAP'); // the link itself opens in a new tab
   else if (d.delix) { if (await send([{id: d.delix, del:true}])) loadHistory(); }
-  else if ('savetier' in d) {
-    const name = $('t-name').value.trim(); dirty = false;
-    const color = Number(document.querySelector('.sw[aria-pressed=true]')?.dataset.color ?? 0);
-    if (name && await send([{id: selTier, f:{name, cadenceDays: Number($('t-cad').value), color}}])) toast('Saved');
+  else if (d.tiermove) moveTier(selTier, Number(d.tiermove));
+  else if (d.untier) setTierOf(person(d.untier), null);
+  else if ('tieradd' in d) {
+    const p = typedPerson();
+    if (!p) { toast('Choose someone from the list.'); return; }
+    await setTierOf(p, selTier, true);
+    toast(`Added ${firstName(p.name)} to ${tier(selTier)?.name}`);
+    $('qa-who')?.focus();
+  }
+  else if (d.sorttier) { const [pid, tid] = d.sorttier.split('|'); setTierOf(person(pid), tid); }
+  else if (d.sortskip || d.sortback) {
+    const p = person(d.sortskip || d.sortback), skip = !!d.sortskip;
+    if (await send([{id: p.id, f: skip ? {skip: true, tier: null} : {skip: false}}])) toast(`${skip ? 'Skipped' : 'Brought back'} ${firstName(p.name)}`, () => send([{id: p.id, f:{skip: !skip}}]));
   }
   else if ('deltier' in d) {
     const t0 = tier(selTier), n = queue(selTier).length;
     if (confirm(`Delete ${t0.name}? Its ${n} ${n === 1 ? 'person stays' : 'people stay'} in the app without a tier. This cannot be undone.`)) { const id = selTier; selTier = null; await send([{id, del:true}]); }
   }
   else if ('hist' in d) { historyAll = !historyAll; renderEditor(); }
-  else if (d.seg) { const g = t.parentElement; g.dataset.value = d.seg; g.querySelectorAll('.seg').forEach((b) => b.setAttribute('aria-pressed', b === t)); }
-  else if ('close' in d) { selTier = null; dirty = false; render(true); }
-  else if (d.color) { document.querySelectorAll('.sw').forEach((b) => b.setAttribute('aria-pressed', b === t)); dirty = true; }
+  else if ('close' in d) { await saveTierName(selTier, $('t-name')?.value || ''); selTier = null; dirty = false; render(true); }
+  else if (d.color) { document.querySelectorAll('.sw').forEach((b) => b.setAttribute('aria-pressed', b === t)); send([{id: selTier, f:{color: Number(d.color)}}]); }
   else if (d.done) {
-    const [pid, kind] = d.done.split('|');
-    if (kind === 'BIRTHDAY' || kind.startsWith('DATE')) await send([{id: markId(d.done), f:{dismissedAt: Date.now()}}]);
-    logContact(person(pid), d.ch);
+    // Done asks how you were in touch, as on the phone; a birthday or date row is cleared once that is logged.
+    const [pid, kind] = d.done.split('|'), x = S.pending.find((y) => pkey(y) === d.done);
+    menuFor = null;
+    logDialog(pid, {channel: d.ch || x?.channel || null, done: kind === 'BIRTHDAY' || kind.startsWith('DATE') ? d.done : null});
   }
   else if (d.dismiss) {
-    const id = markId(d.dismiss), was = S.pending.length;
-    if (await send([{id, f:{dismissedAt: Date.now()}}]) && S.pending.length < was) toast('Dismissed', () => send([{id, f:{dismissedAt: 0}}]));
+    const id = markId(d.dismiss), was = S.pending.length, p = person(d.dismiss.split('|')[0]);
+    menuFor = null;
+    if (await send([{id, f:{dismissedAt: Date.now()}}]) && S.pending.length < was) toast(`Dismissed: ${p?.name || ''}`, () => send([{id, f:{dismissedAt: 0}}]));
   }
   else if (d.flag) { const [id, what] = d.flag.split('|'); send([{id, f:{isGroup: what === 'group', ignored: what === 'ignore'}}]); }
   else if (d.linkClear) send([{id: d.linkClear, f:{person: null}}]);
   else if (d.linkTo) { const [acc, pid] = d.linkTo.split('|'); send([{id: acc, f:{person: pid.slice(2), isGroup: false, ignored: false}}]); }
 });
-document.addEventListener('change', (ev) => {
-  const d = ev.target.dataset;
-  if ('tieronly' in d) { send([{id: 's:settings', f:{tieredOnly: ev.target.checked}}]); return; }
-  if (ev.target.id === 'pick-tier' && ev.target.value) { batchTier(ev.target.value === 'none' ? null : ev.target.value); return; }
-  if ('snzdate' in d && ev.target.value) {
-    const [y, mo, da] = ev.target.value.split('-').map(Number);
-    snooze(menuFor, new Date(y, mo - 1, da, 9).getTime());
-  } else if (d.link && ev.target.value) send([{id: d.link, f:{person: ev.target.value.slice(2), isGroup: false, ignored: false}}]);
+// A right-click (or the menu key) on a Due soon card offers what a long-press does on the phone.
+document.addEventListener('contextmenu', (ev) => {
+  const c = ev.target.closest('[data-duemenu]');
+  if (!c || ev.target.closest('.menu')) return;
+  ev.preventDefault();
+  menuFor = c.dataset.duemenu; menuAt = 'due'; render(true);
+  document.querySelector('.dc .menu button')?.focus();
 });
+document.addEventListener('change', (ev) => {
+  const d = ev.target.dataset, id = ev.target.id;
+  if ('tieronly' in d) { send([{id: 's:settings', f:{tieredOnly: ev.target.checked}}]); return; }
+  if (id === 'pick-tier' && ev.target.value) { batchTier(ev.target.value === 'none' ? null : ev.target.value); return; }
+  if (id === 'people-filter') { peopleFilter = ev.target.value; render(true); return; }
+  if (id === 't-cad') { send([{id: selTier, f:{cadenceDays: Number(ev.target.value)}}]); return; }
+  if (id === 't-own') { const c = Number(ev.target.closest('label').dataset.color); if (c) send([{id: selTier, f:{color: c}}]); return; }
+  if (id === 't-name') { saveTierName(selTier, ev.target.value)?.then(() => render(true)); return; }
+  if ('snzdate' in d && ev.target.value) snooze(menuFor, nineOn(ev.target.value));
+  else if ('hsnzdate' in d && ev.target.value) homeSnooze(nineOn(ev.target.value));
+  else if (d.link && ev.target.value) send([{id: d.link, f:{person: ev.target.value.slice(2), isGroup: false, ignored: false}}]);
+});
+const PERSON_FIELDS = ['p-tier', 'p-cad', 'p-ig', 'p-next', 'p-note'];
 document.addEventListener('input', (ev) => {
-  if (ev.target.id === 'q') { q = ev.target.value; render(true); }
-  else if (ev.target.id === 't-own') {
-    // A colour you picked: keep its hue and intensity, shown in the same shades the phone uses.
+  const id = ev.target.id;
+  if (id === 'q') { q = ev.target.value; render(true); }
+  else if (id === 't-name') { clearTimeout(tierTimer); const tid = selTier, v = ev.target.value; tierTimer = setTimeout(() => saveTierName(tid, v), 700); }
+  else if (id === 't-own') {
+    // A colour you picked: keep its hue and intensity, shown in the same shades the phone uses. Saved once chosen.
     const own = ev.target.closest('label'), c = (parseInt(ev.target.value.slice(1), 16) | 0xFF000000) | 0;
     own.className = 'sw cc'; own.dataset.color = c;
     own.setAttribute('style', tc(c).match(/style="([^"]*)"/)[1]);
-    document.querySelectorAll('.sw').forEach((b) => b.setAttribute('aria-pressed', b === own)); dirty = true;
+    document.querySelectorAll('.sw').forEach((b) => b.setAttribute('aria-pressed', b === own));
   }
-  else if (ev.target.closest('#editor') && !['log-ch', 'log-day', 'plan-kind', 'plan-at', 'nudge-at', 'nudge-note'].includes(ev.target.id)) {
-    dirty = true;
-    if ($('p-note')) { clearTimeout(saveTimer); saveTimer = setTimeout(flush, 700); const m = $('saved'); if (m) m.textContent = 'Saving…'; }
+  else if (PERSON_FIELDS.includes(id) && $('p-note')) {
+    dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(flush, 700);
+    const m = $('saved'); if (m) m.textContent = 'Saving…';
   }
 });
 // Leaving the page with unsaved typing: hand it to the browser to deliver.
@@ -933,14 +1356,20 @@ window.addEventListener('pagehide', () => {
 const VIEWS = ['home', 'recent', 'tiers', 'people', 'match'];
 document.addEventListener('keydown', async (ev) => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName);
-  if (ev.key === 'Escape') { if (typing) ev.target.blur(); else if (fabOpen || menuFor || picked.size) { fabOpen = false; menuFor = null; picked.clear(); render(true); } return; }
-  if (typing || ev.ctrlKey || ev.metaKey || ev.altKey || !S) return;
+  if (ev.key === 'Escape') {
+    if (typing) ev.target.blur();
+    else if (fabOpen || menuFor || barMenu || picked.size || homePicked.size) { fabOpen = false; menuFor = null; barMenu = null; picked.clear(); homePicked.clear(); render(true); }
+    return;
+  }
+  if (typing || ev.ctrlKey || ev.metaKey || ev.altKey || !S || document.querySelector('dialog[open]')) return;
   const k = ev.key;
+  // Rows and cards that act like buttons answer Enter and Space.
+  if ((k === 'Enter' || k === ' ') && ev.target.matches('[data-expand],[data-pickgo],[data-plango],[data-go],[data-pick],[data-showskipped]') && !/^(BUTTON|A)$/.test(ev.target.tagName)) { ev.preventDefault(); ev.target.click(); return; }
   if (k >= '1' && k <= '5') { await flush(); go(VIEWS[k - 1]); }
   else if (k === 'a' && view === 'home') { fabOpen = !fabOpen; render(true); }
   else if (k === '/') { if ($('q')) { ev.preventDefault(); $('q').focus(); } }
   else if (k === 'j' || k === 'k' || k === 'ArrowDown' || k === 'ArrowUp') {
-    const rows = [...document.querySelectorAll('[data-pick]')];
+    const rows = [...document.querySelectorAll('.pr[data-pick]')];
     if (!rows.length) return;
     ev.preventDefault();
     const at = rows.findIndex((r) => r.dataset.pick === sel), down = k === 'j' || k === 'ArrowDown';
@@ -949,9 +1378,9 @@ document.addEventListener('keydown', async (ev) => {
     document.querySelector('.pr.sel')?.scrollIntoView({block: 'nearest'});
   }
   else if (k === 'n' && $('p-next')) { ev.preventDefault(); $('p-next').focus(); }
-  else if (k === 'l' && sel && $('log-ch')) logContact(person(sel), $('log-ch').value, 'MANUAL', 'OUT', dayAt($('log-day')?.value));
-  else if (k === 'r' && sel && $('log-ch')) logContact(person(sel), $('log-ch').value, 'MANUAL', 'IN');
-  else if (k === '?') toast('Keys: 1 to 5 switch view · a quick add on Home · / search · j and k move between people · n next time · l mark contacted · r need to reply · Esc leaves a field');
+  else if (k === 'l' && sel && $('p-note')) { ev.preventDefault(); logDialog(sel); }
+  else if (k === 'r' && sel && $('p-note')) { ev.preventDefault(); logDialog(sel, {reply: true}); }
+  else if (k === '?') toast('Keys: 1 to 5 switch view · a quick add on Home · / search · j and k move between people · n next time · l log contact · r need to reply · Esc closes a menu or stops choosing');
 });
 window.addEventListener('hashchange', () => { const v = OLD[location.hash.slice(1)] || location.hash.slice(1); if (v && v !== view) { view = v; render(true); } });
 load();
