@@ -616,14 +616,15 @@ function vPeople() {
 const PENDING = [['CALL_BACK', 'Call back'], ['TEXT_BACK', 'Text back'], ['BIRTHDAY', 'Birthdays and dates'], ['REACH_OUT', 'Overdue']];
 const ofKind = (kind) => S.pending.filter((x) => (x.kind === kind || (kind === 'BIRTHDAY' && x.kind === 'DATE')) && person(x.person))
   .sort((a, b) => kind === 'REACH_OUT' ? a.since - b.since : kind === 'BIRTHDAY' ? a.days - b.days : b.since - a.since);
-// Due soon: calls to return, then messages, then today's dates, then the most overdue; one card per person.
+// Due soon, as on the phone (dueSoon in App.kt): calls to return, then messages, then dates soonest first, then the
+// most overdue; one card per person. Only the three most pressing, and only when more than three are waiting, so
+// with three or fewer everyone is simply in the list.
 function dueSoon() {
   const seen = new Set(), out = [];
-  const add = (x) => { if (!seen.has(x.person) && out.length < 8) { seen.add(x.person); out.push(x); } };
-  ofKind('CALL_BACK').forEach(add); ofKind('TEXT_BACK').forEach(add);
-  ofKind('BIRTHDAY').filter((x) => x.days === 0).forEach(add);
+  const add = (x) => { if (!seen.has(x.person)) { seen.add(x.person); out.push(x); } };
+  ofKind('CALL_BACK').forEach(add); ofKind('TEXT_BACK').forEach(add); ofKind('BIRTHDAY').forEach(add);
   ofKind('REACH_OUT').sort((a, b) => daysLate(person(b.person)) - daysLate(person(a.person))).forEach(add);
-  return out;
+  return out.length > 3 ? out.slice(0, 3) : [];
 }
 const pkey = (x) => `${x.person}|${x.kind}${x.ref ? ':' + x.ref : ''}`;
 function dueCard(x, i) {

@@ -78,6 +78,19 @@ class DesktopTest(unittest.TestCase):
         self.state.write(d.check(self.state, [{"id": "a:acc", "f": {"person": "omar", "isGroup": False, "ignored": False}}]))
         self.assertEqual(["REACH_OUT", "TEXT_BACK"], self.kinds("p:omar"))
 
+    def test_linking_an_instagram_account_adds_the_username(self):
+        write(self.folder, "phone-a1b2", [
+            {"ts": 300, "dev": "phone-a1b2", "id": "a:ig1", "f": {"channel": "INSTAGRAM", "name": "Omar K (@omar.k)", "lastAt": 1, "count": 1}},
+            {"ts": 300, "dev": "phone-a1b2", "id": "a:ig2", "f": {"channel": "INSTAGRAM", "name": "Omar Khan", "lastAt": 1, "count": 1}},
+        ])
+        self.state.write(d.check(self.state, [{"id": "a:ig1", "f": {"person": "omar", "isGroup": False, "ignored": False}}]))
+        self.assertEqual("omar.k", next(p for p in self.state.view()["people"] if p["id"] == "p:omar")["ig"])
+        # Linking again, or an account whose name is not a username, adds nothing.
+        self.assertFalse([c for c in d.check(self.state, [{"id": "a:ig1", "f": {"person": "omar"}}]) if c["id"] == "p:omar"])
+        self.assertFalse([c for c in d.check(self.state, [{"id": "a:ig2", "f": {"person": "omar"}}]) if c["id"] == "p:omar"])
+        self.assertEqual(["hana.k"], [d.ig_handle_of(n) for n in ("@hana.k",)])
+        self.assertEqual(["a", "b"], d.ig_handles("@a, b a"))
+
     def test_edits_the_desktop_must_not_make_are_refused(self):
         for bad in (
             [{"id": "p:hana", "f": {"name": "Renamed"}}],                 # names belong to the phone

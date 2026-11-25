@@ -563,6 +563,10 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
                     lastAt = e.num("lastAt"), count = e.num("count").toInt(),
                 )
                 if (row == null) dao.insert(next) else if (next != row) dao.update(next)
+                // Matched, or marked a group or ignored, on another device: the "Who is this?" question is answered.
+                if (row != null && (next.personId != null || next.isGroup || next.ignored)) {
+                    dev.pcrm.notif.Reminders.clearMatch(ctx, row.id)
+                }
             }
 
             "i" -> {

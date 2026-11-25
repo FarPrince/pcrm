@@ -736,6 +736,29 @@ def pending(people, tiers, latest, marks, now, plans=(), tiered_only=False):
     return out
 
 
+IG_HANDLE = re.compile(r"[A-Za-z0-9._]{1,30}")
+
+
+def ig_handles(field):
+    """The usernames in a person's Instagram field (igHandles in Logic.kt)."""
+    out = []
+    for h in re.split(r"[,\s]+", field or ""):
+        h = h.strip().removeprefix("@")
+        if h and h not in out:
+            out.append(h)
+    return out
+
+
+def ig_handle_of(name):
+    """The username in an Instagram sender name: "hana.k", "@hana.k" or "Hana Kim (@hana.k)" (igHandleOf in Logic.kt)."""
+    t = name.strip()
+    m = re.search(r"\(@([A-Za-z0-9._]{1,30})\)", t)
+    if m:
+        return m.group(1)
+    t = t.removeprefix("@")
+    return t if IG_HANDLE.fullmatch(t) else None
+
+
 def check(state, changes):
     """Accepts only the edits the desktop is meant to make, and adds the follow-on changes they need."""
     if not isinstance(changes, list) or len(changes) > 500:
@@ -802,6 +825,17 @@ def check(state, changes):
             for iid, f in state.live("i"):
                 if f.get("account") == id_[2:] and f.get("person") != fields["person"]:
                     out.append({"id": iid, "f": {"person": fields["person"]}})
+            # An Instagram sender's name is their username: add it to the person, as linking on the phone does.
+            acc = {k: v[0] for k, v in existing["f"].items()}
+            handle = ig_handle_of(acc.get("name") or "") if acc.get("channel") == "INSTAGRAM" else None
+            pe = state.entities.get("p:" + str(fields["person"])) if fields["person"] else None
+            if handle and pe and pe["d"] is None:
+                have = ig_handles(pe["f"].get("ig", (None,))[0])
+                pending_ig = next((o["f"]["ig"] for o in out if o["id"] == "p:" + fields["person"] and "ig" in o["f"]), None)
+                if pending_ig is not None:
+                    have = ig_handles(pending_ig)
+                if handle not in have:
+                    out.append({"id": "p:" + fields["person"], "f": {"ig": ", ".join(have + [handle])}})
     return out
 
 
