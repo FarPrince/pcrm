@@ -50,6 +50,8 @@ class PcrmApp : Application() {
         CoroutineScope(Dispatchers.Default).launch {
             runCatching { Widgets.updateAll(this@PcrmApp) }
             runCatching { dev.pcrm.notif.Shortcuts.update(this@PcrmApp) }
+            // The testing feature log is gone; delete what it left on the phone.
+            runCatching { java.io.File(filesDir, "feature-log.txt").delete(); deleteSharedPreferences("pcrm_feature_log") }
         }
         // Calls and SMS are read in the background from here on.
         dev.pcrm.notif.ImportJob.schedule(this)

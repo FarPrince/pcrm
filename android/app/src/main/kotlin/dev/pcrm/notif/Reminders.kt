@@ -106,7 +106,6 @@ object Reminders {
             .setTimeoutAfter(6 * 60 * 60_000L)
             .build()
         manager(ctx).notify("call:${person.id}", 1, n)
-        dev.pcrm.data.FeatureLog.log(ctx, dev.pcrm.data.FeatureLog.Feature.AFTER_CALL, person.name)
     }
 
     /** While they are calling, or when you call them from the app: what you wanted to bring up. */
@@ -118,7 +117,6 @@ object Reminders {
             .setTimeoutAfter(3 * 60_000L)
             .build()
         manager(ctx).notify("next", 1, n)
-        dev.pcrm.data.FeatureLog.log(ctx, dev.pcrm.data.FeatureLog.Feature.RINGING, "${person.name} · ${person.nextTime}")
     }
 
     fun clearNextTime(ctx: Context) = manager(ctx).cancel("next", 1)
@@ -145,8 +143,6 @@ object Reminders {
         b.addAction(Notification.Action.Builder(null, if (guesses.isEmpty()) "Choose" else "Someone else", choose).build())
         if (guesses.size < 2) b.addAction(Notification.Action.Builder(null, "Ignore", MatchActions.ignore(ctx, account.id)).build())
         manager(ctx).notify("match:${account.id}", 1, b.build())
-        dev.pcrm.data.FeatureLog.log(ctx, dev.pcrm.data.FeatureLog.Feature.MATCH_ASK, "${account.displayName} · ${account.channel.label}" +
-            if (guesses.isEmpty()) "" else " · guesses: " + guesses.joinToString { it.name })
     }
 
     fun clearMatch(ctx: Context, accountId: Long) = ctx.getSystemService(NotificationManager::class.java).cancel("match:$accountId", 1)
@@ -197,8 +193,6 @@ object Reminders {
         }
         if (overdue) overdue(ctx, repo, pending, nm)
         prefs(ctx).edit().putString(DAY_DONE, today).apply()
-        dev.pcrm.data.FeatureLog.log(ctx, dev.pcrm.data.FeatureLog.Feature.MORNING,
-            "dates ${pending.count { it.date?.days == 0 && it.person.tierId != null }} · summary ${if (digest) "on" else "off"} · overdue ${if (overdue) "on" else "off"}")
     }
 
     /**
@@ -316,7 +310,6 @@ object Reminders {
                 }
             }
             nm.notify("plan:$key", 1, b.build())
-            dev.pcrm.data.FeatureLog.log(ctx, dev.pcrm.data.FeatureLog.Feature.PLAN_CHECK, title + if (names.isEmpty()) "" else " · " + names.joinToString())
             asked += key
         }
         prefs(ctx).edit().putStringSet(PLANS_ASKED, asked).apply()
@@ -364,7 +357,6 @@ object Reminders {
             .addAction(Notification.Action.Builder(null, "Review", activity(ctx, LogActivity.reviewIntent(ctx))).build())
             .build()
         nm.notify("auto", 1, n)
-        dev.pcrm.data.FeatureLog.log(ctx, dev.pcrm.data.FeatureLog.Feature.AUTO_CHECK, "${items.size} waiting · newest: ${lines.first()}")
     }
 
     /** "Hana · WhatsApp received · Today 18:02". */

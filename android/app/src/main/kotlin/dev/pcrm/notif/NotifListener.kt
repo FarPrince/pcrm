@@ -8,6 +8,7 @@ import dev.pcrm.data.CallNote
 import dev.pcrm.data.Channel
 import dev.pcrm.data.Direction
 import dev.pcrm.data.callNote
+import dev.pcrm.data.chatName
 import dev.pcrm.data.isGroupCall
 import dev.pcrm.data.Repo
 import kotlinx.coroutines.CoroutineScope
@@ -54,9 +55,6 @@ class NotifListener : NotificationListenerService() {
         }
         if (!isMessage) {
             // Once per kind of notification, so a run of likes does not fill the log.
-            if (skipped.add("${sbn.packageName}/${n.channelId}/${n.category}")) dev.pcrm.data.FeatureLog.log(
-                this, dev.pcrm.data.FeatureLog.Feature.SKIPPED, "${channel.label} · channel ${n.channelId} · category ${n.category}",
-            )
             return
         }
 
@@ -66,7 +64,7 @@ class NotifListener : NotificationListenerService() {
         val title = x.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val conversation = x.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
         val isGroup = x.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false) || !conversation.isNullOrEmpty()
-        val name = if (isGroup && !conversation.isNullOrEmpty()) conversation else title
+        val name = chatName(if (isGroup && !conversation.isNullOrEmpty()) conversation else title)
         if (name.isEmpty()) return
 
         // Prefer the newest message's own timestamp, so a re-posted notification is not counted twice.
@@ -80,17 +78,10 @@ class NotifListener : NotificationListenerService() {
         scope.launch {
             val ctx = this@NotifListener
             val unknown = runCatching { repo.onIncoming(channel, name, isGroup, at) }.getOrNull()
-            dev.pcrm.data.FeatureLog.log(
-                ctx, if (channel == Channel.INSTAGRAM) dev.pcrm.data.FeatureLog.Feature.IG_MESSAGE else dev.pcrm.data.FeatureLog.Feature.WA_MESSAGE,
-                "$name" + (if (isGroup) " (group)" else "") + (if (unknown != null) " · not matched yet" else "") + " · channel ${n.channelId}",
-            )
             unknown?.let { runCatching { Reminders.matchAsk(ctx, it, called = false) } }
             runCatching { Reminders.autoCheck(ctx) }
         }
     }
-
-    /** Kinds of notification already noted in the feature log as skipped. */
-    private val skipped = HashSet<String>()
 
     private val calls get() = getSharedPreferences("pcrm_calls", MODE_PRIVATE)
 
@@ -106,6 +97,7 @@ class NotifListener : NotificationListenerService() {
         val note = callNote(
             isCall, messaging, title, text, x.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false),
             n.actions?.map { it.title?.toString().orEmpty() }.orEmpty(),
+            incoming = x.getInt(Notification.EXTRA_CALL_TYPE, 0) == Notification.CallStyle.CALL_TYPE_INCOMING,
         ) ?: return false
         val caller = x.getParcelable(Notification.EXTRA_CALL_PERSON, android.app.Person::class.java)?.name?.toString()?.trim()
         val name = caller?.takeIf { it.isNotEmpty() } ?: title
@@ -132,7 +124,6 @@ class NotifListener : NotificationListenerService() {
                 scope.launch {
                     val ctx = this@NotifListener
                     val unknown = runCatching { repo.onAppCall(app, name, Direction.MISSED, at, null) }.getOrNull()
-                    dev.pcrm.data.FeatureLog.log(ctx, dev.pcrm.data.FeatureLog.Feature.APP_CALL_MISSED, "$name · ${app.label}")
                     unknown?.let { runCatching { Reminders.matchAsk(ctx, it, called = true) } }
                     runCatching { Reminders.autoCheck(ctx) }
                 }
@@ -151,28 +142,24 @@ class NotifListener : NotificationListenerService() {
         val app = Channel.entries.firstOrNull { it.name == parts[0] } ?: return
         val start = parts[1].toLongOrNull() ?: return
         val seconds = ((System.currentTimeMillis() - start) / 1000).coerceAtLeast(0)
-        if (parts[2] == "GROUP") {
+        val repo = Repo.get(this)
+        scope.launch { ended(repo, app, start, seconds, parts[2], parts[3]) }
+    }
+
+    private suspend fun ended(repo: Repo, app: Channel, start: Long, seconds: Long, dir: String, name: String) {
+        // The call's own text did not say "group", but its name is a group chat we have seen: a group call all the same.
+        if (dir == "GROUP" || runCatching { repo.dao.account(app, name)?.isGroup }.getOrNull() == true) {
             // Only the group's name is known: ask who was on it, in the "Did it happen?" notification.
-            val end = System.currentTimeMillis()
             dev.pcrm.data.EventAsks.put(this, dev.pcrm.data.EventAsks.Entry(
-                "g:${app.name}:$start", "${parts[3]} · ${app.label} group call", start, end, dev.pcrm.data.PlanKind.CALL,
-                emptyList(), group = parts[3], durationSec = seconds,
+                "g:${app.name}:$start", "$name · ${app.label} group call", start, System.currentTimeMillis(), dev.pcrm.data.PlanKind.CALL,
+                emptyList(), group = name, durationSec = seconds,
             ))
-            dev.pcrm.data.FeatureLog.log(this, dev.pcrm.data.FeatureLog.Feature.GROUP_CALL, "${parts[3]} · ${app.label} · ${seconds}s")
-            scope.launch { runCatching { Reminders.planCheck(this@NotifListener) } }
+            runCatching { Reminders.planCheck(this) }
             return
         }
-        val direction = if (parts[2] == "IN") Direction.IN else Direction.OUT
-        val repo = Repo.get(this)
-        scope.launch {
-            val ctx = this@NotifListener
-            val unknown = runCatching { repo.onAppCall(app, parts[3], direction, start, seconds) }.getOrNull()
-            dev.pcrm.data.FeatureLog.log(
-                ctx, if (direction == Direction.IN) dev.pcrm.data.FeatureLog.Feature.APP_CALL_IN else dev.pcrm.data.FeatureLog.Feature.APP_CALL_OUT,
-                "${parts[3]} · ${app.label} · ${seconds}s",
-            )
-            unknown?.let { runCatching { Reminders.matchAsk(ctx, it, called = true) } }
-            runCatching { Reminders.autoCheck(ctx) }
-        }
+        val direction = if (dir == "IN") Direction.IN else Direction.OUT
+        val unknown = runCatching { repo.onAppCall(app, name, direction, start, seconds) }.getOrNull()
+        unknown?.let { runCatching { Reminders.matchAsk(this, it, called = true) } }
+        runCatching { Reminders.autoCheck(this) }
     }
 }

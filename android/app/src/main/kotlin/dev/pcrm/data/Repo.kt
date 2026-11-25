@@ -316,7 +316,6 @@ class Repo private constructor(private val ctx: Context) {
             val suffix = numberSuffix(name)
             dao.phonesNow().firstOrNull { it.suffix == suffix }?.personId
         } else dao.peopleNamed(name).singleOrNull()?.id
-        if (id != null) FeatureLog.log(ctx, FeatureLog.Feature.AUTO_MATCH, "$name → ${dao.personNow(id)?.name}")
         return id
     }
 
@@ -568,7 +567,6 @@ class Repo private constructor(private val ctx: Context) {
         }
         store(rows)
         // Not the first read, which brings in the whole history.
-        if (since > 0) rows.forEach { FeatureLog.log(ctx, FeatureLog.Feature.CALL_LOG, "${dao.personNow(it.personId!!)?.name} · ${it.direction.name.lowercase()}" + (it.durationSec?.let { d -> " · ${d}s" } ?: "")) }
         prefs.edit().putLong(KEY_CALLS, newest).apply()
         return rows.size
     }
@@ -600,7 +598,6 @@ class Repo private constructor(private val ctx: Context) {
             }
         }
         store(rows)
-        if (since > 0) rows.forEach { FeatureLog.log(ctx, FeatureLog.Feature.SMS_LOG, "${dao.personNow(it.personId!!)?.name} · ${it.direction.name.lowercase()}") }
         prefs.edit().putLong(KEY_SMS, newest).apply()
         return rows.size
     }

@@ -251,7 +251,6 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
             val match = eventPeople(ev.title, ev.description, who, count, people) ?: continue
             // One plan per person, all linked to the same event; the notification asks about them together.
             for (p in match.people) dao.insert(Plan(personId = p.id, kind = match.kind, at = ev.begin, endAt = ev.end, title = ev.title, ours = false, eventId = ev.id))
-            FeatureLog.log(ctx, FeatureLog.Feature.CALENDAR, "${ev.title} · " + match.people.joinToString { it.name } + if (match.asks.isEmpty()) "" else " · asks: " + match.asks.joinToString { it.name })
             // Names it could not settle are asked about in the same notification.
             if (match.asks.isNotEmpty()) EventAsks.put(ctx, EventAsks.Entry(
                 EventAsks.key(ev.id, ev.begin), ev.title, ev.begin, ev.end, match.kind,

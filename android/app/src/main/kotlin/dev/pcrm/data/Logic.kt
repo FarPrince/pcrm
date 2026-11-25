@@ -475,10 +475,10 @@ private val groupCall = Regex("""\bgroup\b""", RegexOption.IGNORE_CASE)
  * Reads a notification from WhatsApp or Instagram as a call, or null if it is not one. [isCall]: Android marks it
  * a call (category, CallStyle or a channel named for calls). [isMessage]: it is a chat message, whose text is
  * someone's words and is never taken for a call ("sorry I missed your call"). [timer]: it shows a running
- * chronometer. [actions]: its button labels. Summaries such as "3 missed calls" give null. Group calls are
+ * chronometer. [actions]: its button labels. [incoming]: Android marks it as an incoming call (CallStyle), in any language. Summaries such as "3 missed calls" give null. Group calls are
  * read like any other; [isGroupCall] tells them apart.
  */
-fun callNote(isCall: Boolean, isMessage: Boolean, title: String, text: String, timer: Boolean, actions: List<String>): CallNote? {
+fun callNote(isCall: Boolean, isMessage: Boolean, title: String, text: String, timer: Boolean, actions: List<String>, incoming: Boolean = false): CallNote? {
     if (isMessage && !isCall) return null
     val all = "$title $text"
     if (manyMissed.containsMatchIn(title)) return null
@@ -486,10 +486,15 @@ fun callNote(isCall: Boolean, isMessage: Boolean, title: String, text: String, t
     if (!isCall) return null
     return when {
         timer || ongoingCall.containsMatchIn(text) -> CallNote.CONNECTED
-        incomingCall.containsMatchIn(all) || actions.any { it.equals("answer", true) || it.equals("accept", true) } -> CallNote.RINGING
+        incoming || incomingCall.containsMatchIn(all) || actions.any { it.equals("answer", true) || it.equals("accept", true) } -> CallNote.RINGING
         else -> CallNote.CALLING
     }
 }
+
+private val messageCount = Regex("""\s*\(\d+ messages?\)$""", RegexOption.IGNORE_CASE)
+
+/** A chat's name without WhatsApp's "(3 messages)" count, so "Family (3 messages)" is still Family. */
+fun chatName(s: String): String = s.replace(messageCount, "").trim()
 
 /** A call notification about a group ("Ongoing group voice call"), whose title is the group's name, not a person's. */
 fun isGroupCall(title: String, text: String): Boolean = groupCall.containsMatchIn("$title $text")

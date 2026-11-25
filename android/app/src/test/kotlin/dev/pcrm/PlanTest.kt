@@ -197,5 +197,11 @@ class PlanTest {
         assertTrue(isGroupCall("Family", "Ongoing group voice call"))
         assertTrue(!isGroupCall("Hana Sato", "Ongoing voice call"))
         assertNull(callNote(false, false, "Hana Sato", "See you soon", false, emptyList()))
+        // Android's incoming-call mark counts in any language.
+        assertEquals(CallNote.RINGING, callNote(true, false, "Hana Sato", "Chiamata vocale in arrivo", false, emptyList(), incoming = true))
+        // WhatsApp's message count is not part of a chat's name.
+        assertEquals("Family", dev.pcrm.data.chatName("Family (9 messages)"))
+        assertEquals("Hana Sato", dev.pcrm.data.chatName("Hana Sato (1 message)"))
+        assertEquals("Book club (2020)", dev.pcrm.data.chatName("Book club (2020)"))
     }
 }

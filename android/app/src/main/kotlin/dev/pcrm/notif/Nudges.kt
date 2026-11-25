@@ -82,7 +82,6 @@ object Nudges {
             .addAction(Notification.Action.Builder(null, "In 1 hour", broadcast(ctx, SNOOZE, n.id)).build())
             .build()
         nm.notify(TAG, n.id.toInt(), notif)
-        dev.pcrm.data.FeatureLog.log(ctx, dev.pcrm.data.FeatureLog.Feature.NUDGE, "${n.kind.label} ${person.name}")
     }
 
     internal const val FIRE = "dev.pcrm.nudge.FIRE"
