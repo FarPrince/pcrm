@@ -257,15 +257,7 @@ private fun LastText(p: Person, tier: Tier?, now: Long, size: Int = 12, center: 
 }
 
 private fun openApp(ctx: Context, personId: Long? = null, tab: Int? = null): Action =
-    actionStartActivity(
-        Intent(ctx, MainActivity::class.java)
-            .setData(Uri.parse("pcrm://open/${personId ?: 0}/${tab ?: -1}")) // only makes each button's intent distinct
-            .apply {
-                if (personId != null) putExtra(MainActivity.EXTRA_PERSON, personId)
-                if (tab != null) putExtra(MainActivity.EXTRA_TAB, tab)
-            }
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-    )
+    actionStartActivity(MainActivity.openIntent(ctx, personId, tab).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
 private fun openLog(ctx: Context, personId: Long?, go: Channel? = null): Action =
     actionStartActivity(LogActivity.intent(ctx, personId, go))

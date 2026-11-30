@@ -2,7 +2,9 @@ package dev.pcrm
 
 import android.app.Application
 import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.hardware.biometrics.BiometricManager.Authenticators
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Bundle
@@ -68,7 +70,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handle(intent)
+        // A rotation, or reopening from Recents, hands back the launch intent: it was already handled.
+        if (savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) handle(intent)
         setContent {
             PcrmTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -152,6 +155,16 @@ class MainActivity : ComponentActivity() {
         const val TAB_TIERS = 2
         const val TAB_PEOPLE = 3
         private const val RELOCK_MS = 60_000L
+
+        /** Opens the app at a person or a tab. The data only keeps each caller's intent distinct. */
+        fun openIntent(ctx: Context, personId: Long? = null, tab: Int? = null): Intent =
+            Intent(ctx, MainActivity::class.java).setAction(Intent.ACTION_VIEW)
+                .setData(Uri.parse("pcrm://open/${personId ?: 0}/${tab ?: -1}"))
+                .apply {
+                    if (personId != null) putExtra(EXTRA_PERSON, personId)
+                    if (tab != null) putExtra(EXTRA_TAB, tab)
+                }
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }
 }
 

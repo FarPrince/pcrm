@@ -728,9 +728,7 @@ fun LogSheet(vm: AppViewModel, target: LogTarget, quick: Boolean = false, onClos
                     if (quick) {
                         TextButton(shapes = ButtonDefaults.shapes(), onClick = {
                             ctx.startActivity(
-                                Intent(ctx, dev.pcrm.MainActivity::class.java)
-                                    .putExtra(dev.pcrm.MainActivity.EXTRA_PERSON, person.id)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                                dev.pcrm.MainActivity.openIntent(ctx, personId = person.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             )
                             onClose()
                         }, modifier = Modifier.weight(1f)) { Text("Open contact page") }

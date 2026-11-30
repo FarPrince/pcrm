@@ -98,9 +98,7 @@ object Reminders {
             .setVisibility(Notification.VISIBILITY_PRIVATE)
 
     private fun openPerson(ctx: Context, personId: Long): Intent =
-        Intent(ctx, MainActivity::class.java).setData(Uri.parse("pcrm://open/$personId/-1"))
-            .putExtra(MainActivity.EXTRA_PERSON, personId)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        MainActivity.openIntent(ctx, personId = personId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     /** After a call with someone in a tier: one tap to write a note or what to bring up next time. */
     fun afterCall(ctx: Context, person: Person) {
@@ -189,8 +187,7 @@ object Reminders {
             dates = isOn(ctx, DATES), waiting = isOn(ctx, DIGEST), overdue = isOn(ctx, OVERDUE),
         )
         if (m == null) { nm.cancel(MORNING_TAG, 1); return }
-        val home = Intent(ctx, MainActivity::class.java).setData(Uri.parse("pcrm://open/0/2"))
-            .putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val home = MainActivity.openIntent(ctx, tab = MainActivity.TAB_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val b = builder(ctx, MORNING, m.title, m.lines.joinToString("\n"))
             .setStyle(Notification.InboxStyle().also { st -> m.lines.forEach { st.addLine(it) } })
             .setContentIntent(activity(ctx, home))

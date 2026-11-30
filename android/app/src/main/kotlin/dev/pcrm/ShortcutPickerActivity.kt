@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
@@ -34,6 +35,7 @@ class ShortcutPickerActivity : ComponentActivity() {
             finish()
             return
         }
+        val icons = Shortcuts.Page.entries.associateWith { Shortcuts.pageBitmap(this, it) }
         setContent {
             PcrmTheme {
                 Scaffold { pad ->
@@ -49,13 +51,13 @@ class ShortcutPickerActivity : ComponentActivity() {
                                 headlineContent = { Text(page.label) },
                                 leadingContent = {
                                     Image(
-                                        Shortcuts.pageBitmap(this@ShortcutPickerActivity, page).asImageBitmap(),
+                                        remember(page) { icons.getValue(page).asImageBitmap() },
                                         contentDescription = null,
                                         modifier = Modifier.size(40.dp).clip(CircleShape),
                                     )
                                 },
                                 modifier = Modifier.clickable {
-                                    setResult(RESULT_OK, sm.createShortcutResultIntent(Shortcuts.page(this@ShortcutPickerActivity, page)))
+                                    setResult(RESULT_OK, sm.createShortcutResultIntent(Shortcuts.page(this@ShortcutPickerActivity, page, icons.getValue(page))))
                                     finish()
                                 },
                             )
