@@ -62,6 +62,42 @@ object Shortcuts {
         if (runCatching { sm.setDynamicShortcuts(listOf(log) + persons) }.getOrDefault(false)) last = key
     }
 
+    /** The pages a home-screen shortcut can open (ShortcutPickerActivity). */
+    enum class Page(val label: String, val glyph: Int, val tab: Int) {
+        HOME("Home", R.drawable.ic_p_home, MainActivity.TAB_HOME),
+        RECENT("Recent", R.drawable.ic_p_history, MainActivity.TAB_RECENT),
+        TIERS("Tiers", R.drawable.ic_p_layers, MainActivity.TAB_TIERS),
+        PEOPLE("People", R.drawable.ic_p_people, MainActivity.TAB_PEOPLE),
+        LOG("Log contact", R.drawable.ic_s_edit, -1),
+    }
+
+    fun page(ctx: Context, page: Page): ShortcutInfo {
+        val intent = if (page == Page.LOG) LogActivity.intent(ctx, null).setAction(Intent.ACTION_VIEW)
+        else Intent(ctx, MainActivity::class.java).setAction(Intent.ACTION_VIEW)
+            .setData(Uri.parse("pcrm://open/0/${page.tab}"))
+            .putExtra(MainActivity.EXTRA_TAB, page.tab)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        return ShortcutInfo.Builder(ctx, "page-${page.name.lowercase()}")
+            .setShortLabel(page.label)
+            .setIcon(Icon.createWithAdaptiveBitmap(pageBitmap(ctx, page)))
+            .setIntent(intent)
+            .build()
+    }
+
+    /** The page's icon on the same purple as the people's initials, sized for an adaptive icon. */
+    fun pageBitmap(ctx: Context, page: Page): Bitmap {
+        val size = 216
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(0xFFE8DEF8.toInt())
+        val glyph = ctx.getDrawable(page.glyph)!!.mutate()
+        glyph.setTint(0xFF4A4458.toInt())
+        val g = 88
+        glyph.setBounds((size - g) / 2, (size - g) / 2, (size + g) / 2, (size + g) / 2)
+        glyph.draw(c)
+        return bmp
+    }
+
     /** Initials on the app's purple, sized for an adaptive icon (the middle two thirds show). */
     private fun initialsIcon(name: String): Bitmap {
         val size = 216

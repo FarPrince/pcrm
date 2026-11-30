@@ -61,6 +61,18 @@
             android:theme="@style/Sheet"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- "PCRM page" among the home screen's shortcuts: an icon that opens the page you pick. -->
+        <activity
+            android:name=".ShortcutPickerActivity"
+            android:exported="true"
+            android:label="PCRM page"
+            android:icon="@mipmap/ic_launcher"
+            android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.CREATE_SHORTCUT" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".widget.WidgetConfigActivity"
             android:exported="true">
