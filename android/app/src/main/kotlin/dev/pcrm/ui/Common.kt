@@ -458,6 +458,7 @@ fun BoxScope.TabPills(
     // Read only while drawing, so the dimming doesn't recompose the buttons on every frame of the menu growing.
     val dim = animateFloatAsState(if (open && visible && scrim) 0.32f else 0f, motion.defaultEffectsSpec(), label = "dim")
     val scrimColor = MaterialTheme.colorScheme.scrim
+    val imeOver = WindowInsets.ime.exclude(WindowInsets.navigationBars).asPaddingValues().calculateBottomPadding()
     Box(
         Modifier
             .matchParentSize()
@@ -470,8 +471,9 @@ fun BoxScope.TabPills(
         exit = androidx.compose.animation.fadeOut(motion.fastEffectsSpec()) + androidx.compose.animation.slideOutVertically(motion.fastSpatialSpec()) { it },
         modifier = Modifier
             .align(Alignment.BottomCenter)
-            .imePadding()
-            .padding(start = 11.dp, end = 11.dp, bottom = 16.dp + if (WindowInsets.isImeVisible) 0.dp else LocalNavClearance.current),
+            // Clear whichever is taller: the floating bar below, or the part of the keyboard over this window. A keyboard
+            // can be open without covering the window at all, as in split screen, and then the bar is still there.
+            .padding(start = 11.dp, end = 11.dp, bottom = 16.dp + maxOf(imeOver, LocalNavClearance.current)),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             androidx.compose.animation.AnimatedVisibility(
@@ -488,7 +490,7 @@ fun BoxScope.TabPills(
     }
 }
 
-/** Room a floating bar below takes, so [TabPills] sit above it; none while the keyboard covers it. */
+/** Room a floating bar below takes, so [TabPills] sit above it, or above the keyboard where that reaches higher. */
 val LocalNavClearance = androidx.compose.runtime.staticCompositionLocalOf { 0.dp }
 
 /**
