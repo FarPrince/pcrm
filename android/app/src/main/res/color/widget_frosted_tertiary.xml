@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Blurred" background of the small Quick log widget. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/glance_colorTertiaryContainer" android:alpha="0.62" />
+</selector>

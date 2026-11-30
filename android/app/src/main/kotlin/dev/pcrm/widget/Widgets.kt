@@ -36,7 +36,12 @@ import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
 import androidx.glance.background
-import androidx.glance.currentState
+import androidx.glance.appwidget.state.getAppWidgetState
+import androidx.glance.state.PreferencesGlanceStateDefinition
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.datastore.preferences.core.emptyPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -94,6 +99,14 @@ object Widgets {
     val TIER = stringPreferencesKey("tier")
     val TIERS = stringSetPreferencesKey("tiers")
     val COUNT = intPreferencesKey("count")
+    /** A [Background] name; nothing stored means solid. */
+    val BACKGROUND = stringPreferencesKey("background")
+
+    /**
+     * Bumped when a widget's settings are saved. A running widget does not re-read its stored settings
+     * on update(), so each one watches this and reads them again itself.
+     */
+    internal val settingsSaved = MutableStateFlow(0)
 
     suspend fun updateAll(ctx: Context) {
         PendingWidget().updateAll(ctx)
@@ -118,6 +131,18 @@ object Widgets {
         return combine(dao.people(), dao.tiers(), repo.pending(minute), numbers) { people, tiers, pending, numbers ->
             WidgetData(tiers, people, pending, numbers, System.currentTimeMillis())
         }
+    }
+}
+
+/** What each widget draws behind its content, chosen in its settings. */
+enum class Background(val label: String) {
+    SOLID("Solid"),
+    // Widgets cannot blur the wallpaper behind them, so this is the same colour, see-through.
+    BLURRED("Blurred"),
+    CLEAR("Clear");
+
+    companion object {
+        fun of(name: String?): Background = entries.firstOrNull { it.name == name } ?: SOLID
     }
 }
 
@@ -186,15 +211,29 @@ private fun IconButton(icon: Int, description: String, action: Action, size: Dp 
     }
 }
 
-/** Widget background with the rounded corners and padding every widget shares. */
+@Composable
+private fun background(): Background = Background.of(LocalSettings.current[Widgets.BACKGROUND])
+
+/**
+ * Widget background with the rounded corners and padding every widget shares. [solid] and [frosted]
+ * are the colours for the Solid and Blurred backgrounds; Clear draws none.
+ */
 @Composable
 private fun Frame(
     modifier: GlanceModifier = GlanceModifier,
-    background: ColorProvider = GlanceTheme.colors.widgetBackground,
+    solid: ColorProvider = GlanceTheme.colors.widgetBackground,
+    frosted: ColorProvider = ColorProvider(R.color.widget_frosted),
     padding: Dp = 12.dp,
     content: @Composable () -> Unit,
 ) {
-    Box(modifier.fillMaxSize().background(background).cornerRadius(24.dp).padding(padding)) { content() }
+    val box = when (background()) {
+        Background.SOLID -> modifier.fillMaxSize().background(solid)
+        Background.BLURRED -> modifier.fillMaxSize().background(frosted)
+        // Transparent rather than no background: the home screen reuses the widget's views on an update,
+        // and a view with no background set keeps the one it had.
+        Background.CLEAR -> modifier.fillMaxSize().background(ColorProvider(androidx.compose.ui.graphics.Color.Transparent))
+    }
+    Box(box.cornerRadius(24.dp).padding(padding)) { content() }
 }
 
 /** "16d late", "never" or "5d": how long since you contacted them, and whether that is past the cadence. */
@@ -266,15 +305,30 @@ private fun Hint(message: String) {
     }
 }
 
+/** This widget's own settings (background, tiers), read from [Widgets.settingsSaved] rather than currentState(). */
+private val LocalSettings = staticCompositionLocalOf { emptyPreferences() }
+
+private fun onWallpaper(ctx: Context) = androidx.compose.material3.dynamicDarkColorScheme(ctx).let {
+    androidx.glance.material3.ColorProviders(light = it, dark = it)
+}
+
 private abstract class DataWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val flow = Widgets.data(context)
         val initial = flow.first()
+        val settings = Widgets.settingsSaved.map { getAppWidgetState<Preferences>(context, PreferencesGlanceStateDefinition, id) }
+        val initialSettings = settings.first()
         provideContent {
             val data by flow.collectAsState(initial)
-            GlanceTheme { Content(data) }
+            val prefs by settings.collectAsState(initialSettings)
+            // With no background the widget sits on the wallpaper, where home screen labels are light:
+            // the dark theme's colours, whatever the phone's theme.
+            val clear = Background.of(prefs[Widgets.BACKGROUND]) == Background.CLEAR
+            CompositionLocalProvider(LocalSettings provides prefs) {
+                GlanceTheme(colors = if (clear) onWallpaper(context) else GlanceTheme.colors) { Content(data) }
+            }
         }
     }
 
@@ -374,7 +428,7 @@ private class TierQueueWidget : DataWidget() {
         val ctx = LocalContext.current
         val size = LocalSize.current
         val c = GlanceTheme.colors
-        val chosen = currentState<Preferences>()[Widgets.TIER]
+        val chosen = LocalSettings.current[Widgets.TIER]
         val tier = data.tiers.firstOrNull { it.uid == chosen } ?: data.tiers.firstOrNull()
         if (tier == null) {
             Frame(GlanceModifier.clickable(openApp(ctx, tab = MainActivity.TAB_TIERS))) { Hint("No tiers yet") }
@@ -452,20 +506,22 @@ private class QuickLogWidget : DataWidget() {
         val pick = openLog(ctx, null)
 
         if (size.width < 250.dp) {
-            Frame(GlanceModifier.clickable(pick), background = c.tertiaryContainer, padding = 6.dp) {
+            // With no background the + and label sit on the wallpaper, so they take the plain text colour.
+            val fg = if (background() == Background.CLEAR) c.onSurface else c.onTertiaryContainer
+            Frame(GlanceModifier.clickable(pick), solid = c.tertiaryContainer, frosted = ColorProvider(R.color.widget_frosted_tertiary), padding = 6.dp) {
                 val icon = @Composable {
-                    Image(ImageProvider(R.drawable.ic_w_plus), "Log contact", GlanceModifier.size(26.dp), colorFilter = ColorFilter.tint(c.onTertiaryContainer))
+                    Image(ImageProvider(R.drawable.ic_w_plus), "Log contact", GlanceModifier.size(26.dp), colorFilter = ColorFilter.tint(fg))
                 }
                 if (size.width < 130.dp) {
                     Column(GlanceModifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalAlignment = Alignment.CenterVertically) {
                         icon()
-                        if (size.height >= 64.dp) Text("Log", style = text(13, bold = true, color = c.onTertiaryContainer), maxLines = 1)
+                        if (size.height >= 64.dp) Text("Log", style = text(13, bold = true, color = fg), maxLines = 1)
                     }
                 } else {
                     Row(GlanceModifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalAlignment = Alignment.CenterVertically) {
                         icon()
                         Spacer(GlanceModifier.width(6.dp))
-                        Text("Log contact", style = text(15, bold = true, color = c.onTertiaryContainer), maxLines = 1)
+                        Text("Log contact", style = text(15, bold = true, color = fg), maxLines = 1)
                     }
                 }
             }
@@ -498,7 +554,7 @@ private class ReachOutWidget : DataWidget() {
     override fun Content(data: WidgetData) {
         val ctx = LocalContext.current
         val size = LocalSize.current
-        val prefs = currentState<Preferences>()
+        val prefs = LocalSettings.current
         val chosen = prefs[Widgets.TIERS].orEmpty()
         val perTier = (prefs[Widgets.COUNT] ?: 5).coerceIn(1, 5)
         // Nothing chosen yet means every tier.
@@ -534,11 +590,9 @@ private class ReachOutWidget : DataWidget() {
         Frame {
             Column(GlanceModifier.fillMaxSize()) {
                 if (header) {
-                    Row(GlanceModifier.fillMaxWidth().height(30.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Reach out", style = text(16, bold = true), modifier = GlanceModifier.defaultWeight().clickable(openApp(ctx, tab = MainActivity.TAB_TIERS)))
-                        Box(GlanceModifier.size(30.dp).clickable(edit), contentAlignment = Alignment.Center) {
-                            Image(ImageProvider(R.drawable.ic_w_edit), "Choose tiers", GlanceModifier.size(18.dp), colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant))
-                        }
+                    // The widget's own settings (long-press) choose the tiers, so no edit button here.
+                    Box(GlanceModifier.fillMaxWidth().height(30.dp).clickable(openApp(ctx, tab = MainActivity.TAB_TIERS)), contentAlignment = Alignment.CenterStart) {
+                        Text("Reach out", style = text(16, bold = true), maxLines = 1)
                     }
                 }
                 shown.forEach { (tier, queue) ->
@@ -586,7 +640,28 @@ class ReachOutReceiver : PcrmReceiver() {
     override val glanceAppWidget: GlanceAppWidget = ReachOutWidget()
 }
 
+/** The four widgets, told apart by the receiver a widget ID belongs to. */
+enum class WidgetKind(val title: String) {
+    PENDING("Waiting on you widget"), TIER("Tier queue widget"), QUICK("Quick log widget"), REACH("Reach out widget");
+
+    companion object {
+        fun of(receiverClass: String): WidgetKind? = when (receiverClass) {
+            PendingReceiver::class.java.name -> PENDING
+            TierQueueReceiver::class.java.name -> TIER
+            QuickLogReceiver::class.java.name -> QUICK
+            ReachOutReceiver::class.java.name -> REACH
+            else -> null
+        }
+    }
+}
+
 /** Used by the setup screen to redraw one widget after its choices are saved. */
-suspend fun redraw(ctx: Context, id: GlanceId, reachOut: Boolean) {
-    if (reachOut) ReachOutWidget().update(ctx, id) else TierQueueWidget().update(ctx, id)
+suspend fun redraw(ctx: Context, id: GlanceId, kind: WidgetKind) {
+    Widgets.settingsSaved.value++
+    when (kind) {
+        WidgetKind.PENDING -> PendingWidget().update(ctx, id)
+        WidgetKind.TIER -> TierQueueWidget().update(ctx, id)
+        WidgetKind.QUICK -> QuickLogWidget().update(ctx, id)
+        WidgetKind.REACH -> ReachOutWidget().update(ctx, id)
+    }
 }

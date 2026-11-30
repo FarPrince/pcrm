@@ -34,8 +34,9 @@ import dev.pcrm.ui.cadenceLabel
 import kotlinx.coroutines.launch
 
 /**
- * Setup for the two widgets that need choices: Reach out (several tiers, people per tier) and
- * Tier queue (one tier). Shown when the widget is added and again from its edit button.
+ * Settings for each widget: its background, plus the tiers for Reach out (several tiers, people per tier)
+ * and Tier queue (one tier). Shown when the widget is added, when an empty Reach out widget is tapped and from the
+ * home screen's widget settings.
  */
 class WidgetConfigActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
@@ -46,37 +47,41 @@ class WidgetConfigActivity : ComponentActivity() {
         val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         val result = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
         setResult(RESULT_CANCELED, result)
-        val info = AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)
-        if (info == null) {
+        val kind = AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)?.let { WidgetKind.of(it.provider.className) }
+        if (kind == null) {
             finish()
             return
         }
-        val reachOut = info.provider.className == ReachOutReceiver::class.java.name
+        val reachOut = kind == WidgetKind.REACH
+        val tiered = reachOut || kind == WidgetKind.TIER
         val glanceId = GlanceAppWidgetManager(this).getGlanceIdBy(widgetId)
 
         var chosen by mutableStateOf(emptySet<String>())
         var single by mutableStateOf<String?>(null)
         var count by mutableIntStateOf(5)
+        var background by mutableStateOf(Background.SOLID)
         var loaded by mutableStateOf(false)
         lifecycleScope.launch {
             val prefs: Preferences = getAppWidgetState(this@WidgetConfigActivity, PreferencesGlanceStateDefinition, glanceId)
             chosen = prefs[Widgets.TIERS].orEmpty()
             single = prefs[Widgets.TIER]
             count = prefs[Widgets.COUNT] ?: 5
+            background = Background.of(prefs[Widgets.BACKGROUND])
             loaded = true
         }
 
         fun save(allTiers: List<String>) = lifecycleScope.launch {
             updateAppWidgetState(this@WidgetConfigActivity, glanceId) { p ->
+                p[Widgets.BACKGROUND] = background.name
                 if (reachOut) {
                     // Every tier ticked is stored as "all", so tiers added later show up too.
                     p[Widgets.TIERS] = if (chosen.containsAll(allTiers)) emptySet() else chosen
                     p[Widgets.COUNT] = count
-                } else {
+                } else if (tiered) {
                     single?.let { p[Widgets.TIER] = it }
                 }
             }
-            redraw(this@WidgetConfigActivity, glanceId, reachOut)
+            redraw(this@WidgetConfigActivity, glanceId, kind)
             setResult(RESULT_OK, result)
             finish()
         }
@@ -91,7 +96,7 @@ class WidgetConfigActivity : ComponentActivity() {
                         if (single == null || tiers.none { it.uid == single }) single = tiers.first().uid
                     }
                 }
-                Scaffold(topBar = { TopAppBar(title = { Text(if (reachOut) "Reach out widget" else "Tier queue widget") }) }) { pad ->
+                Scaffold(topBar = { TopAppBar(title = { Text(kind.title) }) }) { pad ->
                     Column(
                         Modifier
                             .padding(pad)
@@ -99,9 +104,20 @@ class WidgetConfigActivity : ComponentActivity() {
                             .padding(horizontal = 16.dp)
                             .padding(bottom = 24.dp),
                     ) {
-                        SectionTitle(if (reachOut) "Tiers to show" else "Tier to show")
-                        if (tiers.isEmpty()) Text("No tiers yet. Create one in the app first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        tiers.forEachIndexed { i, t ->
+                        SectionTitle("Background")
+                        Connected(Background.entries.map { it.label }, background.ordinal, { background = Background.entries[it] })
+                        Text(
+                            when (background) {
+                                Background.SOLID -> "The theme colour, as the other widgets on your home screen."
+                                Background.BLURRED -> "The theme colour, see-through. Android does not let widgets blur the wallpaper itself."
+                                Background.CLEAR -> "No background: the content sits on your wallpaper."
+                            },
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
+                        )
+                        if (tiered) SectionTitle(if (reachOut) "Tiers to show" else "Tier to show")
+                        if (tiered && tiers.isEmpty()) Text("No tiers yet. Create one in the app first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (tiered) tiers.forEachIndexed { i, t ->
                             SegRow(
                                 index = i, count = tiers.size,
                                 onClick = {
@@ -130,7 +146,7 @@ class WidgetConfigActivity : ComponentActivity() {
                         }
                         Button(shapes = ButtonDefaults.shapes(), 
                             onClick = { save(tiers.map { it.uid }) },
-                            enabled = loaded && tiers.isNotEmpty() && (!reachOut || chosen.isNotEmpty()),
+                            enabled = loaded && (!tiered || tiers.isNotEmpty()) && (!reachOut || chosen.isNotEmpty()),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(56.dp),
