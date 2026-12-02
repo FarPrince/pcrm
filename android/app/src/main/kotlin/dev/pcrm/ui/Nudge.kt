@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
@@ -88,9 +90,10 @@ fun NudgeSheet(vm: AppViewModel, target: NudgeTarget, onClose: () -> Unit = { vm
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier
+                .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp)
-                .imePadding(),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
@@ -114,7 +117,8 @@ fun NudgeSheet(vm: AppViewModel, target: NudgeTarget, onClose: () -> Unit = { vm
             OutlinedTextField(
                 value = note, onValueChange = { note = it },
                 label = { Text("Note to yourself") }, placeholder = { Text("e.g. ask how the interview went") },
-                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Corner.lg), maxLines = 4,
+                keyboardOptions = SentenceKeyboard,
+                modifier = Modifier.fillMaxWidth().keepAboveKeyboard(), shape = RoundedCornerShape(Corner.lg), maxLines = 4,
             )
             if (!ok) Text("That time has passed; choose a later one.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             Button(shapes = ButtonDefaults.shapes(), 

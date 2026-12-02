@@ -62,7 +62,8 @@ fun SettingsScreen(vm: AppViewModel) {
             text = {
                 Text(
                     "Its people, tiers, history, plans and settings are merged into what is here. Where both changed the same thing, " +
-                        "the later change wins, and nothing is duplicated. If sync is on, your other devices get the restored data too. This cannot be undone."
+                        "the later change wins, and nothing is duplicated. If sync is on, your other devices get the restored data too. This cannot be undone.",
+                    Modifier.verticalScroll(rememberScrollState()),
                 )
             },
             confirmButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = { restoreFrom = null; vm.restore(uri) }) { Text("Restore") } },
@@ -376,7 +377,8 @@ private fun GitHubDialog(vm: AppViewModel, current: String, close: () -> Unit) {
         onDismissRequest = { if (!vm.gitHubBusy) close() },
         title = { Text("Sync through GitHub") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Scrolls, so whichever field you are typing in can sit above the keyboard.
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(repo, { repo = it }, label = { Text("Repository (owner/name)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
                     token, { token = it }, label = { Text("Access token") }, singleLine = true, modifier = Modifier.fillMaxWidth(),

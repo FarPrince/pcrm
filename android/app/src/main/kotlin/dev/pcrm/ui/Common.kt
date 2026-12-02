@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -63,6 +64,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filter
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -179,7 +195,9 @@ fun DayPickerDialog(
         },
         dismissButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = onDismiss) { Text("Cancel") } },
     ) {
-        if (title == null) DatePicker(state) else DatePicker(state, title = { Text(title, Modifier.padding(start = 24.dp, top = 16.dp)) })
+        // Scrolls when the window is shorter than the calendar, as in split screen or landscape.
+        val scroll = Modifier.verticalScroll(rememberScrollState())
+        if (title == null) DatePicker(state, scroll) else DatePicker(state, scroll, title = { Text(title, Modifier.padding(start = 24.dp, top = 16.dp)) })
     }
 }
 
@@ -191,7 +209,7 @@ fun TimePickerDialog(initial: java.time.LocalTime, onPick: (java.time.LocalTime)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Time") },
-        text = { androidx.compose.material3.TimeInput(state) },
+        text = { Box(Modifier.verticalScroll(rememberScrollState())) { androidx.compose.material3.TimeInput(state) } },
         confirmButton = {
             TextButton(shapes = ButtonDefaults.shapes(), onClick = {
                 onPick(java.time.LocalTime.of(state.hour, state.minute))
@@ -459,6 +477,10 @@ fun BoxScope.TabPills(
     val dim = animateFloatAsState(if (open && visible && scrim) 0.32f else 0f, motion.defaultEffectsSpec(), label = "dim")
     val scrimColor = MaterialTheme.colorScheme.scrim
     val imeOver = WindowInsets.ime.exclude(WindowInsets.navigationBars).asPaddingValues().calculateBottomPadding()
+    // Tucked away while scrolling down a short window, unless one of them is open.
+    val shown = visible && (open || !LocalTucked.current)
+    // A short window has no room for the ↑ on top of the row, so it goes at the row's start instead.
+    val short = shortWindow()
     Box(
         Modifier
             .matchParentSize()
@@ -466,9 +488,9 @@ fun BoxScope.TabPills(
             .then(if (open && visible && scrim) Modifier.clickable(interactionSource = null, indication = null, onClick = onClose) else Modifier),
     )
     androidx.compose.animation.AnimatedVisibility(
-        visible = visible,
-        enter = androidx.compose.animation.fadeIn(motion.defaultEffectsSpec()) + androidx.compose.animation.slideInVertically(motion.defaultSpatialSpec()) { it },
-        exit = androidx.compose.animation.fadeOut(motion.fastEffectsSpec()) + androidx.compose.animation.slideOutVertically(motion.fastSpatialSpec()) { it },
+        visible = shown,
+        enter = floatUpIn(),
+        exit = sinkDownOut(),
         modifier = Modifier
             .align(Alignment.BottomCenter)
             // Clear whichever is taller: the floating bar below, or the part of the keyboard over this window. A keyboard
@@ -476,22 +498,27 @@ fun BoxScope.TabPills(
             .padding(start = 11.dp, end = 11.dp, bottom = 16.dp + maxOf(imeOver, LocalNavClearance.current)),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            androidx.compose.animation.AnimatedVisibility(
+            val toTop = @Composable { Pill(Icons.Default.ArrowUpward, "Back to the top", { scope.launch { list.animateScrollToItem(0) } }, small = true) }
+            if (!short) androidx.compose.animation.AnimatedVisibility(
                 scrolled && !open,
                 enter = androidx.compose.animation.scaleIn(motion.fastSpatialSpec()) + androidx.compose.animation.fadeIn(motion.fastEffectsSpec()),
                 exit = androidx.compose.animation.scaleOut(motion.fastSpatialSpec()) + androidx.compose.animation.fadeOut(motion.fastEffectsSpec()),
-            ) {
-                Pill(Icons.Default.ArrowUpward, "Back to the top", { scope.launch { list.animateScrollToItem(0) } }, small = true)
-            }
+            ) { toTop() }
             // No spacing here: each PillSlot carries its own share of the gap, so it folds away with the button
             // instead of vanishing in one step at the end and jolting the rest sideways.
-            Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.Bottom) { content(scrolled) }
+            Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.Bottom) {
+                if (short) PillSlot(scrolled && !open, Modifier.align(Alignment.CenterVertically)) { toTop() }
+                content(scrolled)
+            }
         }
     }
 }
 
 /** Room a floating bar below takes, so [TabPills] sit above it, or above the keyboard where that reaches higher. */
 val LocalNavClearance = androidx.compose.runtime.staticCompositionLocalOf { 0.dp }
+
+/** Whether the buttons floating over a list are tucked away for now, while scrolling down a short window. */
+val LocalTucked = compositionLocalOf { false }
 
 /**
  * One button's place in [TabPills], with half the gap on each side. A button beside an open menu or search steps
@@ -581,9 +608,11 @@ fun MenuPill(
                 PillFace(icon, label, expanded)
             }
             // A fixed width: measuring the widest choice on every frame of the growing made it stutter.
+            // It scrolls when there is less room above the pills than it needs, as in split screen.
             else Column(
                 Modifier
                     .width(240.dp)
+                    .verticalScroll(rememberScrollState())
                     .padding(8.dp),
             ) {
                 choices.forEachIndexed { i, ch ->
@@ -930,7 +959,9 @@ fun PersonPickerDialog(
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Box(Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize()) {
-                    MediumFlexibleTopAppBar(
+                    // One small row in a short window, as in split screen, so the matches keep the room.
+                    AdaptiveTopAppBar(
+                        shortWindow(),
                         title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         subtitle = {
                             val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
@@ -1031,7 +1062,7 @@ fun TierPickerDialog(tiers: List<Tier>, current: Long?, onPick: (Long?) -> Unit,
         onDismissRequest = onDismiss,
         title = { Text("Tier") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 (tiers.map<Tier, Tier?> { it } + null).forEach { t ->
                     Surface(onClick = { onPick(t?.id) }, color = Color.Transparent, shape = RoundedCornerShape(Corner.md)) {
                         Row(
@@ -1217,4 +1248,79 @@ fun formatPhone(ctx: android.content.Context, number: String): String {
     val tm = ctx.getSystemService(android.telephony.TelephonyManager::class.java)
     val iso = (tm?.networkCountryIso?.ifBlank { null } ?: tm?.simCountryIso?.ifBlank { null } ?: java.util.Locale.getDefault().country).uppercase()
     return runCatching { android.telephony.PhoneNumberUtils.formatNumber(number, iso) }.getOrNull() ?: number
+}
+
+/**
+ * True in a window too short for a large title bar, such as half of a split screen or a phone on its side.
+ * Pages then keep their bar to one small row, so what is under it keeps most of the room. Callers recompose only
+ * when this flips, not on every pixel of a split-screen divider being dragged.
+ */
+@Composable
+fun shortWindow(): Boolean {
+    val window = LocalWindowInfo.current
+    val density = LocalDensity.current
+    return remember(window, density) { derivedStateOf { with(density) { window.containerSize.height.toDp() } < 500.dp } }.value
+}
+
+/** A page's title bar: a large title that shrinks as you scroll, or one small row when [compact]. */
+@Composable
+fun AdaptiveTopAppBar(
+    compact: Boolean,
+    title: @Composable () -> Unit,
+    subtitle: (@Composable () -> Unit)? = null,
+    navigationIcon: @Composable () -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
+    scrollBehavior: TopAppBarScrollBehavior? = null,
+    colors: TopAppBarColors = TopAppBarDefaults.topAppBarColors(),
+) {
+    when {
+        !compact -> MediumFlexibleTopAppBar(
+            title = title, subtitle = subtitle, navigationIcon = navigationIcon, actions = actions,
+            scrollBehavior = scrollBehavior, colors = colors,
+        )
+        subtitle != null -> TopAppBar(
+            title = title, subtitle = subtitle, navigationIcon = navigationIcon, actions = actions,
+            scrollBehavior = scrollBehavior, colors = colors,
+        )
+        else -> TopAppBar(title = title, navigationIcon = navigationIcon, actions = actions, scrollBehavior = scrollBehavior, colors = colors)
+    }
+}
+
+/** The scrolling that goes with [AdaptiveTopAppBar]: the large bar collapses as you scroll, the small one stays put. */
+@Composable
+fun adaptiveBarScroll(compact: Boolean): TopAppBarScrollBehavior =
+    if (compact) TopAppBarDefaults.pinnedScrollBehavior() else TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
+/** How a bar or buttons floating over the bottom of a page come in: rising from the bottom edge. */
+@Composable
+fun floatUpIn(): EnterTransition =
+    fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) + slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it }
+
+/** How they leave again: sinking back below the bottom edge, quicker than they came. */
+@Composable
+fun sinkDownOut(): ExitTransition =
+    fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it }
+
+/** Free text the user writes to themselves (notes, next time, reminder notes): start each sentence with a capital. */
+val SentenceKeyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
+
+/**
+ * For a text field inside a scrolling column or sheet: while it has focus, keep scrolling it into view as the
+ * keyboard slides up, so the field is never left hidden behind the keyboard. The keyboard's height is followed
+ * inside the effect, so its animation doesn't recompose the page around the field.
+ */
+@Composable
+fun Modifier.keepAboveKeyboard(): Modifier {
+    val bring = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    LaunchedEffect(focused, ime, density) {
+        if (focused) snapshotFlow { ime.getBottom(density) }
+            .filter { it > 0 }
+            .collectLatest { runCatching { bring.bringIntoView() } }
+    }
+    return this
+        .bringIntoViewRequester(bring)
+        .onFocusChanged { focused = it.hasFocus }
 }

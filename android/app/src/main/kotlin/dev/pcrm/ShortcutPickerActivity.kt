@@ -10,6 +10,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.remember
@@ -39,7 +41,7 @@ class ShortcutPickerActivity : ComponentActivity() {
         setContent {
             PcrmTheme {
                 Scaffold { pad ->
-                    Column(Modifier.padding(pad).padding(vertical = 16.dp)) {
+                    Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
                         Text(
                             "Open which page?",
                             style = MaterialTheme.typography.headlineSmall,

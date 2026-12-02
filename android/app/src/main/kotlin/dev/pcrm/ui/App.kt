@@ -60,6 +60,9 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.People
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.tween
@@ -322,6 +325,7 @@ private fun FloatingTabs(tab: Int, badge: Int, go: (Int) -> Unit, modifier: Modi
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HomeScreen(vm: AppViewModel) {
     val pending by vm.pending.collectAsState()
@@ -331,7 +335,22 @@ private fun HomeScreen(vm: AppViewModel) {
     // One scroll position per tab, kept while you are on another tab; tapping the tab you are on scrolls to the top.
     val lists = List(dests.size) { rememberLazyListState() }
     val scope = rememberCoroutineScope()
-    val bar = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    // In a short window, as in split screen, the bar stays one small row so the tab keeps the room.
+    val short = shortWindow()
+    val bar = adaptiveBarScroll(short)
+    // There the tabs and buttons floating over the list would cover most of it, so they tuck away as you scroll down
+    // and come back as you scroll up. Not while the keyboard is open, since you are typing into one of them.
+    var scrolledDown by remember { mutableStateOf(false) }
+    val tuck = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < -4f) scrolledDown = true else if (available.y > 4f) scrolledDown = false
+                return Offset.Zero
+            }
+        }
+    }
+    LaunchedEffect(vm.tab) { scrolledDown = false }
+    val tucked = short && scrolledDown && !WindowInsets.isImeVisible
     var q by rememberSaveable { mutableStateOf("") }
     var planPick by remember { mutableStateOf(false) }
     var planFor by remember { mutableStateOf<Person?>(null) }
@@ -346,7 +365,8 @@ private fun HomeScreen(vm: AppViewModel) {
         modifier = Modifier.nestedScroll(bar.nestedScrollConnection),
         topBar = {
             // The same bar on every tab, so each one starts at the same place and Settings never moves.
-            MediumFlexibleTopAppBar(
+            AdaptiveTopAppBar(
+                short,
                 title = { FadeText(dests[vm.tab].title) },
                 // Every tab has a line under its title, so the bar is the same height and lists start at the same place.
                 subtitle = {
@@ -381,10 +401,12 @@ private fun HomeScreen(vm: AppViewModel) {
             modifier = Modifier
                 .padding(pad)
                 .consumeWindowInsets(pad)
-                .fillMaxSize(),
+                .fillMaxSize()
+                .then(if (short) Modifier.nestedScroll(tuck) else Modifier),
         ) {
-          // The tabs float as one pill over the bottom of the page, and the tab buttons sit above it.
-          CompositionLocalProvider(LocalNavClearance provides NavClearance) {
+          // The tabs float as one pill over the bottom of the page, and the tab buttons sit above it. While the tabs
+          // are tucked away there is nothing to clear, so a menu left open drops to the bottom with them.
+          CompositionLocalProvider(LocalNavClearance provides if (tucked) 0.dp else NavClearance, LocalTucked provides tucked) {
             // Fade through between tabs: the old one sinks away quickly, the new one rises in.
             AnimatedContent(
                 targetState = vm.tab,
@@ -404,7 +426,7 @@ private fun HomeScreen(vm: AppViewModel) {
                 }
             }
           }
-            FloatingTabs(vm.tab, pending.size, ::go, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+            androidx.compose.animation.AnimatedVisibility(!tucked, Modifier.align(Alignment.BottomCenter), enter = floatUpIn(), exit = sinkDownOut()) { FloatingTabs(vm.tab, pending.size, ::go, Modifier.padding(bottom = 16.dp)) }
         }
     }
     if (planPick) PersonPickerDialog("Plan with", people, tiers, waiting = vm.waitingIds(), onPick = { planFor = it; planPick = false }, onDismiss = { planPick = false })
@@ -488,10 +510,12 @@ private fun HomeTab(vm: AppViewModel, pending: List<PendingItem>, loaded: Boolea
         }
         pendingSections(vm, pending, tierById, now, showEmpty = loaded)
     }
-    // At the top Log contact is the wide one; scrolled down it shrinks and Remind me widens instead.
+    // At the top Log contact is the wide one; scrolled down it shrinks and Remind me widens instead, except in a short
+    // window, where the ↑ joins the row and there is only room for them all as round buttons.
     val choosing = vm.homeChosen.active
+    val short = shortWindow()
     TabPills(list, visible = !choosing) { scrolled ->
-        PillSlot(true) { Pill(Icons.Default.Notifications, "Remind me", { vm.nudgeTarget = dev.pcrm.NudgeTarget(null) }, expanded = scrolled) }
+        PillSlot(true) { Pill(Icons.Default.Notifications, "Remind me", { vm.nudgeTarget = dev.pcrm.NudgeTarget(null) }, expanded = scrolled && !short) }
         PillSlot(true) { Pill(Icons.AutoMirrored.Filled.Reply, "I need to reply", { vm.logTarget = LogTarget(null, toReply = true) }) }
         PillSlot(true) { Pill(Icons.Default.DateRange, "Plan a call or hangout", onPlan) }
         PillSlot(true) { Pill(Icons.Default.Edit, "Log contact", { vm.logTarget = LogTarget(null) }, primary = true, expanded = !scrolled) }
@@ -562,8 +586,8 @@ private fun ChoosingToolbar(
 ) {
     androidx.compose.animation.AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) + androidx.compose.animation.slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
-        exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + androidx.compose.animation.slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it },
+        enter = floatUpIn(),
+        exit = sinkDownOut(),
         modifier = modifier.padding(bottom = 16.dp + LocalNavClearance.current),
     ) {
         HorizontalFloatingToolbar(expanded = true) {

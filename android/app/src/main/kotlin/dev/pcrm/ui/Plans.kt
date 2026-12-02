@@ -5,6 +5,7 @@ package dev.pcrm.ui
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -126,7 +127,7 @@ internal fun PlanDialog(person: Person, initial: PlanKind, onPlan: (PlanKind, Lo
         onDismissRequest = onDismiss,
         title = { Text(planTitle(kind, person.name)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Connected(PlanKind.entries.map { it.label }, kind.ordinal, { kind = PlanKind.entries[it] })
                 WhenButtons(at, now, onDay = { pickDate = true }, onTime = { pickTime = true })
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -330,7 +331,8 @@ fun AutoReviewSheet(vm: AppViewModel, onClose: () -> Unit) {
             Text("Logged automatically", style = MaterialTheme.typography.headlineSmallEmphasized)
             val list = items ?: return@Column
             if (list.isEmpty()) Text("Nothing new to check.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            LazyColumn(Modifier.heightIn(max = 480.dp)) {
+            // Takes only the room left over, so the button below stays on screen in a short window.
+            LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 480.dp)) {
                 items(list.asReversed(), key = { it.id }) { i ->
                     val line = dev.pcrm.notif.Reminders.autoLine(i, people.firstOrNull { it.id == i.personId }?.name ?: "Someone", now)
                     SegRow(

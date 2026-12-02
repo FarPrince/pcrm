@@ -2,7 +2,6 @@
 
 package dev.pcrm.ui
 
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 
 import androidx.compose.animation.togetherWith
 import dev.pcrm.data.withIgUsernames
@@ -103,20 +102,20 @@ fun SubScreen(
     }
     // Flat when scrolled, as on Home.
     val flatBar = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surface)
-    val bar = if (small) TopAppBarDefaults.pinnedScrollBehavior() else TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    // A short window, as in split screen, has no room for the large title, so it gets the small bar too.
+    val compact = small || shortWindow()
+    val bar = adaptiveBarScroll(compact)
     Scaffold(
         modifier = Modifier.nestedScroll(bar.nestedScrollConnection),
         topBar = {
-            if (small) TopAppBar(
+            AdaptiveTopAppBar(
+                compact,
                 title = {
-                    Text(
+                    if (compact) Text(
                         title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLargeEmphasized,
                         modifier = Modifier.graphicsLayer { alpha = titleAlpha() },
-                    )
+                    ) else Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
-                navigationIcon = back, actions = actions, scrollBehavior = bar, colors = flatBar,
-            ) else MediumFlexibleTopAppBar(
-                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = back, actions = actions, scrollBehavior = bar, colors = flatBar,
             )
         },
@@ -142,7 +141,7 @@ private fun rememberIgChooser(person: Person, onGo: (Channel, String?) -> Unit):
         onDismissRequest = { choosing = false },
         title = { Text("Which account?") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 handles.forEach { h ->
                     Surface(onClick = { choosing = false; onGo(Channel.INSTAGRAM, h) }, color = Color.Transparent, shape = RoundedCornerShape(Corner.md)) {
                         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -298,12 +297,14 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
             SectionTitle("Next time")
             OutlinedTextField(
                 value = nextTime, onValueChange = { v -> nextTime = v; vm.edit(id) { it.copy(nextTime = v) } },
-                placeholder = { Text("Something to bring up") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Corner.lg),
+                placeholder = { Text("Something to bring up") }, keyboardOptions = SentenceKeyboard,
+                modifier = Modifier.fillMaxWidth().keepAboveKeyboard(), shape = RoundedCornerShape(Corner.lg),
             )
             SectionTitle("Notes")
             OutlinedTextField(
                 value = note, onValueChange = { v -> note = v; vm.edit(id) { it.copy(note = v) } },
-                placeholder = { Text("Private notes") }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Corner.lg),
+                placeholder = { Text("Private notes") }, minLines = 2, keyboardOptions = SentenceKeyboard,
+                modifier = Modifier.fillMaxWidth().keepAboveKeyboard(), shape = RoundedCornerShape(Corner.lg),
             )
 
             SectionTitle("Keep in touch")
@@ -376,13 +377,8 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                     }
                     if (addingIg) {
                         val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-                        val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
-                        // Also opened from the Instagram button at the bottom: scroll the field up above the keyboard.
-                        LaunchedEffect(Unit) {
-                            focus.requestFocus()
-                            kotlinx.coroutines.delay(400)
-                            bring.bringIntoView()
-                        }
+                        // Also opened from the Instagram button at the bottom: the field follows the keyboard up.
+                        LaunchedEffect(Unit) { focus.requestFocus() }
                         fun add() {
                             val new = igHandles(ig)
                             if (new.isNotEmpty()) vm.edit(id) { it.withIgUsernames(it.igUsernames + new) }
@@ -403,7 +399,7 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 6.dp)
-                                .bringIntoViewRequester(bring)
+                                .keepAboveKeyboard()
                                 .focusRequester(focus),
                         )
                     }
@@ -476,7 +472,7 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                 onDismissRequest = { cadenceDialog = false },
                 title = { Text("Contact ${firstName(person.name)} every") },
                 text = {
-                    Column {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
                         (listOf<Int?>(null, CADENCE_AUTO) + personCadences).forEach { days ->
                             Surface(onClick = {
                                 cadenceDialog = false
@@ -521,6 +517,7 @@ fun NoteSheet(vm: AppViewModel, personId: Long, onClose: () -> Unit) {
         Column(
             Modifier
                 .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -532,11 +529,11 @@ fun NoteSheet(vm: AppViewModel, personId: Long, onClose: () -> Unit) {
             OutlinedTextField(
                 value = nextTime, onValueChange = { v -> nextTime = v; vm.edit(personId) { it.copy(nextTime = v) } },
                 label = { Text("Next time") }, placeholder = { Text("Something to bring up") },
-                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Corner.lg),
+                keyboardOptions = SentenceKeyboard, modifier = Modifier.fillMaxWidth().keepAboveKeyboard(), shape = RoundedCornerShape(Corner.lg),
             )
             OutlinedTextField(
                 value = note, onValueChange = { v -> note = v; vm.edit(personId) { it.copy(note = v) } },
-                label = { Text("Notes") }, minLines = 3, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Corner.lg),
+                label = { Text("Notes") }, minLines = 3, keyboardOptions = SentenceKeyboard, modifier = Modifier.fillMaxWidth().keepAboveKeyboard(), shape = RoundedCornerShape(Corner.lg),
             )
             Text("Saved as you type.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(onClick = onClose, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Done") }
@@ -629,6 +626,7 @@ fun LogSheet(vm: AppViewModel, target: LogTarget, quick: Boolean = false, onClos
         ) { s ->
         Column(
             Modifier
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -691,7 +689,7 @@ fun LogSheet(vm: AppViewModel, target: LogTarget, quick: Boolean = false, onClos
                 OutlinedTextField(
                     value = next, onValueChange = { v -> next = v; vm.edit(person.id) { it.copy(nextTime = v) } },
                     label = { Text("Next time") }, placeholder = { Text("Something to bring up, or a note to yourself") },
-                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Corner.lg), maxLines = 3,
+                    keyboardOptions = SentenceKeyboard, modifier = Modifier.fillMaxWidth().keepAboveKeyboard(), shape = RoundedCornerShape(Corner.lg), maxLines = 3,
                 )
                 Button(shapes = ButtonDefaults.shapes(),
                     onClick = {
@@ -759,7 +757,7 @@ fun MatchScreen(vm: AppViewModel) {
     val ignored = accounts.filter { it.ignored && !it.isGroup && it.personId == null }
 
     SubScreen(vm, "Match accounts") { pad ->
-        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+        LazyColumn(Modifier.padding(pad).consumeWindowInsets(pad).imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             if (accounts.isEmpty()) {
                 item {
                     EmptyState(
@@ -943,7 +941,7 @@ private fun TierColorPicker(color: Int, name: String, onPick: (Int) -> Unit) {
             onDismissRequest = { custom = false },
             title = { Text("Custom colour") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Avatar(name, value, 52.dp)
                         Spacer(Modifier.width(12.dp))
@@ -1002,7 +1000,7 @@ fun TierEditorScreen(vm: AppViewModel, tierId: Long) {
         }
         var name by remember(tierId) { mutableStateOf(tier.name) }
         val members = queueOrder(people.filter { it.tierId == tierId }, now)
-        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+        LazyColumn(Modifier.padding(pad).consumeWindowInsets(pad).imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             item {
                 OutlinedTextField(
                     value = name, onValueChange = { name = it; if (it.isNotBlank()) vm.save(tier.copy(name = it.trim())) },
@@ -1092,7 +1090,7 @@ fun AssignScreen(vm: AppViewModel) {
     val gaps by produceState(emptyMap<Long, Int>(), latest) { value = runCatching { vm.repo.touchGaps() }.getOrDefault(emptyMap()) }
 
     SubScreen(vm, "Sort into tiers") { pad ->
-        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+        LazyColumn(Modifier.padding(pad).consumeWindowInsets(pad).imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             item {
                 SearchPill(q, { q = it }, "Search people", Modifier.fillMaxWidth().padding(bottom = 12.dp))
                 if (shown.isEmpty()) EmptyState(
