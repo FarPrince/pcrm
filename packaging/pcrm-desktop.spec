@@ -2,7 +2,7 @@ Name:           pcrm-desktop
 Version:        1.0.0
 Release:        8%{?dist}
 Summary:        Personal CRM web app for the computer, synced with the phone
-License:        LicenseRef-Proprietary AND Apache-2.0
+License:        GPL-3.0-or-later AND Apache-2.0
 BuildArch:      noarch
 
 Source0:        pcrm_desktop.py
