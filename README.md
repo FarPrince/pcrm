@@ -1,17 +1,48 @@
-# PCRM: personal CRM for the Galaxy S25+
+<h1 align="center">PCRM</h1>
 
-A sideloaded Android app plus a small web app for this computer. It stores who you were in
-contact with, when, and on which channel. Message text is never read or stored.
+<p align="center">
+  <b>A personal CRM for your phone.</b><br>
+  It remembers who you were in contact with, when, and on which channel, and nudges you to reach out. Message text is never read or stored.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Android-Kotlin%20%2B%20Compose-3ddc84" alt="Android, Kotlin and Compose">
+  <img src="https://img.shields.io/badge/design-Material%203%20Expressive-6750a4" alt="Material 3 Expressive">
+</p>
+
+<!-- TODO screenshots: docs/images/home.png, pending.png, widgets.png (from the emulator, with made-up contacts) -->
+
+A sideloaded Android app (built and tested for a Galaxy S25+) plus a small web app for your computer.
+
+## Features
+
+- **Tiers and queues.** Sort people into tiers with a cadence (daily to yearly, or custom). Who to contact next comes from the newest contact.
+- **Automatic logging.** Calls and SMS from the phone's logs, and WhatsApp and Instagram messages and calls from their notifications.
+- **Pending.** Birthdays and dates, call-back and text-back reminders, and "Did it happen?" for plans. Swipe to finish or snooze.
+- **Plans and calendar.** Plan a call or hangout, sync it with your calendar and pick up your own events.
+- **Four home-screen widgets:** Reach out, Pending, Tier queue and Quick log.
+- **Sync with your computer** through a Syncthing folder, or through a private GitHub repository with end-to-end encryption.
+- **Private.** An encrypted database and an app lock. Detection and matching run on the phone, and sync data is encrypted before it leaves a device.
+
+## What's in the repo
 
 | Folder | What it is |
 |---|---|
 | `android/` | The phone app (Kotlin, Jetpack Compose, Material 3 Expressive) |
-| `desktop/` | The computer side: `pcrm_desktop.py` and its page, no packages needed, plus `pcrm_control.py` and `control/`, the on/off window in Qt Quick, built with material-3-expressive-qt (its `M3E` module is copied into `control/M3E`). The page follows Material 3 Expressive as described in material-3-expressive-qt: colour roles, the expressive corner scale, spring motion and state layers. Its colours are built from the desktop's accent colour (KDE's, or the settings portal's), and light or dark follows the system. Contact photos come from the phone as 96-pixel thumbnails (about 3 KB each) inside the same sync |
-| `spike/` | Throwaway test app that recorded how WhatsApp and Instagram notifications look on the phone, and checked which Gemini Nano models apps may use. Both were run on the S25+ (only basic speech-to-text was available, so the AI features were dropped) |
+| `desktop/` | The computer side: `pcrm_desktop.py` and its web page (no packages needed), plus `pcrm_control.py`, an on/off window in Qt Quick built with [material-3-expressive-qt](https://github.com/FarPrince/material-3-expressive-qt). Colours follow the desktop's accent colour. Contact photos come from the phone as small thumbnails inside the same sync. |
+| `spike/` | A throwaway test app that recorded how WhatsApp and Instagram notifications look, and checked which Gemini Nano models apps may use (only basic speech-to-text was available, so the AI features were dropped) |
 | `docs/feasibility.md` | The study and the accepted suggestions |
-| `packaging/` | The Fedora RPM: user service started at login, the PCRM window and its menu entry |
+| `packaging/` | The Fedora RPM: a user service started at login, the PCRM window and its menu entry |
 
-## What has and has not been checked
+## Quick start
+
+1. Download the newest `pcrm-v*.apk` from the repository's [Releases](https://github.com/FarPrince/pcrm/releases) page and install it with `adb install -r <file>` (USB debugging on, see below for the steps).
+2. Open PCRM, go to Settings, allow contacts, calls and SMS, and turn on notification access.
+
+Full steps, sync setup and the desktop app are below.
+
+<details>
+<summary><h2>What has and has not been checked</h2></summary>
 
 Checked on an Android 16 emulator: contact, call and SMS import, tiers and queue rotation, Pending
 including birthdays, the log sheet, all four widgets, the widget setup screen, the app lock, the
@@ -39,6 +70,8 @@ Not checked on the phone yet:
 - **Widget sizes on One UI's home screen grid.**
 - The desktop page's autosave and keyboard shortcuts were not tried in a browser; the server side is tested.
   Its look (light and dark, a grey and a vivid accent, a phone-width window) was checked with made-up data.
+
+</details>
 
 ## Install on the phone
 
@@ -69,7 +102,8 @@ signed with this computer's debug key, so either installs over the other and kee
 If the release build misbehaves where the debug build does not, R8 removed something used by name;
 add a `-keep` line to `android/app/proguard-rules.pro`.
 
-## Sync with this computer
+<details>
+<summary><h2>Sync with this computer</h2></summary>
 
 Syncthing stays a separate app; PCRM only reads and writes files in one folder.
 
@@ -95,7 +129,10 @@ a fresh install that is pointed at it gets tiers, notes and history back.
 The phone syncs when the app opens, about a second after any change, and when widgets refresh
 (roughly every half hour). The files in the Syncthing folder are plain text and not encrypted.
 
-## Sync through GitHub (optional, encrypted)
+</details>
+
+<details>
+<summary><h2>Sync through GitHub (optional, encrypted)</h2></summary>
 
 This works without Syncthing and when the phone is away from home. It can run next to the folder
 sync or instead of it. Every change is encrypted with a passphrase before it leaves a device, so
@@ -151,7 +188,10 @@ What the desktop can change: tiers, a person's tier and own cadence, Instagram u
 snooze, dismiss) and account matching. Press `?` on the page for its keyboard shortcuts. Names, numbers,
 birthdays and dates come from the phone's contacts and are read-only there.
 
-## Widgets
+</details>
+
+<details>
+<summary><h2>Widgets</h2></summary>
 
 Long-press the home screen > Widgets > PCRM. All four resize.
 
@@ -162,7 +202,10 @@ Long-press the home screen > Widgets > PCRM. All four resize.
 
 Reach out and Tier queue have a setup screen, reachable again from the widget's edit button.
 
-## Behaviour worth knowing
+</details>
+
+<details>
+<summary><h2>Behaviour worth knowing</h2></summary>
 
 - **What counts as contacting someone**: a connected outgoing call, a call from them that you answered,
   a sent SMS, opening a WhatsApp or Instagram chat from PCRM (with Undo), or a manual log. It moves the
@@ -230,7 +273,10 @@ Reach out and Tier queue have a setup screen, reachable again from the widget's 
 - **Search** on People and on the desktop also looks in notes, "next time" and Instagram names, and
   shows the line that matched.
 
-## Plans and the calendar
+</details>
+
+<details>
+<summary><h2>Plans and the calendar</h2></summary>
 
 On a contact's page: **Plan a call** or **Plan a hangout**, with a date and time. While a plan is open
 the person is held out of Reach out. After the planned time, Pending asks **Did it happen?** for two
@@ -267,7 +313,10 @@ Review to remove a wrong entry. Both can be turned off in Settings > Notificatio
 This uses the phone's own calendar store (Google Calendar's events, through its sync on the
 phone); PCRM makes no network calls for it. It reads only event titles, descriptions, times and guest emails.
 
-## Tests
+</details>
+
+<details>
+<summary><h2>Tests</h2></summary>
 
 ```bash
 cd ~/Downloads/pcrm/android && ./gradlew testDebugUnitTest
@@ -277,7 +326,10 @@ cd ~/Downloads/pcrm/android && ./gradlew testDebugUnitTest
 cd ~/Downloads/pcrm/desktop && python3 test_desktop.py
 ```
 
-## The emulator
+</details>
+
+<details>
+<summary><h2>The emulator</h2></summary>
 
 An Android 16 emulator (AVD `pcrm`) was used for testing and has since been removed. To set it up
 again, install the emulator and an Android 16 x86_64 system image with `sdkmanager`, create an AVD, and
@@ -286,3 +338,5 @@ start it in the one graphics mode that works on this machine (the default crashe
 ```bash
 ~/Android/Sdk/emulator/emulator -avd pcrm -gpu swangle_indirect
 ```
+
+</details>
