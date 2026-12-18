@@ -340,3 +340,7 @@ start it in the one graphics mode that works on this machine (the default crashe
 ```
 
 </details>
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).
