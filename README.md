@@ -10,7 +10,13 @@
   <img src="https://img.shields.io/badge/design-Material%203%20Expressive-6750a4" alt="Material 3 Expressive">
 </p>
 
-<!-- TODO screenshots: docs/images/home.png, pending.png, widgets.png (from the emulator, with made-up contacts) -->
+<p align="center">
+  <img src="docs/images/home.png" width="230" alt="PCRM's Home screen: a missed call to call back and a birthday coming up">
+  <img src="docs/images/tiers.png" width="230" alt="The Tiers screen: people sorted into Inner circle, Friends, Family and Colleagues, with days since you last spoke">
+  <img src="docs/images/recent.png" width="230" alt="The Recent screen: calls and messages grouped by day, newest first">
+</p>
+
+<!-- TODO screenshots of the Pending list and the four home-screen widgets: docs/images/pending.png, widgets.png -->
 
 A sideloaded Android app (built and tested for a Galaxy S25+) plus a small web app for your computer.
 
