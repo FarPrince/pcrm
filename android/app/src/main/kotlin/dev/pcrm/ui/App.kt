@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Home
@@ -87,6 +88,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
@@ -238,7 +240,7 @@ fun PcrmRoot(vm: AppViewModel) {
         // Above the tab bar and the pills over it on Home, and above the floating toolbar on a contact's page.
         val lift by androidx.compose.animation.core.animateDpAsState(
             when (vm.stack.last()) {
-                Screen.Home -> 160.dp
+                Screen.Home -> 96.dp
                 is Screen.Contact -> 96.dp
                 else -> 16.dp
             },
@@ -278,46 +280,57 @@ private val dests = listOf(
     Dest("People", Icons.Filled.People, Icons.Outlined.People),
 )
 
-/** Room the floating tab bar takes at the bottom: its height and the gap under it. */
-private val NavClearance = 80.dp
+/** The docked tab bar sits under the content panel, so nothing floats over the list any more. */
+private val NavClearance = 0.dp
 
 /**
- * The tabs as a floating pill centred at the bottom, as in M3 Expressive: the tab you are on is a filled pill
- * with its name, the others just their icons, and the filled pill slides and grows as you switch.
+ * The tabs as a bar docked at the bottom, as in the Claude app: icons only, the tab you are on in a rounded chip.
+ * Tap a tab, or drag a finger along the bar to move between them.
  */
 @Composable
-private fun FloatingTabs(tab: Int, badge: Int, go: (Int) -> Unit, modifier: Modifier = Modifier) {
+private fun DockedTabs(tab: Int, badge: Int, go: (Int) -> Unit, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
-    Surface(shape = CircleShape, color = c.surfaceContainerHighest, shadowElevation = 3.dp, modifier = modifier) {
-        Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            dests.forEachIndexed { i, d ->
-                val selected = tab == i
-                val bg by androidx.compose.animation.animateColorAsState(if (selected) c.secondaryContainer else Color.Transparent, motion.defaultEffectsSpec(), label = "tabBg")
-                Surface(
-                    onClick = { go(i) }, shape = CircleShape, color = bg,
-                    contentColor = if (selected) c.onSecondaryContainer else c.onSurfaceVariant,
-                    modifier = Modifier.semantics { this.selected = selected; role = Role.Tab },
-                ) {
-                    Row(
-                        // Sized around the padding, since resizing clips to its bounds and the count pokes past the icon.
-                        Modifier
-                            .animateContentSize(motion.defaultSpatialSpec())
-                            .height(48.dp)
-                            .padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        // The count overlaps the icon's corner but stays inside the pill, which clips anything past its edge.
-                        Box {
-                            Icon(if (selected) d.selected else d.unselected, contentDescription = if (selected) null else d.title)
-                            if (i == 0 && badge > 0) Badge(Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-4).dp)) {
-                                Text(if (badge > 99) "99+" else badge.toString())
-                            }
-                        }
-                        if (selected) {
-                            Spacer(Modifier.width(8.dp))
-                            Text(d.title, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                        }
+    var width by remember { mutableStateOf(1) }
+    val current by rememberUpdatedState(tab)
+    val goTo by rememberUpdatedState(go)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .height(70.dp)
+            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .onSizeChanged { width = maxOf(it.width, 1) }
+            .pointerInput(Unit) {
+                detectDragGestures { change, _ ->
+                    val i = (change.position.x / width * dests.size).toInt().coerceIn(0, dests.size - 1)
+                    if (i != current) goTo(i)
+                }
+            },
+        horizontalArrangement = Arrangement.SpaceAround,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        dests.forEachIndexed { i, d ->
+            val selected = tab == i
+            val bg by androidx.compose.animation.animateColorAsState(if (selected) c.surfaceContainerHigh else Color.Transparent, motion.defaultEffectsSpec(), label = "tabBg")
+            Box(
+                Modifier
+                    .weight(1f)
+                    .widthIn(max = 80.dp)
+                    .height(50.dp)
+                    .clip(CircleShape)
+                    .background(bg)
+                    .clickable(role = Role.Tab) { go(i) }
+                    .semantics { this.selected = selected },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box {
+                    Icon(
+                        if (selected) d.selected else d.unselected, contentDescription = d.title,
+                        tint = if (selected) c.onSurface else c.onSurfaceVariant,
+                    )
+                    if (i == 0 && badge > 0) Badge(Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-4).dp)) {
+                        Text(if (badge > 99) "99+" else badge.toString())
                     }
                 }
             }
@@ -385,10 +398,9 @@ private fun HomeScreen(vm: AppViewModel) {
                     }
                 },
                 scrollBehavior = bar,
-                // One flat colour whether scrolled or not, like the rest of the page, with no edge under the bar.
-                colors = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surface),
             )
         },
+        bottomBar = { DockedTabs(vm.tab, pending.size, ::go) },
     ) { pad ->
         // Pull down to read the phone's logs again, with the expressive loading indicator.
         val pull = rememberPullToRefreshState()
@@ -401,12 +413,17 @@ private fun HomeScreen(vm: AppViewModel) {
             modifier = Modifier
                 .padding(pad)
                 .consumeWindowInsets(pad)
+                .padding(horizontal = 6.dp)
+                .padding(bottom = 4.dp)
                 .fillMaxSize()
+                .clip(RoundedCornerShape(30.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(30.dp))
                 .then(if (short) Modifier.nestedScroll(tuck) else Modifier),
         ) {
           // The tabs float as one pill over the bottom of the page, and the tab buttons sit above it. While the tabs
           // are tucked away there is nothing to clear, so a menu left open drops to the bottom with them.
-          CompositionLocalProvider(LocalNavClearance provides if (tucked) 0.dp else NavClearance, LocalTucked provides tucked) {
+          CompositionLocalProvider(LocalNavClearance provides NavClearance, LocalTucked provides tucked) {
             // Fade through between tabs: the old one sinks away quickly, the new one rises in.
             AnimatedContent(
                 targetState = vm.tab,
@@ -426,7 +443,6 @@ private fun HomeScreen(vm: AppViewModel) {
                 }
             }
           }
-            androidx.compose.animation.AnimatedVisibility(!tucked, Modifier.align(Alignment.BottomCenter), enter = floatUpIn(), exit = sinkDownOut()) { FloatingTabs(vm.tab, pending.size, ::go, Modifier.padding(bottom = 16.dp)) }
         }
     }
     if (planPick) PersonPickerDialog("Plan with", people, tiers, waiting = vm.waitingIds(), onPick = { planFor = it; planPick = false }, onDismiss = { planPick = false })

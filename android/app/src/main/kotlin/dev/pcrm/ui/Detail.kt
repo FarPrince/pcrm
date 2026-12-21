@@ -22,6 +22,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -119,7 +120,20 @@ fun SubScreen(
                 navigationIcon = back, actions = actions, scrollBehavior = bar, colors = flatBar,
             )
         },
-        content = content,
+        content = { pad ->
+            // The page sits in the same rounded panel as Home, under the bar.
+            Box(
+                Modifier
+                    .padding(pad)
+                    .consumeWindowInsets(pad)
+                    .padding(horizontal = 6.dp)
+                    .padding(bottom = 4.dp)
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(30.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(30.dp)),
+            ) { content(PaddingValues()) }
+        },
     )
 }
 
