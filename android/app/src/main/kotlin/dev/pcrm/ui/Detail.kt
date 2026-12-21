@@ -227,7 +227,7 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
     val person = people.firstOrNull { it.id == id }
     var tierDialog by remember { mutableStateOf(false) }
     var cadenceDialog by remember { mutableStateOf(false) }
-    val scroll = rememberScrollState()
+    val scroll = vm.contactScroll(id)
     val density = androidx.compose.ui.platform.LocalDensity.current
     // The name moves up into the bar as the big header scrolls away.
     val headerPx = with(density) { 72.dp.toPx() }
@@ -1111,7 +1111,7 @@ fun AssignScreen(vm: AppViewModel) {
                     return swipeOn(vm, ctx, a, SwipeTarget(p.id, p, sorting = true, suggested = suggested, picked = picked), label = t?.name ?: a.short)
                 }
                 val (r, l) = vm.swipes(dev.pcrm.SwipeSpot.SORT)
-                SwipeRow(i, shown.size, start = swipe(r, vm.settings.sortTier.first.value), end = swipe(l, vm.settings.sortTier.second.value), modifier = Modifier.animateItem(), distance = vm.settings.swipeDistance.value.fraction) { SegRow(
+                SwipeRow(i, shown.size, start = swipe(r, vm.settings.sortTier.first.value), end = swipe(l, vm.settings.sortTier.second.value), modifier = Modifier.animateItem(), distance = vm.settings.swipeDistance.value.fraction, id = p.id) { SegRow(
                     index = i, count = shown.size, onClick = { vm.open(Screen.Contact(p.id)) },
                     leading = { Avatar(p.name, null, photo = p.photoUri) }, headline = p.name,
                     supporting = (if (last > 0) "In touch ${age(last, now)} ago" else "No calls or messages seen") +

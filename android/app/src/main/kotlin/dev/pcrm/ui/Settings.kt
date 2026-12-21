@@ -86,7 +86,7 @@ fun SettingsScreen(vm: AppViewModel) {
         Column(
             Modifier
                 .padding(pad)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(vm.settingsScroll)
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp),
         ) {

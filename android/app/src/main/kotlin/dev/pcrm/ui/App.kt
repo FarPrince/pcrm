@@ -333,7 +333,7 @@ private fun HomeScreen(vm: AppViewModel) {
     val people by vm.people.collectAsState()
     val tiers by vm.tiers.collectAsState()
     // One scroll position per tab, kept while you are on another tab; tapping the tab you are on scrolls to the top.
-    val lists = List(dests.size) { rememberLazyListState() }
+    val lists = vm.homeLists
     val scope = rememberCoroutineScope()
     // In a short window, as in split screen, the bar stays one small row so the tab keeps the room.
     val short = shortWindow()
@@ -680,6 +680,7 @@ private fun RecentTab(vm: AppViewModel, list: LazyListState) {
                     index = i, count = list.size, modifier = Modifier.animateItem(), distance = vm.settings.swipeDistance.value.fraction,
                     start = null,
                     end = if (pick.choosing || ids == null) null else Swipe("Remove", Icons.Default.Delete, leaves = true, tone = SwipeTone.REMOVE) { vm.removeEntries(ids) },
+                    id = r.id,
                 ) { SegRow(
                     index = i, count = list.size,
                     onClick = { if (r.personId != null) vm.open(Screen.Contact(r.personId, from = "r${r.id}")) else vm.open(Screen.Match) },
@@ -1116,7 +1117,7 @@ private fun PlannedSection(vm: AppViewModel, now: Long) {
             val (r, l) = vm.swipes(dev.pcrm.SwipeSpot.PLANNED)
             val pick = vm.homeChosen.pick(planKey(plan))
             SwipeRow(
-                index = i, count = planned.size, distance = vm.settings.swipeDistance.value.fraction,
+                index = i, count = planned.size, distance = vm.settings.swipeDistance.value.fraction, id = planKey(plan),
                 start = if (pick.choosing) null else planSwipe(vm, ctx, r, plan, ask = false), end = if (pick.choosing) null else planSwipe(vm, ctx, l, plan, ask = false),
             ) { SegRow(
                 index = i, count = planned.size, onClick = { vm.open(Screen.Contact(plan.personId)) }, pick = pick,
@@ -1142,7 +1143,7 @@ private fun PendingRow(vm: AppViewModel, item: PendingItem, i: Int, count: Int, 
     if (plan != null) {
         val (askR, askL) = vm.swipes(dev.pcrm.SwipeSpot.ASK)
         return SwipeRow(
-        index = i, count = count, modifier = modifier, distance = vm.settings.swipeDistance.value.fraction,
+        index = i, count = count, modifier = modifier, distance = vm.settings.swipeDistance.value.fraction, id = planKey(plan),
         start = if (choosing) null else planSwipe(vm, ctx, askR, plan, ask = true),
         end = if (choosing) null else planSwipe(vm, ctx, askL, plan, ask = true),
     ) {
@@ -1172,7 +1173,7 @@ private fun PendingRow(vm: AppViewModel, item: PendingItem, i: Int, count: Int, 
     val number = numbers[item.person.id]
     val (r, l) = vm.swipes(dev.pcrm.SwipeSpot.of(item.kind))
     SwipeRow(
-        index = i, count = count, modifier = modifier, distance = vm.settings.swipeDistance.value.fraction,
+        index = i, count = count, modifier = modifier, distance = vm.settings.swipeDistance.value.fraction, id = pendingKey(item),
         // What each way does is set in Settings, for each kind of row.
         start = if (choosing) null else swipeFor(vm, ctx, r, item, number),
         end = if (choosing) null else swipeFor(vm, ctx, l, item, number),
@@ -1373,11 +1374,12 @@ private fun SwipeIcon(s: Swipe, modifier: Modifier = Modifier, tint: Color = Loc
  * that distance decides: letting go short of it springs back, however fast the flick.
  */
 @Composable
-internal fun SwipeRow(index: Int, count: Int, start: Swipe?, end: Swipe?, modifier: Modifier = Modifier, distance: Float = 0.35f, content: @Composable () -> Unit) {
+internal fun SwipeRow(index: Int, count: Int, start: Swipe?, end: Swipe?, modifier: Modifier = Modifier, distance: Float = 0.35f, id: Any? = null, content: @Composable () -> Unit) {
     val haptic = LocalHapticFeedback.current
     val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     var width by remember { mutableFloatStateOf(0f) }
-    var dx by remember { mutableFloatStateOf(0f) }
+    // Keyed on the row's identity, so a row that takes over this slot when another one leaves starts at rest.
+    var dx by remember(id) { mutableFloatStateOf(0f) }
     val fromStart = dx > 0f
     val s = if (fromStart) start else if (dx < 0f) end else null
     val armed = s != null && width > 0f && kotlin.math.abs(dx) >= width * distance
@@ -1474,6 +1476,10 @@ internal fun SwipeRow(index: Int, count: Int, start: Swipe?, end: Swipe?, modifi
                             move(if (dx > 0f) width else -width)
                             haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                             swipe.action()
+                            // If the row is still here a moment later it did not leave after all; bring it back
+                            // rather than leave it hidden off to the side.
+                            kotlinx.coroutines.delay(1000)
+                            move(0f)
                         } else {
                             haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                             swipe.action()
@@ -1606,7 +1612,7 @@ private fun PeopleTab(vm: AppViewModel, q: String, onQ: (String) -> Unit, list: 
                 // Rows slide into place as you type, without fading in and out on every keystroke.
                 SwipeRow(
                     i, group.size, start = swipe(swipeR), end = swipe(swipeL), distance = vm.settings.swipeDistance.value.fraction,
-                    modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
+                    modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null), id = p.id,
                 ) { SegRow(
                     index = i, count = group.size,
                     onClick = { vm.open(Screen.Contact(p.id)) }, pick = pick,
