@@ -101,7 +101,7 @@ fun SubScreen(
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val back: @Composable () -> Unit = {
-        IconButton(onClick = { onBack?.invoke() ?: vm.back() }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+        BarButton(onClick = { onBack?.invoke() ?: vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
     }
     // Flat when scrolled, as on Home.
     val flatBar = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surface)
@@ -246,7 +246,7 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
 
     SubScreen(vm, person?.name ?: "Contact", small = true, titleAlpha = { (scroll.value / headerPx).coerceIn(0f, 1f) }, actions = {
         if (person?.lookupKey != null) {
-            IconButton(shapes = IconButtonDefaults.shapes(), onClick = {
+            BarButton(onClick = {
                 val uri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_LOOKUP_URI, person.lookupKey)
                 runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
             }) { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open in Contacts") }
@@ -279,7 +279,7 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                 .imePadding()
                 .verticalScroll(scroll)
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 96.dp),
+                .padding(top = 16.dp, bottom = 96.dp),
         ) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Avatar(person.name, tier?.color, 104.dp, photo = person.photoUri, modifier = Modifier.sharedAvatar(from))

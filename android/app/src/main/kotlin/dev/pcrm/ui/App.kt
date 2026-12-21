@@ -404,10 +404,10 @@ private fun HomeScreen(vm: AppViewModel) {
                             vm.recentFilter, { vm.recentFilter = it },
                         )
                         2 -> if (vm.tiersReordering) {
-                            IconButton(onClick = { vm.tiersReordering = false }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Default.Check, contentDescription = "Done") }
+                            BarButton(onClick = { vm.tiersReordering = false }) { Icon(Icons.Default.Check, contentDescription = "Done") }
                         } else {
-                            if (tiers.size > 1) IconButton(onClick = { vm.tiersReordering = true }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Default.Reorder, contentDescription = "Reorder") }
-                            IconButton(onClick = { vm.newTier() }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Default.Add, contentDescription = "New tier") }
+                            if (tiers.size > 1) BarButton(onClick = { vm.tiersReordering = true }) { Icon(Icons.Default.Reorder, contentDescription = "Reorder") }
+                            BarButton(onClick = { vm.newTier() }) { Icon(Icons.Default.Add, contentDescription = "New tier") }
                         }
                         3 -> {
                             val labels = listOf("All tiers") + tiers.map { it.name } + listOf("No tier", "Skipped")
@@ -428,7 +428,7 @@ private fun HomeScreen(vm: AppViewModel) {
                             )
                         }
                     }
-                    IconButton(onClick = { vm.open(Screen.Settings) }, shapes = IconButtonDefaults.shapes()) {
+                    BarButton(onClick = { vm.open(Screen.Settings) }) {
                         Icon(Icons.Outlined.Settings, contentDescription = "Settings")
                     }
                 },
@@ -488,7 +488,7 @@ private fun HomeScreen(vm: AppViewModel) {
 private fun HeaderMenu(icon: ImageVector, description: String, choices: List<PillChoice>, selected: Int, onSelect: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }, shapes = IconButtonDefaults.shapes()) { Icon(icon, contentDescription = description) }
+        BarButton(onClick = { open = true }) { Icon(icon, contentDescription = description) }
         MorphMenu(open, { open = false }) {
             choices.forEachIndexed { i, ch ->
                 MenuItem(
@@ -567,7 +567,7 @@ private fun HomeTab(vm: AppViewModel, pending: List<PendingItem>, loaded: Boolea
     // The carousel is a shortcut: everyone in it is still in their section below. Long-press a card for what a swipe does.
 
     Box(Modifier.fillMaxSize()) {
-    LazyColumn(state = list, contentPadding = PillTabPadding) {
+    LazyColumn(state = list, contentPadding = TopPillTabPadding) {
         if (soon.isNotEmpty()) {
             item(key = "soonhead") {
                 Text("Due soon", style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
@@ -581,7 +581,7 @@ private fun HomeTab(vm: AppViewModel, pending: List<PendingItem>, loaded: Boolea
     val choosing = vm.homeChosen.active
     val short = shortWindow()
     TabPills(list, visible = !choosing) { scrolled ->
-        PillSlot(true) { Pill(Icons.Default.Notifications, "Remind me", { vm.nudgeTarget = dev.pcrm.NudgeTarget(null) }) }
+        PillSlot(true) { Pill(Icons.Default.Notifications, "Remind me", { vm.nudgeTarget = dev.pcrm.NudgeTarget(null) }, expanded = scrolled && !short) }
         PillSlot(true) { Pill(Icons.AutoMirrored.Filled.Reply, "I need to reply", { vm.logTarget = LogTarget(null, toReply = true) }) }
         PillSlot(true) { Pill(Icons.Default.DateRange, "Plan a call or hangout", onPlan) }
         PillSlot(true) { Pill(Icons.Default.Edit, "Log", { vm.logTarget = LogTarget(null) }, primary = true, expanded = !scrolled) }
@@ -670,8 +670,12 @@ private fun ChoosingToolbar(
 /** Where every tab's list starts and ends: the same start under the bar, and room at the bottom for the pills. */
 private val TabPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = ListEnd)
 
+/** For lists that start with an item rather than a pinned header, so they sit as far from the bar as the A under People. */
+private val TopTabPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = ListEnd)
+
 /** For the tabs with buttons floating over the bottom (Home, People): room for one row of them. */
 private val PillTabPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp)
+private val TopPillTabPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp)
 
 /** Recent: everyone's calls and messages, newest first, a run of messages with someone as one entry. */
 @Composable
@@ -935,7 +939,7 @@ private fun TiersTab(vm: AppViewModel, list: LazyListState) {
         label = "reorder",
     ) { r ->
         if (r) ReorderTiers(vm, tiers, byTier, reorderList)
-        else LazyColumn(state = list, contentPadding = TabPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        else LazyColumn(state = list, contentPadding = TopTabPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // First, like Recent's accounts to match: the one thing here that needs doing.
             if (untiered > 0) item(key = "untiered") {
                 ActionCard(
