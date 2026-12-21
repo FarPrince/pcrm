@@ -10,3 +10,5 @@ __pycache__/
 *.aab
 *.keystore
 *.jks
+# The release signing key is committed on purpose.
+!android/release.keystore

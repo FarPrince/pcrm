@@ -18,7 +18,7 @@ android {
 
     signingConfigs {
         // android/release.keystore keeps updates installing over the app already on the phone.
-        // Without it (it is not in git), the build falls back to this computer's debug key.
+        // Without it, the build falls back to this computer's debug key.
         val keystore = rootProject.file("release.keystore")
         if (keystore.exists()) create("release") {
             storeFile = keystore
