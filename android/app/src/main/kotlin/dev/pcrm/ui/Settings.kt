@@ -82,7 +82,11 @@ fun SettingsScreen(vm: AppViewModel) {
     )
     val listenerOn = Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners")?.contains(ctx.packageName) == true
 
-    SubScreen(vm, "Settings") { pad ->
+    // Settings is a short list of groups; each opens its own page, and back returns to the list.
+    var page by rememberSaveable { mutableStateOf<String?>(null) }
+    androidx.activity.compose.BackHandler(enabled = page != null) { page = null }
+    LaunchedEffect(page) { vm.settingsScroll.scrollTo(0) }
+    SubScreen(vm, settingsPages.firstOrNull { it.id == page }?.title ?: "Settings", onBack = if (page != null) ({ page = null }) else null) { pad ->
         Column(
             Modifier
                 .padding(pad)
@@ -90,7 +94,17 @@ fun SettingsScreen(vm: AppViewModel) {
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp),
         ) {
-            key(tick, asked) {
+            if (page == null) {
+                settingsPages.forEachIndexed { i, pg ->
+                    SegRow(
+                        index = i, count = settingsPages.size, onClick = { page = pg.id },
+                        leading = { Icon(pg.icon, contentDescription = null) },
+                        headline = pg.title, supporting = pg.about, supportingLines = 2,
+                        trailing = { Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                    )
+                }
+            }
+            if (page == "access") key(tick, asked) {
                 // Once everything is allowed there is nothing to do here, so it folds into one line.
                 val rows = perms.map { (title, why, perm) -> Triple(title, why, granted(perm)) } +
                     Triple("Notification access", "Incoming WhatsApp and Instagram", listenerOn) +
@@ -129,6 +143,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 )
             }
 
+            if (page == "alerts") {
             SectionTitle("Detection")
             SegRow(supportingLines = Int.MAX_VALUE,
                 index = 0, count = 1, headline = "Detect messages",
@@ -137,6 +152,8 @@ fun SettingsScreen(vm: AppViewModel) {
                 trailing = { HapticSwitch(checked = vm.settings.detectMessages.value, onCheckedChange = { vm.settings.detectMessages.value = it }) },
             )
 
+            }
+            if (page == "home") {
             SectionTitle("Home")
             SegRow(supportingLines = Int.MAX_VALUE, 
                 index = 0, count = 1, headline = "Only people in a tier",
@@ -155,6 +172,8 @@ fun SettingsScreen(vm: AppViewModel) {
                 },
             )
 
+            }
+            if (page == "alerts") {
             key(tick, asked) {
                 SectionTitle("Reminders")
                 val canNotify = granted(Manifest.permission.POST_NOTIFICATIONS)
@@ -183,6 +202,8 @@ fun SettingsScreen(vm: AppViewModel) {
                 Footnote("One notification at 8 with each part that is on. Turn all three off for none.")
             }
 
+            }
+            if (page == "look") {
             SectionTitle("Appearance")
             SegRow(supportingLines = Int.MAX_VALUE, 
                 index = 0, count = 1, headline = "Pure black in dark mode",
@@ -190,6 +211,8 @@ fun SettingsScreen(vm: AppViewModel) {
                 trailing = { HapticSwitch(checked = vm.settings.pureBlack.value, onCheckedChange = { vm.settings.pureBlack.value = it }) },
             )
 
+            }
+            if (page == "access") {
             SectionTitle("Protection")
             SegRow(supportingLines = Int.MAX_VALUE, 
                 index = 0, count = 1, headline = "Lock the app",
@@ -197,6 +220,8 @@ fun SettingsScreen(vm: AppViewModel) {
                 trailing = { HapticSwitch(checked = vm.settings.lock.value, onCheckedChange = { vm.settings.lock.value = it }) },
             )
 
+            }
+            if (page == "calendar") {
             key(tick, asked, vm.calendarTick) {
                 SectionTitle("Calendar")
                 val cal = vm.repo.calendar
@@ -243,6 +268,8 @@ fun SettingsScreen(vm: AppViewModel) {
                 )
             }
 
+            }
+            if (page == "data") {
             SectionTitle("Data")
             SegRow(supportingLines = Int.MAX_VALUE, 
                 index = 0, count = 2, headline = "${people.size} people",
@@ -255,6 +282,8 @@ fun SettingsScreen(vm: AppViewModel) {
                 headline = "Match accounts", supporting = "WhatsApp and Instagram senders",
             )
 
+            }
+            if (page == "sync") {
             SectionTitle("Sync with your computer")
             if (sync.folder == null) {
                 SegRow(supportingLines = Int.MAX_VALUE, 
@@ -326,6 +355,8 @@ fun SettingsScreen(vm: AppViewModel) {
             }
             if (setup) GitHubDialog(vm, gh.repo.orEmpty()) { setup = false }
 
+            }
+            if (page == "data") {
             SectionTitle("Backup")
             SegRow(supportingLines = Int.MAX_VALUE, 
                 index = 0, count = 3, headline = "Back up everything",
@@ -354,12 +385,15 @@ fun SettingsScreen(vm: AppViewModel) {
                 trailing = { FilledTonalButton(onClick = { saveCsv.launch("pcrm-people.csv") }, shapes = ButtonDefaults.shapes()) { Text("CSV") } },
             )
 
+            }
+            if (page == "access") {
             SectionTitle("Privacy")
             Footnote(
                 "Only who, when and which channel are stored. Message text is never read or saved. " +
                     "The data stays on this phone, in an encrypted database, and in your sync folder if you set one up. " +
                     "Backups, exports and the sync folder are plain files. The app only connects to the internet for GitHub sync, if you turn that on, and what it uploads is encrypted.",
             )
+            }
         }
     }
 }
@@ -457,3 +491,16 @@ private fun Footnote(text: String) {
     )
 }
 
+
+private class SettingsPage(val id: String, val title: String, val about: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+
+/** The groups Settings opens into, in the order they are listed. */
+private val settingsPages = listOf(
+    SettingsPage("access", "Access and privacy", "What the app may read, the lock, and what it stores", androidx.compose.material.icons.Icons.Default.Lock),
+    SettingsPage("alerts", "Detection and reminders", "What is logged by itself, and the quiet reminders", androidx.compose.material.icons.Icons.Default.Notifications),
+    SettingsPage("home", "Home and swipes", "Who shows on Home, what each swipe does", androidx.compose.material.icons.Icons.Default.Home),
+    SettingsPage("look", "Appearance", "Dark mode and black themes", androidx.compose.material.icons.Icons.Default.Palette),
+    SettingsPage("calendar", "Calendar", "Plans in your calendar, and events picked up", androidx.compose.material.icons.Icons.Default.DateRange),
+    SettingsPage("sync", "Sync", "Syncthing and GitHub", androidx.compose.material.icons.Icons.Default.Sync),
+    SettingsPage("data", "Data and backup", "Read the phone's logs, match accounts, back up and export", androidx.compose.material.icons.Icons.Default.Storage),
+)

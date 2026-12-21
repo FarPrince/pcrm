@@ -393,6 +393,41 @@ private fun HomeScreen(vm: AppViewModel) {
                     )
                 },
                 actions = {
+                    when (vm.tab) {
+                        1 -> HeaderMenu(
+                            Icons.Default.FilterList, "Source: ${recentFilters[vm.recentFilter.coerceIn(0, recentFilters.lastIndex)].first}",
+                            recentFilters.mapIndexed { i, (label, ch) ->
+                                PillChoice(if (i == 0) "All sources" else label) {
+                                    if (ch != null) ChannelIcon(ch, Modifier.size(22.dp)) else Icon(Icons.Default.AllInclusive, null)
+                                }
+                            },
+                            vm.recentFilter, { vm.recentFilter = it },
+                        )
+                        2 -> if (vm.tiersReordering) {
+                            IconButton(onClick = { vm.tiersReordering = false }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Default.Check, contentDescription = "Done") }
+                        } else {
+                            if (tiers.size > 1) IconButton(onClick = { vm.tiersReordering = true }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Default.Reorder, contentDescription = "Reorder") }
+                            IconButton(onClick = { vm.newTier() }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Default.Add, contentDescription = "New tier") }
+                        }
+                        3 -> {
+                            val labels = listOf("All tiers") + tiers.map { it.name } + listOf("No tier", "Skipped")
+                            HeaderMenu(
+                                Icons.Default.FilterList, "Tier: ${labels[vm.peopleFilter.coerceIn(0, labels.lastIndex)]}",
+                                labels.mapIndexed { i, label ->
+                                    val t = tiers.getOrNull(i - 1)
+                                    PillChoice(label) {
+                                        when {
+                                            i == 0 -> Icon(Icons.Default.Layers, null)
+                                            t != null -> Box(Modifier.size(14.dp).clip(CircleShape).background(tierColors(t.color).second))
+                                            i == labels.lastIndex -> Icon(Icons.Default.PersonOff, null)
+                                            else -> Icon(Icons.Outlined.People, null)
+                                        }
+                                    }
+                                },
+                                vm.peopleFilter, { vm.peopleFilter = it },
+                            )
+                        }
+                    }
                     IconButton(onClick = { vm.open(Screen.Settings) }, shapes = IconButtonDefaults.shapes()) {
                         Icon(Icons.Outlined.Settings, contentDescription = "Settings")
                     }
@@ -450,6 +485,25 @@ private fun HomeScreen(vm: AppViewModel) {
         PlanDialog(p, PlanKind.CALL, onPlan = { k, at -> planFor = null; vm.plan(p, k, at) }, onDismiss = { planFor = null }, onUseEvent = { planFor = null; linkFor = p })
     }
     linkFor?.let { p -> LinkEventDialog(vm, p) { linkFor = null } }
+}
+
+/** A header button that opens a menu of [choices], the one in use marked. */
+@Composable
+private fun HeaderMenu(icon: ImageVector, description: String, choices: List<PillChoice>, selected: Int, onSelect: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, shapes = IconButtonDefaults.shapes()) { Icon(icon, contentDescription = description) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = RoundedCornerShape(Corner.lg)) {
+            choices.forEachIndexed { i, ch ->
+                DropdownMenuItem(
+                    text = { Text(ch.label) },
+                    leadingIcon = ch.icon?.let { icon -> { Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { icon() } } },
+                    trailingIcon = if (i == selected) ({ Icon(Icons.Default.Check, contentDescription = "In use", Modifier.size(20.dp)) }) else null,
+                    onClick = { open = false; onSelect(i) },
+                )
+            }
+        }
+    }
 }
 
 /** Words that cross-fade when they change, for the bar's title and subtitle as you switch tabs. */
@@ -531,10 +585,10 @@ private fun HomeTab(vm: AppViewModel, pending: List<PendingItem>, loaded: Boolea
     val choosing = vm.homeChosen.active
     val short = shortWindow()
     TabPills(list, visible = !choosing) { scrolled ->
-        PillSlot(true) { Pill(Icons.Default.Notifications, "Remind me", { vm.nudgeTarget = dev.pcrm.NudgeTarget(null) }, expanded = scrolled && !short) }
-        PillSlot(true) { Pill(Icons.AutoMirrored.Filled.Reply, "I need to reply", { vm.logTarget = LogTarget(null, toReply = true) }) }
-        PillSlot(true) { Pill(Icons.Default.DateRange, "Plan a call or hangout", onPlan) }
-        PillSlot(true) { Pill(Icons.Default.Edit, "Log contact", { vm.logTarget = LogTarget(null) }, primary = true, expanded = !scrolled) }
+        PillSlot(true) { Pill(Icons.Default.Notifications, "Remind me", { vm.nudgeTarget = dev.pcrm.NudgeTarget(null) }, small = true) }
+        PillSlot(true) { Pill(Icons.AutoMirrored.Filled.Reply, "I need to reply", { vm.logTarget = LogTarget(null, toReply = true) }, small = true) }
+        PillSlot(true) { Pill(Icons.Default.DateRange, "Plan a call or hangout", onPlan, small = true) }
+        PillSlot(true) { Pill(Icons.Default.Edit, "Log", { vm.logTarget = LogTarget(null) }, primary = true, expanded = !scrolled) }
     }
     HomeChoosing(vm, pending, Modifier.align(Alignment.BottomCenter))
     }
@@ -628,7 +682,7 @@ private fun RecentTab(vm: AppViewModel, list: LazyListState) {
     val people by vm.people.collectAsState()
     val tiers by vm.tiers.collectAsState()
     val now by vm.now.collectAsState()
-    var filter by rememberSaveable { mutableIntStateOf(0) }
+    val filter = vm.recentFilter.coerceIn(0, recentFilters.lastIndex)
 
     val unmatched = accounts.count { it.personId == null && !it.isGroup && !it.ignored }
     val channel = recentFilters[filter].second
@@ -654,7 +708,6 @@ private fun RecentTab(vm: AppViewModel, list: LazyListState) {
     LaunchedEffect(removable) { vm.recentChosen.retain(removable.keys) }
     BackHandler(enabled = choosing) { vm.recentChosen.clear() }
 
-    var sources by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
     LazyColumn(state = list, contentPadding = TabPadding) {
         if (unmatched > 0) {
@@ -714,18 +767,6 @@ private fun RecentTab(vm: AppViewModel, list: LazyListState) {
                 ) }
             }
         }
-    }
-    // The only button here, so it stays wide while you scroll.
-    TabPills(list, visible = !choosing, open = sources, onClose = { sources = false }) {
-        MenuPill(
-            Icons.Default.FilterList, if (filter == 0) "All sources" else recentFilters[filter].first,
-            recentFilters.mapIndexed { i, (label, ch) ->
-                PillChoice(if (i == 0) "All sources" else label) {
-                    if (ch != null) ChannelIcon(ch, Modifier.size(22.dp)) else Icon(Icons.Default.AllInclusive, null)
-                }
-            },
-            selected = filter, onSelect = { filter = it }, open = sources, onOpen = { sources = it }, expanded = true, primary = true,
-        )
     }
     RecentChoosing(vm, removable, Modifier.align(Alignment.BottomCenter))
     }
@@ -859,8 +900,8 @@ private fun TiersTab(vm: AppViewModel, list: LazyListState) {
     val now by vm.now.collectAsState()
     val byTier = remember(people) { people.groupBy { it.tierId } }
     val untiered = people.count { it.tierId == null && !it.skipped }
-    var reordering by rememberSaveable { mutableStateOf(false) }
-    BackHandler(enabled = reordering) { reordering = false }
+    val reordering = vm.tiersReordering
+    BackHandler(enabled = reordering) { vm.tiersReordering = false }
     val reorderList = rememberLazyListState()
     val motion = MaterialTheme.motionScheme
     val appear = motion.defaultEffectsSpec<Float>()
@@ -888,13 +929,6 @@ private fun TiersTab(vm: AppViewModel, list: LazyListState) {
                 TierCard(vm, tier, queueOrder(byTier[tier.id].orEmpty(), now), now, Modifier.animateItem())
             }
         }
-    }
-    // At the top New tier is the wide one; scrolled down Reorder widens instead. While reordering both step
-    // aside for a single Done.
-    TabPills(if (reordering) reorderList else list) { scrolled ->
-        PillSlot(!reordering && tiers.size > 1) { Pill(Icons.Default.Reorder, "Reorder", { reordering = true }, expanded = scrolled) }
-        PillSlot(!reordering) { Pill(Icons.Default.Add, "New tier", { vm.newTier() }, primary = true, expanded = !scrolled || tiers.size <= 1) }
-        PillSlot(reordering) { Pill(Icons.Default.Check, "Done", { reordering = false }, primary = true, expanded = true) }
     }
     }
 }
@@ -1606,7 +1640,7 @@ private fun PeopleTab(vm: AppViewModel, q: String, onQ: (String) -> Unit, list: 
     val people by vm.people.collectAsState()
     val tiers by vm.tiers.collectAsState()
     val now by vm.now.collectAsState()
-    var filter by rememberSaveable { mutableIntStateOf(0) }
+    val filter = vm.peopleFilter
     // Everyone in a tier, one per tier, then "No tier" and "Skipped".
     val labels = listOf("All tiers") + tiers.map { it.name } + listOf("No tier", "Skipped")
     val index = filter.coerceIn(0, labels.lastIndex)
@@ -1633,7 +1667,6 @@ private fun PeopleTab(vm: AppViewModel, q: String, onQ: (String) -> Unit, list: 
 
     // Search grows out of its button into a bar along the bottom; the tier filter grows into its menu.
     var searching by rememberSaveable { mutableStateOf(q.isNotEmpty()) }
-    var tierMenu by remember { mutableStateOf(false) }
     fun closeSearch() { onQ(""); searching = false }
     Box(Modifier.fillMaxSize()) {
     // While the keyboard is up, the last results stay above it.
@@ -1672,31 +1705,13 @@ private fun PeopleTab(vm: AppViewModel, q: String, onQ: (String) -> Unit, list: 
     }
     // At the top the tier filter is the wide one; scrolled down Search widens instead.
     TabPills(
-        list, visible = !choosing, open = searching || tierMenu, scrim = !searching,
-        onClose = { if (searching) closeSearch() else tierMenu = false },
+        list, visible = !choosing, open = searching, scrim = !searching,
+        onClose = { closeSearch() },
     ) { scrolled ->
-        PillSlot(!tierMenu, if (searching) Modifier.weight(1f) else Modifier) {
+        PillSlot(true, if (searching) Modifier.weight(1f) else Modifier) {
             SearchMorphPill(
                 searching, { if (it) searching = true else closeSearch() }, q, onQ,
-                "Search ${people.size} people", expanded = scrolled,
-            )
-        }
-        PillSlot(!searching) {
-            MenuPill(
-                Icons.Default.FilterList, labels[index],
-                labels.mapIndexed { i, label ->
-                    val t = tiers.getOrNull(i - 1)
-                    PillChoice(label) {
-                        when {
-                            i == 0 -> Icon(Icons.Default.Layers, null)
-                            t != null -> Box(Modifier.size(14.dp).clip(CircleShape).background(tierColors(t.color).second))
-                            i == labels.lastIndex -> Icon(Icons.Default.PersonOff, null)
-                            else -> Icon(Icons.Outlined.People, null)
-                        }
-                    }
-                },
-                selected = index, onSelect = { filter = it }, open = tierMenu, onOpen = { tierMenu = it },
-                expanded = !scrolled, primary = true,
+                "Search ${people.size} people", expanded = !scrolled,
             )
         }
     }

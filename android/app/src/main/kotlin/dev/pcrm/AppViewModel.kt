@@ -136,6 +136,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // Navigation and transient UI state
     val stack = mutableStateListOf<Screen>(Screen.Home)
     var tab by mutableIntStateOf(0)
+    /** Which source Recent shows, whether Tiers is being reordered, and which tier People shows: set from the header bar. */
+    var recentFilter by mutableIntStateOf(0)
+    var tiersReordering by mutableStateOf(false)
+    var peopleFilter by mutableIntStateOf(0)
     // Scroll positions live here rather than in the screens, which leave composition when you open another
     // one; going back then finds each page where you left it.
     val homeLists = List(4) { androidx.compose.foundation.lazy.LazyListState() }

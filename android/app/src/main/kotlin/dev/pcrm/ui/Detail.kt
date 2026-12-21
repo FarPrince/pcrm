@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -96,10 +97,11 @@ fun SubScreen(
     actions: @Composable RowScope.() -> Unit = {},
     small: Boolean = false,
     titleAlpha: () -> Float = { 1f },
+    onBack: (() -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val back: @Composable () -> Unit = {
-        IconButton(onClick = { vm.back() }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+        IconButton(onClick = { onBack?.invoke() ?: vm.back() }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
     }
     // Flat when scrolled, as on Home.
     val flatBar = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surface)
@@ -248,10 +250,10 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
 
     SubScreen(vm, person?.name ?: "Contact", small = true, titleAlpha = { (scroll.value / headerPx).coerceIn(0f, 1f) }, actions = {
         if (person?.lookupKey != null) {
-            TextButton(shapes = ButtonDefaults.shapes(), onClick = {
+            IconButton(shapes = IconButtonDefaults.shapes(), onClick = {
                 val uri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_LOOKUP_URI, person.lookupKey)
                 runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-            }) { Text("Open in Contacts") }
+            }) { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open in Contacts") }
         }
     }) { pad ->
         if (person == null) {

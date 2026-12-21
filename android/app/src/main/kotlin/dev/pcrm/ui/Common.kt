@@ -369,7 +369,7 @@ fun PinnedHeader(
     val haptic = LocalHapticFeedback.current
     val tint = if (urgent) c.error else c.primary
     Surface(
-        color = c.surface,
+        color = c.surfaceContainerLow,
         modifier = modifier
             .fillMaxWidth()
             .then(if (onToggle == null) Modifier else Modifier.clickable(onClickLabel = if (collapsed == true) "Show" else "Hide") {
@@ -1025,8 +1025,12 @@ fun PersonPickerDialog(
                     LazyColumn(
                         Modifier
                             .weight(1f)
-                            .imePadding(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
+                            .imePadding()
+                            .padding(horizontal = 6.dp)
+                            .padding(bottom = 4.dp)
+                            .clip(RoundedCornerShape(30.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 120.dp),
                     ) {
                         groups.forEach { (header, group) ->
                             if (header.isNotEmpty()) stickyHeader(key = "h$header") { PinnedHeader(header, if (header == "Waiting on you") group.size else null) }
@@ -1301,7 +1305,7 @@ fun AdaptiveTopAppBar(
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.statusBars)
             .heightIn(min = 64.dp)
-            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 2.dp),
+            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (navigationIcon != null) {
@@ -1313,7 +1317,7 @@ fun AdaptiveTopAppBar(
             if (subtitle != null) ProvideTextStyle(MaterialTheme.typography.labelMedium.copy(color = c.onSurfaceVariant)) { subtitle() }
         }
         Surface(shape = RoundedCornerShape(22.dp), color = c.surfaceContainerHigh, contentColor = c.onSurface) {
-            Row(verticalAlignment = Alignment.CenterVertically, content = actions)
+            Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, content = actions)
         }
     }
 }
