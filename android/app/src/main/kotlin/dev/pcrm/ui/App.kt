@@ -618,7 +618,7 @@ private fun HomeChoosing(vm: AppViewModel, pending: List<PendingItem>, modifier:
         Box {
             // Plans have a time of their own, so only the other rows snooze.
             IconButton(shapes = IconButtonDefaults.shapes(), enabled = chosen.isNotEmpty(), onClick = { snoozeMenu = true }) { Icon(Icons.Default.Snooze, contentDescription = "Snooze") }
-            MorphMenu(snoozeMenu, { snoozeMenu = false }) {
+            MorphMenu(snoozeMenu, { snoozeMenu = false }, above = true) {
                 snoozeOptions(System.currentTimeMillis()).forEach { (label, until) ->
                     MenuItem(text = { Text(label) }, onClick = { snoozeMenu = false; finish { items, _ -> vm.snoozeAll(items, until) } })
                 }
@@ -631,7 +631,7 @@ private fun HomeChoosing(vm: AppViewModel, pending: List<PendingItem>, modifier:
         Spacer(Modifier.width(4.dp))
         Box {
             Button(shapes = ButtonDefaults.shapes(), onClick = { logMenu = true }) { Text("Log contact") }
-            MorphMenu(logMenu, { logMenu = false }) {
+            MorphMenu(logMenu, { logMenu = false }, above = true) {
                 Text(
                     "Contacted them all just now, by", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),

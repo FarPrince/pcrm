@@ -792,16 +792,35 @@ fun Modifier.panel(): Modifier = composed {
 val ListEnd = 24.dp
 
 /**
- * The one menu the app uses: it opens from the button it hangs off, in the same rounded card as the filters, with
- * the choice in use marked. Fill it with [MenuChoice]s.
+ * The one menu the app uses, as the filters have: the card grows out of the button it hangs off, from the button's
+ * corner, and shrinks back into it. Place it inside the box that holds the button. [above] opens it upward, for a
+ * button at the bottom. Fill it with [MenuItem]s.
  */
 @Composable
-fun MorphMenu(expanded: Boolean, onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    DropdownMenu(
-        expanded = expanded, onDismissRequest = onDismiss, modifier = modifier,
-        shape = RoundedCornerShape(Corner.xl), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 0.dp, shadowElevation = 3.dp, content = content,
-    )
+fun MorphMenu(expanded: Boolean, onDismiss: () -> Unit, modifier: Modifier = Modifier, above: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    val motion = MaterialTheme.motionScheme
+    val state = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+    state.targetState = expanded
+    // Kept on screen until the shrinking has finished.
+    if (!state.currentState && !state.targetState) return
+    val origin = androidx.compose.ui.graphics.TransformOrigin(1f, if (above) 1f else 0f)
+    androidx.compose.ui.window.Popup(
+        alignment = if (above) Alignment.BottomEnd else Alignment.TopEnd,
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+    ) {
+        androidx.compose.animation.AnimatedVisibility(
+            visibleState = state,
+            enter = androidx.compose.animation.scaleIn(motion.defaultSpatialSpec(), initialScale = 0.3f, transformOrigin = origin) +
+                androidx.compose.animation.fadeIn(motion.defaultEffectsSpec()),
+            exit = androidx.compose.animation.scaleOut(motion.fastSpatialSpec(), targetScale = 0.3f, transformOrigin = origin) +
+                androidx.compose.animation.fadeOut(motion.fastEffectsSpec()),
+        ) {
+            Surface(shape = RoundedCornerShape(Corner.xl), color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp, modifier = modifier) {
+                Column(Modifier.widthIn(min = 200.dp, max = 280.dp).heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(vertical = 8.dp), content = content)
+            }
+        }
+    }
 }
 
 /** One choice in a [MorphMenu]; the one in use ([selected]) gets the tonal fill and a tick. */
