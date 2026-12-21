@@ -563,12 +563,15 @@ private fun pillColors(primary: Boolean): Pair<Color, Color> {
 /** The inside of a floating button: its icon, and its words beside it while [expanded]. */
 @Composable
 private fun PillFace(icon: ImageVector, label: String, expanded: Boolean, small: Boolean = false) {
+    val side = if (small) 48.dp else 56.dp
     Row(
         Modifier
-            .height(if (small) 48.dp else 56.dp)
-            .padding(horizontal = if (small) 12.dp else 16.dp)
+            .height(side)
+            // Collapsed to its icon it is exactly as wide as it is tall, so it is a circle like the rest.
+            .then(if (expanded) Modifier.padding(horizontal = if (small) 12.dp else 16.dp) else Modifier.width(side))
             .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
     ) {
         Icon(icon, contentDescription = if (expanded) null else label)
         if (expanded) {

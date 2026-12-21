@@ -585,9 +585,9 @@ private fun HomeTab(vm: AppViewModel, pending: List<PendingItem>, loaded: Boolea
     val choosing = vm.homeChosen.active
     val short = shortWindow()
     TabPills(list, visible = !choosing) { scrolled ->
-        PillSlot(true) { Pill(Icons.Default.Notifications, "Remind me", { vm.nudgeTarget = dev.pcrm.NudgeTarget(null) }, small = true) }
-        PillSlot(true) { Pill(Icons.AutoMirrored.Filled.Reply, "I need to reply", { vm.logTarget = LogTarget(null, toReply = true) }, small = true) }
-        PillSlot(true) { Pill(Icons.Default.DateRange, "Plan a call or hangout", onPlan, small = true) }
+        PillSlot(true) { Pill(Icons.Default.Notifications, "Remind me", { vm.nudgeTarget = dev.pcrm.NudgeTarget(null) }) }
+        PillSlot(true) { Pill(Icons.AutoMirrored.Filled.Reply, "I need to reply", { vm.logTarget = LogTarget(null, toReply = true) }) }
+        PillSlot(true) { Pill(Icons.Default.DateRange, "Plan a call or hangout", onPlan) }
         PillSlot(true) { Pill(Icons.Default.Edit, "Log", { vm.logTarget = LogTarget(null) }, primary = true, expanded = !scrolled) }
     }
     HomeChoosing(vm, pending, Modifier.align(Alignment.BottomCenter))
