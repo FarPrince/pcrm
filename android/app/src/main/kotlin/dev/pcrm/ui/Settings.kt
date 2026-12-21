@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.*
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.*
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
@@ -95,14 +96,26 @@ fun SettingsScreen(vm: AppViewModel) {
     androidx.activity.compose.BackHandler(enabled = page != null) { page = null }
     LaunchedEffect(page) { vm.settingsScroll.scrollTo(0) }
     SubScreen(vm, settingsPages.firstOrNull { it.id == page }?.title ?: "Settings", onBack = if (page != null) ({ page = null }) else null) { pad ->
+        val motion = MaterialTheme.motionScheme
+        // A page slides in from the right over the list, and back out to the right going back.
+        androidx.compose.animation.AnimatedContent(
+            targetState = page,
+            transitionSpec = {
+                val forward = targetState != null
+                val dir = if (forward) 1 else -1
+                (androidx.compose.animation.slideInHorizontally(motion.defaultSpatialSpec()) { dir * it / 4 } + androidx.compose.animation.fadeIn(motion.defaultEffectsSpec())) togetherWith
+                    (androidx.compose.animation.slideOutHorizontally(motion.defaultSpatialSpec()) { -dir * it / 4 } + androidx.compose.animation.fadeOut(motion.fastEffectsSpec()))
+            },
+            label = "settingsPage",
+        ) { shownPage ->
         Column(
             Modifier
                 .padding(pad)
                 .verticalScroll(vm.settingsScroll)
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
+                .padding(top = 16.dp, bottom = 24.dp),
         ) {
-            if (page == null) {
+            if (shownPage == null) {
                 settingsPages.forEachIndexed { i, pg ->
                     SegRow(
                         index = i, count = settingsPages.size, onClick = { page = pg.id },
@@ -112,7 +125,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     )
                 }
             }
-            if (page == "access") key(tick, asked) {
+            if (shownPage == "access") key(tick, asked) {
                 // Once everything is allowed there is nothing to do here, so it folds into one line.
                 val rows = perms.map { (title, why, perm) -> Triple(title, why, granted(perm)) } +
                     Triple("Notification access", "Incoming WhatsApp and Instagram", listenerOn) +
@@ -151,7 +164,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 )
             }
 
-            if (page == "alerts") {
+            if (shownPage == "alerts") {
             SectionTitle("Detection")
             SegRow(supportingLines = 2,
                 index = 0, count = 1, headline = "Detect messages",
@@ -161,7 +174,7 @@ fun SettingsScreen(vm: AppViewModel) {
             )
 
             }
-            if (page == "home") {
+            if (shownPage == "home") {
             SectionTitle("Home")
             SegRow(supportingLines = 2, 
                 index = 0, count = 1, headline = "Only people in a tier",
@@ -181,7 +194,7 @@ fun SettingsScreen(vm: AppViewModel) {
             )
 
             }
-            if (page == "alerts") {
+            if (shownPage == "alerts") {
             key(tick, asked) {
                 SectionTitle("Reminders")
                 val canNotify = granted(Manifest.permission.POST_NOTIFICATIONS)
@@ -211,7 +224,7 @@ fun SettingsScreen(vm: AppViewModel) {
             }
 
             }
-            if (page == "look") {
+            if (shownPage == "look") {
             SectionTitle("Appearance")
             SegRow(supportingLines = 2, 
                 index = 0, count = 1, headline = "Pure black in dark mode",
@@ -220,7 +233,7 @@ fun SettingsScreen(vm: AppViewModel) {
             )
 
             }
-            if (page == "access") {
+            if (shownPage == "access") {
             SectionTitle("Protection")
             SegRow(supportingLines = 2, 
                 index = 0, count = 1, headline = "Lock the app",
@@ -229,7 +242,7 @@ fun SettingsScreen(vm: AppViewModel) {
             )
 
             }
-            if (page == "calendar") {
+            if (shownPage == "calendar") {
             key(tick, asked, vm.calendarTick) {
                 SectionTitle("Calendar")
                 val cal = vm.repo.calendar
@@ -277,7 +290,7 @@ fun SettingsScreen(vm: AppViewModel) {
             }
 
             }
-            if (page == "data") {
+            if (shownPage == "data") {
             SectionTitle("Data")
             SegRow(supportingLines = Int.MAX_VALUE, 
                 index = 0, count = 2, headline = "${people.size} people",
@@ -291,7 +304,7 @@ fun SettingsScreen(vm: AppViewModel) {
             )
 
             }
-            if (page == "sync") {
+            if (shownPage == "sync") {
             SectionTitle("Sync with your computer")
             if (sync.folder == null) {
                 SegRow(supportingLines = 2, 
@@ -364,7 +377,7 @@ fun SettingsScreen(vm: AppViewModel) {
             if (setup) GitHubDialog(vm, gh.repo.orEmpty()) { setup = false }
 
             }
-            if (page == "data") {
+            if (shownPage == "data") {
             SectionTitle("Backup")
             SegRow(supportingLines = 2, 
                 index = 0, count = 3, headline = "Back up everything",
@@ -393,7 +406,7 @@ fun SettingsScreen(vm: AppViewModel) {
             )
 
             }
-            if (page == "access") {
+            if (shownPage == "access") {
             SectionTitle("Privacy")
             Footnote(
                 "Only who, when and which channel are stored. Message text is never read or saved. " +
@@ -401,6 +414,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     "Backups, exports and the sync folder are plain files. The app only connects to the internet for GitHub sync, if you turn that on, and what it uploads is encrypted.",
             )
             }
+        }
         }
     }
 }

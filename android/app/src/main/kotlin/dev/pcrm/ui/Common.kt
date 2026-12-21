@@ -376,9 +376,10 @@ fun PinnedHeader(
     val tint = if (urgent) c.error else c.primary
     Surface(
         color = c.surfaceContainerLow,
+        shape = RoundedCornerShape(18.dp),
         modifier = modifier
             .fillMaxWidth()
-            .then(if (onToggle == null) Modifier else Modifier.clickable(onClickLabel = if (collapsed == true) "Show" else "Hide") {
+            .then(if (onToggle == null) Modifier else Modifier.clip(RoundedCornerShape(18.dp)).clickable(onClickLabel = if (collapsed == true) "Show" else "Hide") {
                 haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
                 onToggle()
             }),
@@ -500,7 +501,7 @@ fun BoxScope.TabPills(
     // Read only while drawing, so the dimming doesn't recompose the buttons on every frame of the menu growing.
     val dim = animateFloatAsState(if (open && visible && scrim) 0.32f else 0f, motion.defaultEffectsSpec(), label = "dim")
     val scrimColor = MaterialTheme.colorScheme.scrim
-    val imeOver = WindowInsets.ime.exclude(WindowInsets.navigationBars).asPaddingValues().calculateBottomPadding()
+    val imeUp = WindowInsets.isImeVisible
     // Tucked away while scrolling down a short window, unless one of them is open.
     val shown = visible && (open || !LocalTucked.current)
     // A short window has no room for the ↑ on top of the row, so it goes at the row's start instead.
@@ -519,7 +520,8 @@ fun BoxScope.TabPills(
             .align(Alignment.BottomCenter)
             // Clear whichever is taller: the floating bar below, or the part of the keyboard over this window. A keyboard
             // can be open without covering the window at all, as in split screen, and then the bar is still there.
-            .padding(start = 11.dp, end = 11.dp, bottom = 16.dp + maxOf(imeOver, LocalNavClearance.current)),
+            .imePadding()
+            .padding(start = 11.dp, end = 11.dp, bottom = (if (imeUp) 8.dp else 16.dp) + LocalNavClearance.current),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val toTop = @Composable { Pill(Icons.Default.ArrowUpward, "Back to the top", { scope.launch { list.animateScrollToItem(0) } }, small = true) }
@@ -572,10 +574,11 @@ private fun PillFace(icon: ImageVector, label: String, expanded: Boolean, small:
     val side = if (small) 48.dp else 56.dp
     Row(
         Modifier
+            // First, so it is the size left after everything below that animates: the pill grows and shrinks smoothly.
+            .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
             .height(side)
             // Collapsed to its icon it is exactly as wide as it is tall, so it is a circle like the rest.
-            .then(if (expanded) Modifier.padding(horizontal = if (small) 12.dp else 16.dp) else Modifier.width(side))
-            .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
+            .then(if (expanded) Modifier.padding(horizontal = if (small) 12.dp else 16.dp) else Modifier.width(side)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
     ) {
@@ -1438,10 +1441,24 @@ fun AdaptiveTopAppBar(
             ProvideTextStyle(MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, color = c.onSurface)) { title() }
             if (subtitle != null) ProvideTextStyle(MaterialTheme.typography.labelMedium.copy(color = c.onSurfaceVariant)) { subtitle() }
         }
-        Surface(shape = RoundedCornerShape(22.dp), color = c.surfaceContainerHigh, contentColor = c.onSurface) {
-            Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, content = actions)
-        }
+        // As in the mock-up: separate buttons 3dp apart, the outer corners fully round and the inner ones small.
+        Row(
+            Modifier.clip(RoundedCornerShape(22.dp)),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = actions,
+        )
     }
+}
+
+/** One button in a page bar's action group: a 48 by 44 chip with small corners, which the group rounds at its ends. */
+@Composable
+fun BarButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick, shape = RoundedCornerShape(6.dp), color = c.surfaceContainerHigh, contentColor = c.onSurface,
+        modifier = modifier.size(width = 48.dp, height = 44.dp),
+    ) { Box(contentAlignment = Alignment.Center) { content() } }
 }
 
 /** Kept for callers: the bar no longer collapses, so scrolling never moves it. */
