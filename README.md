@@ -126,6 +126,10 @@ How it works: each device appends its changes to its own file (`changes-phone-xx
 never write the same file, so Syncthing has nothing to conflict on. The folder is also a backup:
 a fresh install that is pointed at it gets tiers, notes and history back.
 
+A change file only ever grows, so once one is over 512 KB and more than twice the size of the data it adds
+up to, its device rewrites it as one snapshot, at most once a day. The first line of a rewritten file is
+`{"epoch":"…"}`, which tells the other devices to read it again from the top; nothing is lost.
+
 The phone syncs when the app opens, about a second after any change, and when widgets refresh
 (roughly every half hour). The files in the Syncthing folder are plain text and not encrypted.
 
@@ -179,9 +183,12 @@ has the internet permission, used only for this.
 Nothing is lost if the passphrase is forgotten or the repository is deleted: the phone keeps the full
 data in its own database, and the computer keeps its clone and its sync folder. GitHub is a relay.
 
-Each sync adds a small file. When there are more than 200, the computer replaces them with a single
-file holding the same data and drops the old git history, so the repository stays about the size of
-your data without any pruning by hand. This happens only while the desktop program runs with `--github`.
+Each sync adds a small file. When there are more than 200, the phone or the computer, whichever syncs
+first, replaces them with a single file holding the same data and drops the old git history, so the
+repository stays about the size of your data without any pruning by hand. The computer does this only
+while its program runs with `--github`. The phone does it through GitHub's web API (the token needs
+Contents write access, and the main branch must allow force updates); if that is refused it tries again
+a day later and sync carries on. Nothing is changed if another device uploaded while it was preparing.
 
 What the desktop can change: tiers, a person's tier and own cadence, Instagram username, notes and
 "next time" (saved as you type), plans (make, Yes, No), logging contact or "I need to reply" (with Undo), Pending (done,

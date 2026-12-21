@@ -1,5 +1,6 @@
 package dev.pcrm.data
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
@@ -96,8 +97,8 @@ data class RemoteFile(val path: String, val sha: String)
 class GitHubApi(private val repo: String, private val token: String, private val base: String = "https://api.github.com") {
     private var branch: String? = null
 
-    private fun call(method: String, path: String, body: String? = null, raw: Boolean = false): Pair<Int, ByteArray> {
-        val c = URL("$base/repos/$repo$path").openConnection() as HttpURLConnection
+    private fun call(method: String, path: String, body: String? = null, raw: Boolean = false, absolute: Boolean = false): Pair<Int, ByteArray> {
+        val c = URL(if (absolute) "$base$path" else "$base/repos/$repo$path").openConnection() as HttpURLConnection
         try {
             c.requestMethod = method
             c.connectTimeout = 15_000
@@ -168,6 +169,63 @@ class GitHubApi(private val repo: String, private val token: String, private val
             Thread.sleep(700)
         }
         fail(last.first, last.second)
+    }
+
+    /** The main branch's commit and GraphQL id, or null while the repository has no commits. */
+    private fun ref(): Pair<String, String>? {
+        val (code, bytes) = call("GET", "/git/ref/heads/${defaultBranch()}")
+        if (code == 404 || code == 409) return null
+        if (code != 200) fail(code, bytes)
+        val o = JSONObject(String(bytes))
+        return o.getJSONObject("object").getString("sha") to o.getString("node_id")
+    }
+
+    /** The commit the main branch points at, or null while the repository has no commits. */
+    fun head(): String? = ref()?.first
+
+    private fun post(path: String, body: JSONObject): JSONObject {
+        val (code, bytes) = call("POST", path, body.toString())
+        if (code != 201) fail(code, bytes)
+        return JSONObject(String(bytes))
+    }
+
+    /**
+     * Replaces every change file as of commit [expected] with the one file [name], and drops the old history: the
+     * branch is pointed at a new commit with no parent. Anything else in the repository, such as its README, stays.
+     * Returns false, having changed nothing, if the branch has moved on from [expected] because another device
+     * uploaded meanwhile; the caller tries again another time. Needs the token's Contents write access.
+     */
+    fun replaceAll(expected: String, name: String, content: ByteArray): Boolean {
+        val baseTree = run {
+            val (code, bytes) = call("GET", "/git/commits/$expected")
+            if (code != 200) fail(code, bytes)
+            JSONObject(String(bytes)).getJSONObject("tree").getString("sha")
+        }
+        val old = run {
+            val (code, bytes) = call("GET", "/git/trees/$baseTree?recursive=1")
+            if (code != 200) fail(code, bytes)
+            val tree = JSONObject(String(bytes)).getJSONArray("tree")
+            (0 until tree.length()).map { tree.getJSONObject(it) }
+                .filter { it.optString("type") == "blob" && FILE.matches(it.getString("path")) }.map { it.getString("path") }
+        }
+        val blob = post("/git/blobs", JSONObject().put("content", Base64.getEncoder().encodeToString(content)).put("encoding", "base64")).getString("sha")
+        val entries = JSONArray()
+        old.forEach { entries.put(JSONObject().put("path", it).put("mode", "100644").put("type", "blob").put("sha", JSONObject.NULL)) }
+        entries.put(JSONObject().put("path", name).put("mode", "100644").put("type", "blob").put("sha", blob))
+        val tree = post("/git/trees", JSONObject().put("base_tree", baseTree).put("tree", entries)).getString("sha")
+        val commit = post("/git/commits", JSONObject().put("message", "sync").put("tree", tree).put("parents", JSONArray())).getString("sha")
+        // As late as possible: git itself would refuse a push over a branch that moved, the web API will not.
+        val (now, id) = ref() ?: return false
+        if (now != expected) return false
+        // Moving a branch to an unrelated commit is a PATCH in the REST API, which Android's HttpURLConnection does
+        // not send; GraphQL's updateRef does the same over POST.
+        val query = "mutation(\$id: ID!, \$oid: GitObjectID!) { updateRef(input: {refId: \$id, oid: \$oid, force: true}) { clientMutationId } }"
+        val body = JSONObject().put("query", query).put("variables", JSONObject().put("id", id).put("oid", commit)).toString()
+        val (code, bytes) = call("POST", "/graphql", body, absolute = true)
+        if (code != 200) fail(code, bytes)
+        val errors = JSONObject(String(bytes)).optJSONArray("errors")
+        if (errors != null && errors.length() > 0) throw GitHubError(code, "GitHub refused to move the branch: " + errors.getJSONObject(0).optString("message"))
+        return true
     }
 
     companion object {
