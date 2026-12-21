@@ -563,9 +563,9 @@ fun nameHit(p: Person, query: String): Boolean {
 
 /**
  * Whether a search finds this person: null for no, "" when the name matches, otherwise a short excerpt
- * of the "next time" line or note that matched.
+ * of the "next time" line, note or reminder that matched.
  */
-fun searchHit(p: Person, query: String): String? {
+fun searchHit(p: Person, query: String, reminders: List<String> = emptyList()): String? {
     val q = query.trim()
     if (q.isEmpty() || p.name.contains(q, ignoreCase = true)) return ""
     if (p.nickname.contains(q, ignoreCase = true)) return "Nickname: ${p.nickname}"
@@ -577,6 +577,7 @@ fun searchHit(p: Person, query: String): String? {
         return label + (if (from > 0) "…" else "") + text.substring(from, to).replace('\n', ' ').trim() + (if (to < text.length) "…" else "")
     }
     return excerpt("Next time: ", p.nextTime) ?: excerpt("Note: ", p.note)
+        ?: reminders.firstNotNullOfOrNull { excerpt("Reminder: ", it) }
         ?: p.igUsernames.firstOrNull { it.contains(q.removePrefix("@"), ignoreCase = true) }?.let { "Instagram: @$it" }
 }
 

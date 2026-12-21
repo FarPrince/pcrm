@@ -23,6 +23,8 @@ import android.net.Uri
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.composed
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -47,6 +49,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
@@ -726,6 +732,97 @@ object Corner {
     val xl = 28.dp
 }
 
+/** [text] with every occurrence of [word] (any case) in bold. */
+fun marked(text: String, word: String): androidx.compose.ui.text.AnnotatedString = androidx.compose.ui.text.buildAnnotatedString {
+    val w = word.trim().removePrefix("@")
+    if (w.isEmpty()) { append(text); return@buildAnnotatedString }
+    var from = 0
+    while (true) {
+        val i = text.indexOf(w, from, ignoreCase = true)
+        if (i < 0) break
+        append(text.substring(from, i))
+        pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold))
+        append(text.substring(i, i + w.length))
+        pop()
+        from = i + w.length
+    }
+    append(text.substring(from))
+}
+
+/** A strip of first letters down the edge of a long list: tap or drag along it to jump to a letter. */
+@Composable
+fun LetterIndex(letters: List<String>, modifier: Modifier = Modifier, onPick: (String) -> Unit) {
+    var height by remember { mutableIntStateOf(1) }
+    var last by remember { mutableStateOf<String?>(null) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val pick by rememberUpdatedState(onPick)
+    fun at(y: Float) {
+        if (letters.isEmpty()) return
+        val letter = letters[(y / height * letters.size).toInt().coerceIn(0, letters.lastIndex)]
+        if (letter != last) {
+            last = letter
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+            pick(letter)
+        }
+    }
+    Column(
+        modifier
+            .onSizeChanged { height = maxOf(it.height, 1) }
+            .pointerInput(letters) { detectTapGestures(onPress = { at(it.y); tryAwaitRelease(); last = null }) }
+            .pointerInput(letters) { detectVerticalDragGestures(onDragStart = { at(it.y) }, onDragEnd = { last = null }, onDragCancel = { last = null }) { change, _ -> at(change.position.y) } }
+            .padding(horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        letters.forEach { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 1.dp)) }
+    }
+}
+
+/** The rounded panel every screen's content sits in, under the top bar: one shape and one margin, so they all match. */
+fun Modifier.panel(): Modifier = composed {
+    val shape = RoundedCornerShape(Corner.xl)
+    this
+        .padding(horizontal = 4.dp)
+        .padding(bottom = 4.dp)
+        .clip(shape)
+        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+}
+
+/** Room under the last row of a list, enough to clear its rounded corners. */
+val ListEnd = 24.dp
+
+/**
+ * The one menu the app uses: it opens from the button it hangs off, in the same rounded card as the filters, with
+ * the choice in use marked. Fill it with [MenuChoice]s.
+ */
+@Composable
+fun MorphMenu(expanded: Boolean, onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    DropdownMenu(
+        expanded = expanded, onDismissRequest = onDismiss, modifier = modifier,
+        shape = RoundedCornerShape(Corner.xl), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 0.dp, shadowElevation = 3.dp, content = content,
+    )
+}
+
+/** One choice in a [MorphMenu]; the one in use ([selected]) gets the tonal fill and a tick. */
+@Composable
+fun MenuItem(
+    text: @Composable () -> Unit, onClick: () -> Unit, modifier: Modifier = Modifier,
+    leadingIcon: (@Composable () -> Unit)? = null, trailingIcon: (@Composable () -> Unit)? = null, selected: Boolean = false,
+) {
+    val c = MaterialTheme.colorScheme
+    DropdownMenuItem(
+        text = text, onClick = onClick, leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon ?: if (selected) ({ Icon(Icons.Default.Check, contentDescription = "In use", Modifier.size(20.dp)) }) else null,
+        colors = MenuDefaults.itemColors(textColor = if (selected) c.onSecondaryContainer else c.onSurface),
+        modifier = modifier
+            .padding(horizontal = 8.dp)
+            .clip(RoundedCornerShape(Corner.lgPlus))
+            .background(if (selected) c.secondaryContainer else Color.Transparent),
+    )
+}
+
+
 /** Space between the rows of a segmented list, as on the desktop page. */
 val SegGap = 2.dp
 
@@ -841,6 +938,8 @@ fun SegRow(
     opens: Boolean = false,
     /** For a row that can be chosen with others: a long-press chooses it, taps do while choosing, and it shows a check. */
     pick: Pick? = null,
+    /** Words to show in bold wherever they occur in [supporting], such as what a search matched. */
+    highlight: String = "",
 ) {
     if (pick != null) {
         val l = leading
@@ -851,7 +950,7 @@ fun SegRow(
             headline = headline, supporting = supporting, supportingColor = supportingColor, supportingLead = supportingLead,
             trailing = trailing, below = below, modifier = modifier,
             color = if (pick.on) MaterialTheme.colorScheme.secondaryContainer else color,
-            onLongClick = pick.toggle ?: onLongClick, supportingLines = supportingLines, opens = opens,
+            onLongClick = pick.toggle ?: onLongClick, supportingLines = supportingLines, opens = opens, highlight = highlight,
         )
     }
     // A row that opens takes taps on its header only: a ripple across the whole row is sized when it starts,
@@ -870,9 +969,9 @@ fun SegRow(
                     Text(headline, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (supportingLead != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         CompositionLocalProvider(LocalContentColor provides supportingColor) { supportingLead() }
-                        if (!supporting.isNullOrEmpty()) Text(supporting, style = MaterialTheme.typography.bodyMedium, color = supportingColor, maxLines = supportingLines, overflow = TextOverflow.Ellipsis)
+                        if (!supporting.isNullOrEmpty()) Text(marked(supporting, highlight), style = MaterialTheme.typography.bodyMedium, color = supportingColor, maxLines = supportingLines, overflow = TextOverflow.Ellipsis)
                     } else if (supporting != null) {
-                        Text(supporting, style = MaterialTheme.typography.bodyMedium, color = supportingColor, maxLines = supportingLines, overflow = TextOverflow.Ellipsis)
+                        Text(marked(supporting, highlight), style = MaterialTheme.typography.bodyMedium, color = supportingColor, maxLines = supportingLines, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (trailing != null) {
@@ -932,7 +1031,8 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
         style = MaterialTheme.typography.titleSmallEmphasized,
-        color = MaterialTheme.colorScheme.primary,
+        color = MaterialTheme.colorScheme.onSurface,
+        fontWeight = FontWeight.Bold,
         modifier = modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp),
     )
 }
@@ -1031,9 +1131,9 @@ fun PersonPickerDialog(
                             .imePadding()
                             .padding(horizontal = 6.dp)
                             .padding(bottom = 4.dp)
-                            .clip(RoundedCornerShape(30.dp))
+                            .clip(RoundedCornerShape(Corner.xl))
                             .background(MaterialTheme.colorScheme.surfaceContainerLow),
-                        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 120.dp),
+                        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = ListEnd),
                     ) {
                         groups.forEach { (header, group) ->
                             if (header.isNotEmpty()) stickyHeader(key = "h$header") { PinnedHeader(header, if (header == "Waiting on you") group.size else null) }

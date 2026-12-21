@@ -128,12 +128,8 @@ fun SubScreen(
                 Modifier
                     .padding(pad)
                     .consumeWindowInsets(pad)
-                    .padding(horizontal = 6.dp)
-                    .padding(bottom = 4.dp)
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(30.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(30.dp)),
+                    .panel(),
             ) { content(PaddingValues()) }
         },
     )
@@ -283,7 +279,7 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                 .imePadding()
                 .verticalScroll(scroll)
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 120.dp),
+                .padding(bottom = 96.dp),
         ) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Avatar(person.name, tier?.color, 104.dp, photo = person.photoUri, modifier = Modifier.sharedAvatar(from))
@@ -317,11 +313,21 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                 modifier = Modifier.fillMaxWidth().keepAboveKeyboard(), shape = RoundedCornerShape(Corner.lg),
             )
             SectionTitle("Notes")
-            OutlinedTextField(
-                value = note, onValueChange = { v -> note = v; vm.edit(id) { it.copy(note = v) } },
-                placeholder = { Text("Private notes") }, minLines = 2, keyboardOptions = SentenceKeyboard,
-                modifier = Modifier.fillMaxWidth().keepAboveKeyboard(), shape = RoundedCornerShape(Corner.lg),
-            )
+            // A card with the start of the note; tap it to write in the full field.
+            var writing by remember(id) { mutableStateOf(false) }
+            if (!writing) SegRow(
+                index = 0, count = 1, onClick = { writing = true }, headline = "Private notes",
+                supporting = note.ifBlank { "Tap to add a note" }, supportingLines = 3,
+                trailing = { Icon(Icons.Default.Edit, contentDescription = "Edit notes") },
+            ) else {
+                val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                LaunchedEffect(Unit) { focus.requestFocus() }
+                OutlinedTextField(
+                    value = note, onValueChange = { v -> note = v; vm.edit(id) { it.copy(note = v) } },
+                    placeholder = { Text("Private notes") }, minLines = 2, keyboardOptions = SentenceKeyboard,
+                    modifier = Modifier.fillMaxWidth().keepAboveKeyboard().focusRequester(focus), shape = RoundedCornerShape(Corner.lg),
+                )
+            }
 
             SectionTitle("Keep in touch")
             val own = person.cadenceDays
@@ -345,9 +351,9 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                     else Box {
                         var menu by remember { mutableStateOf(false) }
                         TextButton(shapes = ButtonDefaults.shapes(), onClick = { menu = true }) { Text("Pause") }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(Corner.lg)) {
+                        MorphMenu(menu, { menu = false }) {
                             listOf("1 week" to 7, "1 month" to 30, "3 months" to 90).forEach { (label, days) ->
-                                DropdownMenuItem(text = { Text(label) }, onClick = {
+                                MenuItem(text = { Text(label) }, onClick = {
                                     menu = false
                                     vm.edit(id) { it.copy(pausedUntil = System.currentTimeMillis() + days * DAY_MS) }
                                 })
@@ -1027,6 +1033,12 @@ fun TierEditorScreen(vm: AppViewModel, tierId: Long) {
                 SectionTitle("Colour")
                 TierColorPicker(tier.color, tier.name) { vm.save(tier.copy(color = it)) }
                 SectionTitle("Queue · ${members.size}")
+                // At the top, so it is one tap away however long the queue is.
+                FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { adding = true }, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Add people")
+                }
             }
             itemsIndexed(members, key = { _, p -> p.id }) { i, p ->
                 val glow = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -1040,7 +1052,7 @@ fun TierEditorScreen(vm: AppViewModel, tierId: Long) {
                     }
                 }
                 SegRow(
-                    index = i, count = members.size + 1,
+                    index = i, count = members.size,
                     modifier = Modifier.animateItem(),
                     color = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.primaryContainer, glow.value),
                     onClick = { vm.open(Screen.Contact(p.id)) },
@@ -1052,12 +1064,6 @@ fun TierEditorScreen(vm: AppViewModel, tierId: Long) {
                             Icon(Icons.Default.Close, contentDescription = "Remove ${p.name} from tier")
                         }
                     },
-                )
-            }
-            item(key = "add") {
-                SegRow(
-                    index = members.size, count = members.size + 1, onClick = { adding = true }, modifier = Modifier.animateItem(),
-                    leading = { Icon(Icons.Default.Add, contentDescription = null) }, headline = "Add people",
                 )
             }
         }
