@@ -16,14 +16,25 @@ android {
         versionName = "0.7"
     }
 
+    signingConfigs {
+        // android/release.keystore keeps updates installing over the app already on the phone.
+        // Without it (it is not in git), the build falls back to this computer's debug key.
+        val keystore = rootProject.file("release.keystore")
+        if (keystore.exists()) create("release") {
+            storeFile = keystore
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         // The build to install: R8 removes unused code and resources, which takes the APK from about 50 MB to a few.
-        // Signed with this computer's debug key, so it installs over the debug build and keeps the data.
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             // Only the S25+'s arm64. For the x86_64 emulator: ./gradlew assembleRelease -Pabi=x86_64
             ndk { abiFilters += (findProperty("abi") as String?) ?: "arm64-v8a" }
         }
