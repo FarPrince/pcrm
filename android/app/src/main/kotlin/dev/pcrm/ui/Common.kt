@@ -125,11 +125,29 @@ fun PcrmTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val black = dev.pcrm.data.Settings.get(ctx).pureBlack.value
     val scheme = remember(dark, black, ctx.resources.configuration) {
-        val base = if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+        val base = (if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)).claudeSurfaces(dark)
         if (dark && black) base.pureBlack() else base
     }
     MaterialExpressiveTheme(colorScheme = scheme, content = content)
 }
+
+/**
+ * The Claude-style surfaces: a near-black (or warm off-white) page, the rounded content panel one step above it,
+ * and cards and chips a step above that. The accent colours still come from the wallpaper.
+ */
+private fun ColorScheme.claudeSurfaces(dark: Boolean): ColorScheme = if (dark) copy(
+    background = Color(0xFF0B0B0B), surface = Color(0xFF0B0B0B), surfaceDim = Color(0xFF0B0B0B),
+    surfaceContainerLowest = Color(0xFF0B0B0B), surfaceContainerLow = Color(0xFF1B1B1B), surfaceContainer = Color(0xFF242424),
+    surfaceContainerHigh = Color(0xFF2E2E2E), surfaceContainerHighest = Color(0xFF383838), surfaceBright = Color(0xFF383838),
+    onSurface = Color(0xFFF2EFE9), onBackground = Color(0xFFF2EFE9), onSurfaceVariant = Color(0xFF9B9890),
+    outlineVariant = Color(0xFF2C2C2C),
+) else copy(
+    background = Color(0xFFF1EFE9), surface = Color(0xFFF1EFE9), surfaceDim = Color(0xFFE6E3DB),
+    surfaceContainerLowest = Color(0xFFF1EFE9), surfaceContainerLow = Color(0xFFFAF9F5), surfaceContainer = Color(0xFFF3F1EA),
+    surfaceContainerHigh = Color(0xFFE9E6DD), surfaceContainerHighest = Color(0xFFE1DED4), surfaceBright = Color(0xFFFAF9F5),
+    onSurface = Color(0xFF1F1E1B), onBackground = Color(0xFF1F1E1B), onSurfaceVariant = Color(0xFF6F6C64),
+    outlineVariant = Color(0xFFDDDAD0),
+)
 
 /**
  * Black behind everything, for OLED screens and black themes. Cards and sheets stay a step above black, with the
@@ -1262,34 +1280,47 @@ fun shortWindow(): Boolean {
     return remember(window, density) { derivedStateOf { with(density) { window.containerSize.height.toDp() } < 500.dp } }.value
 }
 
-/** A page's title bar: a large title that shrinks as you scroll, or one small row when [compact]. */
+/**
+ * A page's title bar, as in the Claude app: the title on the left in a plain row, the actions as one rounded pill of
+ * buttons on the right, and the back button as a round chip. [compact] and [scrollBehavior] are kept so callers
+ * don't change; the bar is one fixed height whatever the window.
+ */
 @Composable
 fun AdaptiveTopAppBar(
     compact: Boolean,
     title: @Composable () -> Unit,
     subtitle: (@Composable () -> Unit)? = null,
-    navigationIcon: @Composable () -> Unit = {},
+    navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     scrollBehavior: TopAppBarScrollBehavior? = null,
     colors: TopAppBarColors = TopAppBarDefaults.topAppBarColors(),
 ) {
-    when {
-        !compact -> MediumFlexibleTopAppBar(
-            title = title, subtitle = subtitle, navigationIcon = navigationIcon, actions = actions,
-            scrollBehavior = scrollBehavior, colors = colors,
-        )
-        subtitle != null -> TopAppBar(
-            title = title, subtitle = subtitle, navigationIcon = navigationIcon, actions = actions,
-            scrollBehavior = scrollBehavior, colors = colors,
-        )
-        else -> TopAppBar(title = title, navigationIcon = navigationIcon, actions = actions, scrollBehavior = scrollBehavior, colors = colors)
+    val c = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .heightIn(min = 64.dp)
+            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (navigationIcon != null) {
+            Surface(shape = CircleShape, color = c.surfaceContainerHigh, contentColor = c.onSurface) { navigationIcon() }
+            Spacer(Modifier.width(12.dp))
+        } else Spacer(Modifier.width(4.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            ProvideTextStyle(MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, color = c.onSurface)) { title() }
+            if (subtitle != null) ProvideTextStyle(MaterialTheme.typography.labelMedium.copy(color = c.onSurfaceVariant)) { subtitle() }
+        }
+        Surface(shape = RoundedCornerShape(22.dp), color = c.surfaceContainerHigh, contentColor = c.onSurface) {
+            Row(verticalAlignment = Alignment.CenterVertically, content = actions)
+        }
     }
 }
 
-/** The scrolling that goes with [AdaptiveTopAppBar]: the large bar collapses as you scroll, the small one stays put. */
+/** Kept for callers: the bar no longer collapses, so scrolling never moves it. */
 @Composable
-fun adaptiveBarScroll(compact: Boolean): TopAppBarScrollBehavior =
-    if (compact) TopAppBarDefaults.pinnedScrollBehavior() else TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+fun adaptiveBarScroll(compact: Boolean): TopAppBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
 /** How a bar or buttons floating over the bottom of a page come in: rising from the bottom edge. */
 @Composable
