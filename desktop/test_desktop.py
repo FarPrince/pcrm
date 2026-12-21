@@ -421,6 +421,20 @@ class GitHubTest(unittest.TestCase):
         a.backfill()
         self.assertEqual(before, len(a.github.names()))
 
+    def test_a_long_change_file_is_rewritten_as_a_snapshot_under_an_epoch_line(self):
+        a = self.side("a")
+        a.COMPACT_MIN = 1
+        a.write([{"id": "t:x", "f": {"name": "Tier", "cadenceDays": 7, "color": 0, "sort": 0}}])
+        for n in range(30):
+            a.write([{"id": "t:x", "f": {"name": f"Tier {n}"}}])
+        path = a.folder / "changes-desktop.jsonl"
+        lines = path.read_text().splitlines()
+        self.assertLess(len(lines), 10)
+        self.assertIn("epoch", json.loads(lines[0]))
+        self.assertEqual(["Tier 29"], [t["name"] for t in a.view()["tiers"]])
+        self.assertEqual(["Tier 29"], [t["name"] for t in d.State(a.folder).view()["tiers"]])
+        self.assertEqual([], list(a.folder.glob("*.tmp")))
+
 
 if __name__ == "__main__":
     unittest.main()

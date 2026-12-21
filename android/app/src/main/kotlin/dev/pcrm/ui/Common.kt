@@ -23,6 +23,8 @@ import android.net.Uri
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.composed
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -47,6 +49,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
@@ -125,11 +131,29 @@ fun PcrmTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val black = dev.pcrm.data.Settings.get(ctx).pureBlack.value
     val scheme = remember(dark, black, ctx.resources.configuration) {
-        val base = if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+        val base = (if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)).claudeSurfaces(dark)
         if (dark && black) base.pureBlack() else base
     }
     MaterialExpressiveTheme(colorScheme = scheme, content = content)
 }
+
+/**
+ * The Claude-style surfaces: a near-black (or warm off-white) page, the rounded content panel one step above it,
+ * and cards and chips a step above that. The accent colours still come from the wallpaper.
+ */
+private fun ColorScheme.claudeSurfaces(dark: Boolean): ColorScheme = if (dark) copy(
+    background = Color(0xFF0B0B0B), surface = Color(0xFF0B0B0B), surfaceDim = Color(0xFF0B0B0B),
+    surfaceContainerLowest = Color(0xFF0B0B0B), surfaceContainerLow = Color(0xFF1B1B1B), surfaceContainer = Color(0xFF242424),
+    surfaceContainerHigh = Color(0xFF2E2E2E), surfaceContainerHighest = Color(0xFF383838), surfaceBright = Color(0xFF383838),
+    onSurface = Color(0xFFF2EFE9), onBackground = Color(0xFFF2EFE9), onSurfaceVariant = Color(0xFF9B9890),
+    outlineVariant = Color(0xFF2C2C2C),
+) else copy(
+    background = Color(0xFFF1EFE9), surface = Color(0xFFF1EFE9), surfaceDim = Color(0xFFE6E3DB),
+    surfaceContainerLowest = Color(0xFFF1EFE9), surfaceContainerLow = Color(0xFFFAF9F5), surfaceContainer = Color(0xFFF3F1EA),
+    surfaceContainerHigh = Color(0xFFE9E6DD), surfaceContainerHighest = Color(0xFFE1DED4), surfaceBright = Color(0xFFFAF9F5),
+    onSurface = Color(0xFF1F1E1B), onBackground = Color(0xFF1F1E1B), onSurfaceVariant = Color(0xFF6F6C64),
+    outlineVariant = Color(0xFFDDDAD0),
+)
 
 /**
  * Black behind everything, for OLED screens and black themes. Cards and sheets stay a step above black, with the
@@ -351,7 +375,7 @@ fun PinnedHeader(
     val haptic = LocalHapticFeedback.current
     val tint = if (urgent) c.error else c.primary
     Surface(
-        color = c.surface,
+        color = c.surfaceContainerLow,
         modifier = modifier
             .fillMaxWidth()
             .then(if (onToggle == null) Modifier else Modifier.clickable(onClickLabel = if (collapsed == true) "Show" else "Hide") {
@@ -545,12 +569,15 @@ private fun pillColors(primary: Boolean): Pair<Color, Color> {
 /** The inside of a floating button: its icon, and its words beside it while [expanded]. */
 @Composable
 private fun PillFace(icon: ImageVector, label: String, expanded: Boolean, small: Boolean = false) {
+    val side = if (small) 48.dp else 56.dp
     Row(
         Modifier
-            .height(if (small) 48.dp else 56.dp)
-            .padding(horizontal = if (small) 12.dp else 16.dp)
+            .height(side)
+            // Collapsed to its icon it is exactly as wide as it is tall, so it is a circle like the rest.
+            .then(if (expanded) Modifier.padding(horizontal = if (small) 12.dp else 16.dp) else Modifier.width(side))
             .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
     ) {
         Icon(icon, contentDescription = if (expanded) null else label)
         if (expanded) {
@@ -705,6 +732,116 @@ object Corner {
     val xl = 28.dp
 }
 
+/** [text] with every occurrence of [word] (any case) in bold. */
+fun marked(text: String, word: String): androidx.compose.ui.text.AnnotatedString = androidx.compose.ui.text.buildAnnotatedString {
+    val w = word.trim().removePrefix("@")
+    if (w.isEmpty()) { append(text); return@buildAnnotatedString }
+    var from = 0
+    while (true) {
+        val i = text.indexOf(w, from, ignoreCase = true)
+        if (i < 0) break
+        append(text.substring(from, i))
+        pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold))
+        append(text.substring(i, i + w.length))
+        pop()
+        from = i + w.length
+    }
+    append(text.substring(from))
+}
+
+/** A strip of first letters down the edge of a long list: tap or drag along it to jump to a letter. */
+@Composable
+fun LetterIndex(letters: List<String>, modifier: Modifier = Modifier, onPick: (String) -> Unit) {
+    var height by remember { mutableIntStateOf(1) }
+    var last by remember { mutableStateOf<String?>(null) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val pick by rememberUpdatedState(onPick)
+    fun at(y: Float) {
+        if (letters.isEmpty()) return
+        val letter = letters[(y / height * letters.size).toInt().coerceIn(0, letters.lastIndex)]
+        if (letter != last) {
+            last = letter
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+            pick(letter)
+        }
+    }
+    Column(
+        modifier
+            .onSizeChanged { height = maxOf(it.height, 1) }
+            .pointerInput(letters) { detectTapGestures(onPress = { at(it.y); tryAwaitRelease(); last = null }) }
+            .pointerInput(letters) { detectVerticalDragGestures(onDragStart = { at(it.y) }, onDragEnd = { last = null }, onDragCancel = { last = null }) { change, _ -> at(change.position.y) } }
+            .padding(horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        letters.forEach { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 1.dp)) }
+    }
+}
+
+/** The rounded panel every screen's content sits in, under the top bar: one shape and one margin, so they all match. */
+fun Modifier.panel(): Modifier = composed {
+    val shape = RoundedCornerShape(Corner.xl)
+    this
+        .padding(horizontal = 4.dp)
+        .padding(bottom = 4.dp)
+        .clip(shape)
+        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+}
+
+/** Room under the last row of a list, enough to clear its rounded corners. */
+val ListEnd = 24.dp
+
+/**
+ * The one menu the app uses, as the filters have: the card grows out of the button it hangs off, from the button's
+ * corner, and shrinks back into it. Place it inside the box that holds the button. [above] opens it upward, for a
+ * button at the bottom. Fill it with [MenuItem]s.
+ */
+@Composable
+fun MorphMenu(expanded: Boolean, onDismiss: () -> Unit, modifier: Modifier = Modifier, above: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    val motion = MaterialTheme.motionScheme
+    val state = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+    state.targetState = expanded
+    // Kept on screen until the shrinking has finished.
+    if (!state.currentState && !state.targetState) return
+    val origin = androidx.compose.ui.graphics.TransformOrigin(1f, if (above) 1f else 0f)
+    androidx.compose.ui.window.Popup(
+        alignment = if (above) Alignment.BottomEnd else Alignment.TopEnd,
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+    ) {
+        androidx.compose.animation.AnimatedVisibility(
+            visibleState = state,
+            enter = androidx.compose.animation.scaleIn(motion.defaultSpatialSpec(), initialScale = 0.3f, transformOrigin = origin) +
+                androidx.compose.animation.fadeIn(motion.defaultEffectsSpec()),
+            exit = androidx.compose.animation.scaleOut(motion.fastSpatialSpec(), targetScale = 0.3f, transformOrigin = origin) +
+                androidx.compose.animation.fadeOut(motion.fastEffectsSpec()),
+        ) {
+            Surface(shape = RoundedCornerShape(Corner.xl), color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp, modifier = modifier) {
+                Column(Modifier.widthIn(min = 200.dp, max = 280.dp).heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(vertical = 8.dp), content = content)
+            }
+        }
+    }
+}
+
+/** One choice in a [MorphMenu]; the one in use ([selected]) gets the tonal fill and a tick. */
+@Composable
+fun MenuItem(
+    text: @Composable () -> Unit, onClick: () -> Unit, modifier: Modifier = Modifier,
+    leadingIcon: (@Composable () -> Unit)? = null, trailingIcon: (@Composable () -> Unit)? = null, selected: Boolean = false,
+) {
+    val c = MaterialTheme.colorScheme
+    DropdownMenuItem(
+        text = text, onClick = onClick, leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon ?: if (selected) ({ Icon(Icons.Default.Check, contentDescription = "In use", Modifier.size(20.dp)) }) else null,
+        colors = MenuDefaults.itemColors(textColor = if (selected) c.onSecondaryContainer else c.onSurface),
+        modifier = modifier
+            .padding(horizontal = 8.dp)
+            .clip(RoundedCornerShape(Corner.lgPlus))
+            .background(if (selected) c.secondaryContainer else Color.Transparent),
+    )
+}
+
+
 /** Space between the rows of a segmented list, as on the desktop page. */
 val SegGap = 2.dp
 
@@ -820,6 +957,8 @@ fun SegRow(
     opens: Boolean = false,
     /** For a row that can be chosen with others: a long-press chooses it, taps do while choosing, and it shows a check. */
     pick: Pick? = null,
+    /** Words to show in bold wherever they occur in [supporting], such as what a search matched. */
+    highlight: String = "",
 ) {
     if (pick != null) {
         val l = leading
@@ -830,7 +969,7 @@ fun SegRow(
             headline = headline, supporting = supporting, supportingColor = supportingColor, supportingLead = supportingLead,
             trailing = trailing, below = below, modifier = modifier,
             color = if (pick.on) MaterialTheme.colorScheme.secondaryContainer else color,
-            onLongClick = pick.toggle ?: onLongClick, supportingLines = supportingLines, opens = opens,
+            onLongClick = pick.toggle ?: onLongClick, supportingLines = supportingLines, opens = opens, highlight = highlight,
         )
     }
     // A row that opens takes taps on its header only: a ripple across the whole row is sized when it starts,
@@ -849,9 +988,9 @@ fun SegRow(
                     Text(headline, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (supportingLead != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         CompositionLocalProvider(LocalContentColor provides supportingColor) { supportingLead() }
-                        if (!supporting.isNullOrEmpty()) Text(supporting, style = MaterialTheme.typography.bodyMedium, color = supportingColor, maxLines = supportingLines, overflow = TextOverflow.Ellipsis)
+                        if (!supporting.isNullOrEmpty()) Text(marked(supporting, highlight), style = MaterialTheme.typography.bodyMedium, color = supportingColor, maxLines = supportingLines, overflow = TextOverflow.Ellipsis)
                     } else if (supporting != null) {
-                        Text(supporting, style = MaterialTheme.typography.bodyMedium, color = supportingColor, maxLines = supportingLines, overflow = TextOverflow.Ellipsis)
+                        Text(marked(supporting, highlight), style = MaterialTheme.typography.bodyMedium, color = supportingColor, maxLines = supportingLines, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (trailing != null) {
@@ -911,7 +1050,8 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
         style = MaterialTheme.typography.titleSmallEmphasized,
-        color = MaterialTheme.colorScheme.primary,
+        color = MaterialTheme.colorScheme.onSurface,
+        fontWeight = FontWeight.Bold,
         modifier = modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp),
     )
 }
@@ -1007,8 +1147,12 @@ fun PersonPickerDialog(
                     LazyColumn(
                         Modifier
                             .weight(1f)
-                            .imePadding(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
+                            .imePadding()
+                            .padding(horizontal = 6.dp)
+                            .padding(bottom = 4.dp)
+                            .clip(RoundedCornerShape(Corner.xl))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = ListEnd),
                     ) {
                         groups.forEach { (header, group) ->
                             if (header.isNotEmpty()) stickyHeader(key = "h$header") { PinnedHeader(header, if (header == "Waiting on you") group.size else null) }
@@ -1262,34 +1406,47 @@ fun shortWindow(): Boolean {
     return remember(window, density) { derivedStateOf { with(density) { window.containerSize.height.toDp() } < 500.dp } }.value
 }
 
-/** A page's title bar: a large title that shrinks as you scroll, or one small row when [compact]. */
+/**
+ * A page's title bar, as in the Claude app: the title on the left in a plain row, the actions as one rounded pill of
+ * buttons on the right, and the back button as a round chip. [compact] and [scrollBehavior] are kept so callers
+ * don't change; the bar is one fixed height whatever the window.
+ */
 @Composable
 fun AdaptiveTopAppBar(
     compact: Boolean,
     title: @Composable () -> Unit,
     subtitle: (@Composable () -> Unit)? = null,
-    navigationIcon: @Composable () -> Unit = {},
+    navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     scrollBehavior: TopAppBarScrollBehavior? = null,
     colors: TopAppBarColors = TopAppBarDefaults.topAppBarColors(),
 ) {
-    when {
-        !compact -> MediumFlexibleTopAppBar(
-            title = title, subtitle = subtitle, navigationIcon = navigationIcon, actions = actions,
-            scrollBehavior = scrollBehavior, colors = colors,
-        )
-        subtitle != null -> TopAppBar(
-            title = title, subtitle = subtitle, navigationIcon = navigationIcon, actions = actions,
-            scrollBehavior = scrollBehavior, colors = colors,
-        )
-        else -> TopAppBar(title = title, navigationIcon = navigationIcon, actions = actions, scrollBehavior = scrollBehavior, colors = colors)
+    val c = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .heightIn(min = 64.dp)
+            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (navigationIcon != null) {
+            Surface(shape = CircleShape, color = c.surfaceContainerHigh, contentColor = c.onSurface) { navigationIcon() }
+            Spacer(Modifier.width(12.dp))
+        } else Spacer(Modifier.width(4.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            ProvideTextStyle(MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, color = c.onSurface)) { title() }
+            if (subtitle != null) ProvideTextStyle(MaterialTheme.typography.labelMedium.copy(color = c.onSurfaceVariant)) { subtitle() }
+        }
+        Surface(shape = RoundedCornerShape(22.dp), color = c.surfaceContainerHigh, contentColor = c.onSurface) {
+            Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, content = actions)
+        }
     }
 }
 
-/** The scrolling that goes with [AdaptiveTopAppBar]: the large bar collapses as you scroll, the small one stays put. */
+/** Kept for callers: the bar no longer collapses, so scrolling never moves it. */
 @Composable
-fun adaptiveBarScroll(compact: Boolean): TopAppBarScrollBehavior =
-    if (compact) TopAppBarDefaults.pinnedScrollBehavior() else TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+fun adaptiveBarScroll(compact: Boolean): TopAppBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
 /** How a bar or buttons floating over the bottom of a page come in: rising from the bottom edge. */
 @Composable

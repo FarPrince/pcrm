@@ -421,6 +421,32 @@ class State:
                     self.github.publish(lines)
                 self.seen.pop(path.name, None)  # count the new lines on the next read
                 self.reload()
+                self.compact(path)
+
+    COMPACT_MIN = 512 * 1024  # a change file under this size is left alone
+
+    def compact(self, path):
+        """Keeps this computer's change file from growing for ever: once it is more than twice the size of the
+        snapshot of everything known, it is rewritten as that snapshot, behind an epoch line that tells the phone to
+        read it again from the top (it remembers how many lines it read). Nothing is lost: this device's own changes
+        are all in the merged state, and others merge a snapshot as they would any other lines."""
+        try:
+            if path.stat().st_size < self.COMPACT_MIN:
+                return
+            body = json.dumps({"epoch": secrets.token_hex(6)}) + "\n" + "".join(
+                json.dumps(op, ensure_ascii=False, separators=(",", ":")) + "\n" for op in snapshot_of(self.entities))
+            data = body.encode("utf-8")
+            if path.stat().st_size < 2 * len(data):
+                return
+            tmp = path.with_name(path.name + ".tmp")  # not named changes-*.jsonl, so Syncthing's copy is never read as one
+            with open(tmp, "wb") as fh:
+                fh.write(data)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, path)
+            self.seen.pop(path.name, None)
+        except OSError:
+            pass
 
     def backfill(self):
         """Uploads changes made here before GitHub was turned on."""

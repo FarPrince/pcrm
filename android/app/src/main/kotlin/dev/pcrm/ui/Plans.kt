@@ -97,10 +97,10 @@ fun ContactPlanRow(vm: AppViewModel, person: Person) {
             }
         }
         Action(0, Icons.Default.DateRange, "Plan", { menu = true }) {
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(Corner.lg)) {
-                DropdownMenuItem(text = { Text("Plan a call") }, leadingIcon = { Icon(Icons.Default.Call, null) }, onClick = { menu = false; planning = PlanKind.CALL })
-                DropdownMenuItem(text = { Text("Plan a hangout") }, leadingIcon = { Icon(Icons.Default.Groups, null) }, onClick = { menu = false; planning = PlanKind.HANGOUT })
-                DropdownMenuItem(text = { Text("Use an event in my calendar") }, leadingIcon = { Icon(Icons.Default.Event, null) }, onClick = { menu = false; linking = true })
+            MorphMenu(menu, { menu = false }) {
+                MenuItem(text = { Text("Plan a call") }, leadingIcon = { Icon(Icons.Default.Call, null) }, onClick = { menu = false; planning = PlanKind.CALL })
+                MenuItem(text = { Text("Plan a hangout") }, leadingIcon = { Icon(Icons.Default.Groups, null) }, onClick = { menu = false; planning = PlanKind.HANGOUT })
+                MenuItem(text = { Text("Use an event in my calendar") }, leadingIcon = { Icon(Icons.Default.Event, null) }, onClick = { menu = false; linking = true })
             }
         }
         Action(1, Icons.Default.Notifications, "Remind me", { vm.nudgeTarget = dev.pcrm.NudgeTarget(person.id) })

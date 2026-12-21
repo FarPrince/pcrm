@@ -6,6 +6,8 @@ import dev.pcrm.data.PendingKind
 import dev.pcrm.data.SyncEntity
 import dev.pcrm.data.SyncState
 import dev.pcrm.data.dateKey
+import dev.pcrm.data.epochLine
+import dev.pcrm.data.epochOf
 import dev.pcrm.data.dateLine
 import dev.pcrm.data.dateRowText
 import dev.pcrm.data.encodeDates
@@ -83,6 +85,26 @@ class SyncTest {
         assertTrue(ops.single().del)
         ops.forEach { st.apply(it) }
         assertTrue(st.diff(emptyMap(), 20, "phone-a") { it.startsWith("t:") }.isEmpty())
+    }
+
+    @Test
+    fun aRewrittenFileIsToldApartByItsEpochLine() {
+        assertEquals("a1b2", epochOf(epochLine("a1b2")))
+        assertNull(epochOf(Op(5, "phone-a", "p:x", mapOf("note" to "one")).toJson()))
+        assertNull(epochOf(""))
+        // The line is not a change, so a reader that does not know about it skips it.
+        assertNull(Op.parse(epochLine("a1b2")))
+    }
+
+    @Test
+    fun aSnapshotInPlaceOfALongFileGivesTheSameState() {
+        val long = SyncState()
+        val lines = (1..50).map { Op(it.toLong(), "phone-a", "p:x", mapOf("note" to "v$it")) } + Op(60, "phone-a", "i:y", del = true)
+        lines.forEach { long.apply(it) }
+        val short = SyncState()
+        long.snapshot().forEach { short.apply(Op.parse(it.toJson())!!) }
+        assertEquals(values(long), values(short))
+        assertTrue(long.snapshot().size < lines.size)
     }
 
     @Test

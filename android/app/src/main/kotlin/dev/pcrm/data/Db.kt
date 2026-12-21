@@ -40,6 +40,7 @@ data class InteractionRow(
     val source: Source,
     val personName: String?,
     val accountName: String?,
+    val durationSec: Long? = null,
 )
 
 data class LatestRow(
@@ -193,7 +194,7 @@ interface PcrmDao {
     // Interactions
     @Query(
         """SELECT i.id, i.personId, i.accountId, i.channel, i.direction, i.at, i.source,
-                  p.name AS personName, a.displayName AS accountName
+                  p.name AS personName, a.displayName AS accountName, i.durationSec
            FROM Interaction i
            LEFT JOIN Person p ON p.id = i.personId
            LEFT JOIN Account a ON a.id = i.accountId

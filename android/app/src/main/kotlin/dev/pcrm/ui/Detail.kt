@@ -22,6 +22,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -33,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -95,10 +97,11 @@ fun SubScreen(
     actions: @Composable RowScope.() -> Unit = {},
     small: Boolean = false,
     titleAlpha: () -> Float = { 1f },
+    onBack: (() -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val back: @Composable () -> Unit = {
-        IconButton(onClick = { vm.back() }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+        IconButton(onClick = { onBack?.invoke() ?: vm.back() }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
     }
     // Flat when scrolled, as on Home.
     val flatBar = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surface)
@@ -119,7 +122,16 @@ fun SubScreen(
                 navigationIcon = back, actions = actions, scrollBehavior = bar, colors = flatBar,
             )
         },
-        content = content,
+        content = { pad ->
+            // The page sits in the same rounded panel as Home, under the bar.
+            Box(
+                Modifier
+                    .padding(pad)
+                    .consumeWindowInsets(pad)
+                    .fillMaxSize()
+                    .panel(),
+            ) { content(PaddingValues()) }
+        },
     )
 }
 
@@ -227,17 +239,17 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
     val person = people.firstOrNull { it.id == id }
     var tierDialog by remember { mutableStateOf(false) }
     var cadenceDialog by remember { mutableStateOf(false) }
-    val scroll = rememberScrollState()
+    val scroll = vm.contactScroll(id)
     val density = androidx.compose.ui.platform.LocalDensity.current
     // The name moves up into the bar as the big header scrolls away.
     val headerPx = with(density) { 72.dp.toPx() }
 
     SubScreen(vm, person?.name ?: "Contact", small = true, titleAlpha = { (scroll.value / headerPx).coerceIn(0f, 1f) }, actions = {
         if (person?.lookupKey != null) {
-            TextButton(shapes = ButtonDefaults.shapes(), onClick = {
+            IconButton(shapes = IconButtonDefaults.shapes(), onClick = {
                 val uri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_LOOKUP_URI, person.lookupKey)
                 runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-            }) { Text("Open in Contacts") }
+            }) { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open in Contacts") }
         }
     }) { pad ->
         if (person == null) {
@@ -267,7 +279,7 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                 .imePadding()
                 .verticalScroll(scroll)
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 120.dp),
+                .padding(bottom = 96.dp),
         ) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Avatar(person.name, tier?.color, 104.dp, photo = person.photoUri, modifier = Modifier.sharedAvatar(from))
@@ -301,11 +313,21 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                 modifier = Modifier.fillMaxWidth().keepAboveKeyboard(), shape = RoundedCornerShape(Corner.lg),
             )
             SectionTitle("Notes")
-            OutlinedTextField(
-                value = note, onValueChange = { v -> note = v; vm.edit(id) { it.copy(note = v) } },
-                placeholder = { Text("Private notes") }, minLines = 2, keyboardOptions = SentenceKeyboard,
-                modifier = Modifier.fillMaxWidth().keepAboveKeyboard(), shape = RoundedCornerShape(Corner.lg),
-            )
+            // A card with the start of the note; tap it to write in the full field.
+            var writing by remember(id) { mutableStateOf(false) }
+            if (!writing) SegRow(
+                index = 0, count = 1, onClick = { writing = true }, headline = "Private notes",
+                supporting = note.ifBlank { "Tap to add a note" }, supportingLines = 3,
+                trailing = { Icon(Icons.Default.Edit, contentDescription = "Edit notes") },
+            ) else {
+                val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                LaunchedEffect(Unit) { focus.requestFocus() }
+                OutlinedTextField(
+                    value = note, onValueChange = { v -> note = v; vm.edit(id) { it.copy(note = v) } },
+                    placeholder = { Text("Private notes") }, minLines = 2, keyboardOptions = SentenceKeyboard,
+                    modifier = Modifier.fillMaxWidth().keepAboveKeyboard().focusRequester(focus), shape = RoundedCornerShape(Corner.lg),
+                )
+            }
 
             SectionTitle("Keep in touch")
             val own = person.cadenceDays
@@ -329,9 +351,9 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                     else Box {
                         var menu by remember { mutableStateOf(false) }
                         TextButton(shapes = ButtonDefaults.shapes(), onClick = { menu = true }) { Text("Pause") }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(Corner.lg)) {
+                        MorphMenu(menu, { menu = false }) {
                             listOf("1 week" to 7, "1 month" to 30, "3 months" to 90).forEach { (label, days) ->
-                                DropdownMenuItem(text = { Text(label) }, onClick = {
+                                MenuItem(text = { Text(label) }, onClick = {
                                     menu = false
                                     vm.edit(id) { it.copy(pausedUntil = System.currentTimeMillis() + days * DAY_MS) }
                                 })
@@ -1011,6 +1033,12 @@ fun TierEditorScreen(vm: AppViewModel, tierId: Long) {
                 SectionTitle("Colour")
                 TierColorPicker(tier.color, tier.name) { vm.save(tier.copy(color = it)) }
                 SectionTitle("Queue · ${members.size}")
+                // At the top, so it is one tap away however long the queue is.
+                FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { adding = true }, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Add people")
+                }
             }
             itemsIndexed(members, key = { _, p -> p.id }) { i, p ->
                 val glow = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -1024,7 +1052,7 @@ fun TierEditorScreen(vm: AppViewModel, tierId: Long) {
                     }
                 }
                 SegRow(
-                    index = i, count = members.size + 1,
+                    index = i, count = members.size,
                     modifier = Modifier.animateItem(),
                     color = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.primaryContainer, glow.value),
                     onClick = { vm.open(Screen.Contact(p.id)) },
@@ -1036,12 +1064,6 @@ fun TierEditorScreen(vm: AppViewModel, tierId: Long) {
                             Icon(Icons.Default.Close, contentDescription = "Remove ${p.name} from tier")
                         }
                     },
-                )
-            }
-            item(key = "add") {
-                SegRow(
-                    index = members.size, count = members.size + 1, onClick = { adding = true }, modifier = Modifier.animateItem(),
-                    leading = { Icon(Icons.Default.Add, contentDescription = null) }, headline = "Add people",
                 )
             }
         }
@@ -1111,7 +1133,7 @@ fun AssignScreen(vm: AppViewModel) {
                     return swipeOn(vm, ctx, a, SwipeTarget(p.id, p, sorting = true, suggested = suggested, picked = picked), label = t?.name ?: a.short)
                 }
                 val (r, l) = vm.swipes(dev.pcrm.SwipeSpot.SORT)
-                SwipeRow(i, shown.size, start = swipe(r, vm.settings.sortTier.first.value), end = swipe(l, vm.settings.sortTier.second.value), modifier = Modifier.animateItem(), distance = vm.settings.swipeDistance.value.fraction) { SegRow(
+                SwipeRow(i, shown.size, start = swipe(r, vm.settings.sortTier.first.value), end = swipe(l, vm.settings.sortTier.second.value), modifier = Modifier.animateItem(), distance = vm.settings.swipeDistance.value.fraction, id = p.id) { SegRow(
                     index = i, count = shown.size, onClick = { vm.open(Screen.Contact(p.id)) },
                     leading = { Avatar(p.name, null, photo = p.photoUri) }, headline = p.name,
                     supporting = (if (last > 0) "In touch ${age(last, now)} ago" else "No calls or messages seen") +
