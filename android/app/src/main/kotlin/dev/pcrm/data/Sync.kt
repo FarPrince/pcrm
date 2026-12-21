@@ -125,6 +125,7 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
         if (uri == null && repo == null) return@withLock
         var sent = 0
         var received = 0
+        var uploaded = 0
         var folderError: String? = null
         var others = emptyList<DocumentFile>()
         var dirName: String? = null
@@ -172,6 +173,8 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
                 prefs.edit().remove(KEY_GH_FULL).apply()
             }
             sent = push(st, dir, files.firstOrNull { it.name == own }, own, repo != null)
+            // Trimming is housekeeping: if it cannot be done now, the sync itself has still worked.
+            if (dir != null) runCatching { compact(st, dir, own) }
             if (uri != null) received += pull(st, others)
         } catch (e: Exception) {
             folderError = e.message ?: e.javaClass.simpleName
@@ -187,6 +190,7 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
                     val name = "changes/$device/${System.currentTimeMillis()}-${newUid().take(6)}.bin"
                     remote.api.create(name, SyncCrypto.seal(remote.key, text))
                     dao.clearOutbox(rows.last().id)
+                    uploaded++
                 }
                 gh = gh.copy(lastAt = System.currentTimeMillis())
                 prefs.edit().putLong(KEY_GH_LAST, gh.lastAt).apply()
@@ -195,6 +199,10 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
             }
         }
         if (repo != null) gh = gh.copy(waiting = dao.outboxCount())
+        // Everything is uploaded and nothing failed: a good moment to fold a long run of small files into one.
+        if (remote != null && gh.error == null && gh.waiting == 0 && remoteFiles.size + uploaded > TIDY_AT) {
+            received += tidyGitHub(st, remote)
+        }
 
         val now = System.currentTimeMillis()
         if (uri != null && folderError == null) prefs.edit().putLong(KEY_LAST, now).apply()
@@ -224,6 +232,58 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
             prefs.edit().putStringSet(KEY_GH_SEEN, seen.toSet()).apply()
         }
         return changed
+    }
+
+    /**
+     * Replaces all of the repository's change files with one that holds the same data, and drops the old git
+     * history, so the repository stays about the size of the data however long sync runs. The computer does the same
+     * (GitHub.tidy in desktop/pcrm_desktop.py) and copes with the phone doing it, and the other way round.
+     * Everything on GitHub is read first, so the new file is the whole truth, and nothing is changed if another
+     * device uploaded while this was being prepared. Any failure, such as a token that cannot rewrite the branch
+     * or a branch protected against it, leaves the repository as it was and is tried again after a pause.
+     * Returns how many records the files read on the way changed here.
+     */
+    private suspend fun tidyGitHub(st: SyncState, remote: Remote): Int {
+        val now = System.currentTimeMillis()
+        if (now < prefs.getLong(KEY_GH_TIDY_AT, 0)) return 0
+        var changed = 0
+        var retryAfter = TIDY_RETRY_ERROR_MS
+        try {
+            val head = remote.api.head() ?: return 0
+            val files = remote.api.list()
+            if (files.size <= TIDY_AT) return 0
+            changed = pullGitHub(st, remote, files)
+            val text = st.snapshot().joinToString("") { it.toJson() + "\n" }.toByteArray()
+            val name = "changes/$device/${now}-all.bin"
+            retryAfter = if (remote.api.replaceAll(head, name, SyncCrypto.seal(remote.key, text))) 0 else TIDY_RETRY_BUSY_MS
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+        prefs.edit().putLong(KEY_GH_TIDY_AT, if (retryAfter == 0L) 0 else now + retryAfter).apply()
+        return changed
+    }
+
+    /**
+     * Keeps this device's own change file from growing for ever. Once it is much longer than the data it adds up to,
+     * it is rewritten as a snapshot, under a new epoch line so the other devices read it again from the top (they
+     * remember how many lines they read). Nothing is lost: this device's own changes are all in [st], and the other
+     * devices merge a snapshot as they would any other lines. Checked at most once a day.
+     */
+    private fun compact(st: SyncState, dir: DocumentFile, name: String) {
+        val now = System.currentTimeMillis()
+        if (now < prefs.getLong(KEY_COMPACT_AT, 0)) return
+        val file = dir.findFile(name) ?: return
+        val size = file.length()
+        if (size < COMPACT_MIN_BYTES) return
+        prefs.edit().putLong(KEY_COMPACT_AT, now + COMPACT_EVERY_MS).apply()
+        val body = (epochLine(newUid()) + "\n" + st.snapshot().joinToString("") { it.toJson() + "\n" }).toByteArray()
+        if (size < body.size * 2L) return
+        repeat(2) {
+            ctx.contentResolver.openOutputStream(file.uri, "wt")!!.use { it.write(body) }
+            if (file.length() == body.size.toLong()) return
+        }
+        throw IllegalStateException("Could not rewrite $name in the sync folder.")
     }
 
     private suspend fun load(): SyncState {
@@ -366,22 +426,30 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
     private suspend fun pull(st: SyncState, files: List<DocumentFile>): Int {
         val ops = ArrayList<Op>()
         val counters = HashMap<String, Int>()
+        val epochs = HashMap<String, String?>()
         for (f in files) {
             val name = f.name ?: continue
             val key = KEY_LINES + name
             val lines = ctx.contentResolver.openInputStream(f.uri)?.use { it.readBytes() }?.toString(Charsets.UTF_8)
                 ?.split('\n')?.filter { it.isNotBlank() } ?: continue
-            // A file that got shorter was replaced; read it again from the top (merging is repeat-safe).
-            val done = prefs.getInt(key, 0).let { if (it > lines.size) 0 else it }
+            // A file that got shorter, or whose epoch line changed, was rewritten (see compact); read it again from
+            // the top (merging is repeat-safe).
+            val epoch = lines.firstOrNull()?.let(::epochOf)
+            val sameEpoch = prefs.getString(key + EPOCH, null) == epoch
+            val done = if (!sameEpoch) 0 else prefs.getInt(key, 0).let { if (it > lines.size) 0 else it }
             var read = done
             for (line in lines.drop(done)) {
-                ops += Op.parse(line) ?: break // a half-written last line is picked up next time
+                if (epochOf(line) == null) ops += Op.parse(line) ?: break // a half-written last line is picked up next time
                 read++
             }
             counters[key] = read
+            epochs[key + EPOCH] = epoch
         }
         val changed = merge(st, ops)
-        prefs.edit().apply { counters.forEach { (k, v) -> putInt(k, v) } }.apply()
+        prefs.edit().apply {
+            counters.forEach { (k, v) -> putInt(k, v) }
+            epochs.forEach { (k, v) -> if (v == null) remove(k) else putString(k, v) }
+        }.apply()
         return changed
     }
 
@@ -734,6 +802,16 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
         private const val KEY_DEVICE = "sync_device"
         private const val KEY_LAST = "sync_last"
         private const val KEY_LINES = "sync_lines:"
+        private const val EPOCH = "#epoch"
+        private const val KEY_COMPACT_AT = "sync_compact_at"
+        private const val KEY_GH_TIDY_AT = "gh_tidy_at"
+        /** With more files than this on GitHub, they are replaced by one; the computer's TIDY_AT is the same. */
+        private const val TIDY_AT = 200
+        private const val TIDY_RETRY_BUSY_MS = 10 * 60_000L
+        private const val TIDY_RETRY_ERROR_MS = 24 * 3_600_000L
+        /** A change file under this size is left alone. */
+        private const val COMPACT_MIN_BYTES = 512 * 1024L
+        private const val COMPACT_EVERY_MS = 24 * 3_600_000L
         private const val KEY_GH_REPO = "gh_repo"
         private const val KEY_GH_TOKEN = "gh_token"
         private const val KEY_GH_KEY = "gh_key"

@@ -47,6 +47,16 @@ data class Op(val ts: Long, val dev: String, val id: String, val fields: Map<Str
     }
 }
 
+/**
+ * A change file that was rewritten as a snapshot (see Sync.compact) starts with a line naming that rewrite, so a
+ * device that had read part of the old file knows to read the new one from the top. Readers of changes skip it.
+ */
+fun epochLine(epoch: String): String = JSONObject().put("epoch", epoch).toString()
+
+/** The rewrite named by [line], or null if it is an ordinary line. */
+fun epochOf(line: String): String? =
+    if (line.startsWith("{\"epoch\"")) runCatching { JSONObject(line).getString("epoch") }.getOrNull() else null
+
 /** JSON values reduced to String, Long, Boolean or null so they compare with ==. */
 fun plain(v: Any?): Any? = when (v) {
     null, JSONObject.NULL -> null
