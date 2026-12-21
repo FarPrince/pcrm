@@ -1085,6 +1085,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.pendingSections(vm: A
     )
     val ordered = pendingOrder(pending, tiers, now)
     item(key = "planned") { PlannedSection(vm, now) }
+    item(key = "reminders") { RemindersSection(vm, now) }
     if (pending.isEmpty() && showEmpty) {
         item(key = "caughtup") {
             val people by vm.people.collectAsState()
@@ -1141,6 +1142,35 @@ private fun PlannedSection(vm: AppViewModel, now: Long) {
                 headline = p?.name ?: plan.title,
                 supporting = "${plan.title} · ${planWhen(plan.at, now)}" + if (p == null || p.nextTime.isBlank()) "" else "\nNext time: ${p.nextTime}",
             ) }
+        }
+    }
+}
+
+/** Reminders you set with "Remind me", still ahead, soonest first. Tap one to change it. */
+@Composable
+private fun RemindersSection(vm: AppViewModel, now: Long) {
+    val nudges by vm.nudges.collectAsState()
+    val people by vm.people.collectAsState()
+    val tiers by vm.tiers.collectAsState()
+    val ahead = remember(nudges) { nudges.filter { !it.done }.sortedBy { it.at } }
+    if (ahead.isEmpty()) return
+    val byId = remember(people) { people.associateBy { it.id } }
+    val folded = vm.collapsed["reminders"] == true
+    Column {
+        PinnedHeader("Reminders", ahead.size, collapsed = folded, onToggle = { vm.collapsed["reminders"] = !folded })
+        if (!folded) ahead.forEachIndexed { i, n ->
+            val p = byId[n.personId]
+            SegRow(
+                index = i, count = ahead.size, onClick = { vm.nudgeTarget = dev.pcrm.NudgeTarget(n.personId, n) },
+                leading = { Avatar(p?.name ?: "?", tiers.firstOrNull { it.id == p?.tierId }?.color, photo = p?.photoUri) },
+                headline = p?.name ?: n.kind.label,
+                supporting = "${n.kind.label} · ${planWhen(n.at, now)}" + if (n.note.isBlank()) "" else "\n${n.note}",
+                trailing = {
+                    IconButton(onClick = { vm.deleteNudge(n) }, shapes = IconButtonDefaults.shapes()) {
+                        Icon(Icons.Default.Close, contentDescription = "Remove this reminder")
+                    }
+                },
+            )
         }
     }
 }
