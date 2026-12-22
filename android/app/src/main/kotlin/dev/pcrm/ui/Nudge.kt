@@ -48,12 +48,17 @@ fun NudgesSection(vm: AppViewModel, person: Person, now: Long) {
             headline = "${n.kind.label} · ${planWhen(n.at, now)}",
             supporting = n.note.ifBlank { null },
             onClick = { vm.nudgeTarget = NudgeTarget(person.id, n) },
-            trailing = {
-                IconButton(onClick = { vm.deleteNudge(n) }, shapes = IconButtonDefaults.shapes()) {
-                    Icon(Icons.Default.Close, contentDescription = "Remove this reminder")
-                }
-            },
+            trailing = { RemoveNudgeButton(vm, n) },
         )
+    }
+}
+
+/** The ✕ at the end of a reminder's row. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun RemoveNudgeButton(vm: AppViewModel, n: Nudge) {
+    IconButton(onClick = { vm.deleteNudge(n) }, shapes = IconButtonDefaults.shapes()) {
+        Icon(Icons.Default.Close, contentDescription = "Remove this reminder")
     }
 }
 

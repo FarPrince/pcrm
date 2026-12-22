@@ -12,6 +12,7 @@ import android.telephony.TelephonyManager
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -103,6 +104,10 @@ fun planKey(plan: dev.pcrm.data.Plan) = "plan:${plan.id}"
 enum class SwipeDistance(val label: String, val fraction: Float) { SHORT("Short", 0.25f), MEDIUM("Medium", 0.35f), LONG("Long", 0.5f) }
 
 
+const val FILTER_ALL = 0L
+const val FILTER_NO_TIER = -1L
+const val FILTER_SKIPPED = -2L
+
 sealed interface Screen {
     data object Home : Screen
     /** [from] names the row it was opened from, so that row's avatar can fly into place. */
@@ -139,11 +144,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Which source Recent shows, whether Tiers is being reordered, and which tier People shows: set from the header bar. */
     var recentFilter by mutableIntStateOf(0)
     var tiersReordering by mutableStateOf(false)
-    var peopleFilter by mutableIntStateOf(0)
+    /** A tier's id, or one of the FILTER_ values: an id, so adding or reordering tiers leaves the filter alone. */
+    var peopleFilter by mutableLongStateOf(FILTER_ALL)
+    /** The group open in Settings, kept here so it is still open after coming back from a screen on top. */
+    var settingsPage by mutableStateOf<String?>(null)
     // Scroll positions live here rather than in the screens, which leave composition when you open another
     // one; going back then finds each page where you left it.
     val homeLists = List(4) { androidx.compose.foundation.lazy.LazyListState() }
-    val settingsScroll = androidx.compose.foundation.ScrollState(0)
     private val contactScrolls = HashMap<Long, androidx.compose.foundation.ScrollState>()
     fun contactScroll(id: Long) = contactScrolls.getOrPut(id) { androidx.compose.foundation.ScrollState(0) }
     var logTarget by mutableStateOf<LogTarget?>(null)
@@ -264,6 +271,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun open(s: Screen) {
+        // Settings and a contact's page open at the start, unless they are already underneath.
+        if (s == Screen.Settings) settingsPage = null
+        if (s is Screen.Contact && stack.none { it is Screen.Contact && it.id == s.id }) contactScrolls.remove(s.id)
         stack.add(s)
     }
 
