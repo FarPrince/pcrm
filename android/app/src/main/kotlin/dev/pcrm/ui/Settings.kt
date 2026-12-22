@@ -123,6 +123,13 @@ fun SettingsScreen(vm: AppViewModel) {
                         trailing = { Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
                     )
                 }
+                // A group with a single setting is not worth a page of its own.
+                SectionTitle("Appearance")
+                SegRow(
+                    index = 0, count = 1, headline = "Pure black in dark mode",
+                    supporting = "For black themes and OLED screens",
+                    trailing = { HapticSwitch(checked = vm.settings.pureBlack.value, onCheckedChange = { vm.settings.pureBlack.value = it }) },
+                )
             }
             if (shownPage == "access") key(tick, asked) {
                 // Once everything is allowed there is nothing to do here, so it folds into one line.
@@ -221,15 +228,6 @@ fun SettingsScreen(vm: AppViewModel) {
                 ))
                 Footnote("One notification at 8 with each part that is on. Turn all three off for none.")
             }
-
-            }
-            if (shownPage == "look") {
-            SectionTitle("Appearance")
-            SegRow(
-                index = 0, count = 1, headline = "Pure black in dark mode",
-                supporting = "For black themes and OLED screens",
-                trailing = { HapticSwitch(checked = vm.settings.pureBlack.value, onCheckedChange = { vm.settings.pureBlack.value = it }) },
-            )
 
             }
             if (shownPage == "access") {
@@ -519,7 +517,6 @@ private val settingsPages = listOf(
     SettingsPage("access", "Access and privacy", "What the app may read, the lock, and what it stores", androidx.compose.material.icons.Icons.Default.Lock),
     SettingsPage("alerts", "Detection and reminders", "What is logged by itself, and the quiet reminders", androidx.compose.material.icons.Icons.Default.Notifications),
     SettingsPage("home", "Home and swipes", "Who shows on Home, what each swipe does", androidx.compose.material.icons.Icons.Default.Home),
-    SettingsPage("look", "Appearance", "Dark mode and black themes", androidx.compose.material.icons.Icons.Default.Palette),
     SettingsPage("calendar", "Calendar", "Plans in your calendar, and events picked up", androidx.compose.material.icons.Icons.Default.DateRange),
     SettingsPage("sync", "Sync", "Syncthing and GitHub", androidx.compose.material.icons.Icons.Default.Sync),
     SettingsPage("data", "Data and backup", "Read the phone's logs, match accounts, back up and export", androidx.compose.material.icons.Icons.Default.Storage),
