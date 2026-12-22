@@ -556,7 +556,7 @@ private fun peopleFilters(tiers: List<Tier>): List<Long> = listOf(FILTER_ALL) + 
 private fun HeaderMenu(icon: ImageVector, description: String, choices: List<PillChoice>, selected: Int, onSelect: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        BarButton(onClick = { open = true }) { Icon(icon, contentDescription = description) }
+        BarButton(onClick = { open = true }, checked = open) { Icon(icon, contentDescription = description) }
         MorphMenu(open, { open = false }) {
             choices.forEachIndexed { i, ch ->
                 MenuItem(

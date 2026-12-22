@@ -1377,12 +1377,19 @@ fun AdaptiveTopAppBar(
     }
 }
 
-/** One button in a page bar's action group: a 48 by 44 chip with small corners, which the group rounds at its ends. */
+/**
+ * One button in a page bar's action group: a 48 by 44 chip with small corners, which the group rounds at its ends. Its
+ * corners round while it is pressed, and while [checked] (its menu is out), and spring back after.
+ */
 @Composable
-fun BarButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun BarButton(onClick: () -> Unit, modifier: Modifier = Modifier, checked: Boolean = false, content: @Composable () -> Unit) {
     val c = MaterialTheme.colorScheme
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val corner by animateDpAsState(if (pressed || checked) 20.dp else 6.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "barCorner")
     Surface(
-        onClick = onClick, shape = RoundedCornerShape(6.dp), color = c.surfaceContainerHigh, contentColor = c.onSurface,
+        onClick = onClick, interactionSource = interaction, shape = RoundedCornerShape(corner.coerceAtLeast(0.dp)),
+        color = if (checked) c.surfaceContainerHighest else c.surfaceContainerHigh, contentColor = c.onSurface,
         modifier = modifier.size(width = 48.dp, height = 44.dp),
     ) { Box(contentAlignment = Alignment.Center) { content() } }
 }
