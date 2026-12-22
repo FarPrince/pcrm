@@ -117,6 +117,9 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.material3.ButtonDefaults
 import kotlin.math.roundToInt
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -291,10 +294,27 @@ private val dests = listOf(
 private fun DockedTabs(tab: Int, badge: Int, go: (Int) -> Unit, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
+    val density = LocalDensity.current
     var width by remember { mutableStateOf(1) }
     val current by rememberUpdatedState(tab)
     val goTo by rememberUpdatedState(go)
-    Row(
+    // Where each tab sits (left edge and width, in pixels). One chip follows the tab you are on, so it glides from tab
+    // to tab, stretching as it goes, instead of one chip fading out and another fading in.
+    val bounds = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }
+    val target = bounds[tab]
+    val chipLeft = remember { androidx.compose.animation.core.Animatable(0f) }
+    val chipWidth = remember { androidx.compose.animation.core.Animatable(0f) }
+    var placed by remember { mutableStateOf(false) }
+    LaunchedEffect(target) {
+        val (x, w) = target ?: return@LaunchedEffect
+        if (!placed) {
+            chipLeft.snapTo(x); chipWidth.snapTo(w); placed = true
+        } else {
+            launch { chipLeft.animateTo(x, motion.fastSpatialSpec()) }
+            launch { chipWidth.animateTo(w, motion.fastSpatialSpec()) }
+        }
+    }
+    Box(
         modifier
             .fillMaxWidth()
             .navigationBarsPadding()
@@ -310,30 +330,73 @@ private fun DockedTabs(tab: Int, badge: Int, go: (Int) -> Unit, modifier: Modifi
                     if (i != at) { at = i; goTo(i) }
                 }
             },
-        horizontalArrangement = Arrangement.SpaceAround,
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        dests.forEachIndexed { i, d ->
-            val selected = tab == i
-            val bg = androidx.compose.animation.animateColorAsState(if (selected) c.surfaceContainerHigh else Color.Transparent, motion.defaultEffectsSpec(), label = "tabBg")
-            Box(
-                Modifier
-                    .weight(1f)
-                    .widthIn(max = 80.dp)
-                    .height(50.dp)
-                    .clip(CircleShape)
-                    .drawBehind { drawRect(bg.value) }
-                    .clickable(role = Role.Tab) { go(i) }
-                    .semantics { this.selected = selected },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box {
-                    Icon(
-                        if (selected) d.selected else d.unselected, contentDescription = d.title,
-                        tint = if (selected) c.onSurface else c.onSurfaceVariant,
-                    )
-                    if (i == 0 && badge > 0) Badge(Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-4).dp)) {
-                        Text(if (badge > 99) "99+" else badge.toString())
+        if (placed) Box(
+            Modifier
+                .offset { IntOffset(chipLeft.value.roundToInt(), 0) }
+                .width(with(density) { chipWidth.value.toDp() })
+                .height(50.dp)
+                .clip(CircleShape)
+                .background(c.surfaceContainerHigh),
+        )
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
+            dests.forEachIndexed { i, d ->
+                val selected = tab == i
+                // The icon pops and tilts a little when its tab is chosen, and its name shows in a bubble above it
+                // for a moment, since the bar has icons only.
+                val pop = remember { androidx.compose.animation.core.Animatable(1f) }
+                val tilt = remember { androidx.compose.animation.core.Animatable(0f) }
+                val bubble = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+                var first by remember { mutableStateOf(true) }
+                LaunchedEffect(selected) {
+                    if (first) { first = false; return@LaunchedEffect }
+                    if (selected) {
+                        val bounce = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.4f, stiffness = androidx.compose.animation.core.Spring.StiffnessMedium)
+                        launch { tilt.snapTo(-14f); tilt.animateTo(0f, bounce) }
+                        launch { bubble.targetState = true; kotlinx.coroutines.delay(750); bubble.targetState = false }
+                        pop.snapTo(0.7f)
+                        pop.animateTo(1f, bounce)
+                    } else {
+                        bubble.targetState = false
+                    }
+                }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .widthIn(max = 80.dp)
+                        .height(50.dp)
+                        .onGloballyPositioned { bounds[i] = it.positionInParent().x to it.size.width.toFloat() }
+                        .clip(CircleShape)
+                        .clickable(role = Role.Tab) { go(i) }
+                        .semantics { this.selected = selected },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box {
+                        Icon(
+                            if (selected) d.selected else d.unselected, contentDescription = d.title,
+                            tint = if (selected) c.onSurface else c.onSurfaceVariant,
+                            modifier = Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value; rotationZ = tilt.value },
+                        )
+                        if (i == 0 && badge > 0) Badge(Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-4).dp)) {
+                            Text(if (badge > 99) "99+" else badge.toString())
+                        }
+                    }
+                    if (bubble.currentState || bubble.targetState) androidx.compose.ui.window.Popup(
+                        alignment = Alignment.TopCenter,
+                        offset = IntOffset(0, with(density) { -46.dp.roundToPx() }),
+                        properties = androidx.compose.ui.window.PopupProperties(focusable = false),
+                    ) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visibleState = bubble,
+                            enter = androidx.compose.animation.fadeIn(motion.fastEffectsSpec()) +
+                                androidx.compose.animation.scaleIn(motion.fastSpatialSpec(), initialScale = 0.6f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)),
+                            exit = androidx.compose.animation.fadeOut(motion.fastEffectsSpec()) +
+                                androidx.compose.animation.scaleOut(motion.fastSpatialSpec(), targetScale = 0.6f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)),
+                        ) {
+                            Surface(shape = CircleShape, color = c.inverseSurface, contentColor = c.inverseOnSurface) {
+                                Text(d.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+                            }
+                        }
                     }
                 }
             }
