@@ -87,8 +87,8 @@ import dev.pcrm.data.suggestTier
 import dev.pcrm.data.nameMatches
 
 /**
- * A screen opened from Home: a large title that shrinks into the bar as you scroll. With [small], the bar
- * stays small and [titleAlpha] fades its title in, for a screen whose own header already shows the name.
+ * A screen opened from Home. With [small], or in a short window, the title is the smaller one and [titleAlpha]
+ * fades it in, for a screen whose own header already shows the name.
  */
 @Composable
 fun SubScreen(
@@ -98,28 +98,23 @@ fun SubScreen(
     small: Boolean = false,
     titleAlpha: () -> Float = { 1f },
     onBack: (() -> Unit)? = null,
-    content: @Composable (PaddingValues) -> Unit,
+    content: @Composable () -> Unit,
 ) {
     val back: @Composable () -> Unit = {
         BarButton(onClick = { onBack?.invoke() ?: vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
     }
-    // Flat when scrolled, as on Home.
-    val flatBar = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surface)
     // A short window, as in split screen, has no room for the large title, so it gets the small bar too.
     val compact = small || shortWindow()
-    val bar = adaptiveBarScroll(compact)
     Scaffold(
-        modifier = Modifier.nestedScroll(bar.nestedScrollConnection),
         topBar = {
             AdaptiveTopAppBar(
-                compact,
                 title = {
                     if (compact) Text(
                         title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLargeEmphasized,
                         modifier = Modifier.graphicsLayer { alpha = titleAlpha() },
                     ) else Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
-                navigationIcon = back, actions = actions, scrollBehavior = bar, colors = flatBar,
+                navigationIcon = back, actions = actions,
             )
         },
         content = { pad ->
@@ -130,7 +125,7 @@ fun SubScreen(
                     .consumeWindowInsets(pad)
                     .fillMaxSize()
                     .panel(),
-            ) { content(PaddingValues()) }
+            ) { content() }
         },
     )
 }
@@ -251,9 +246,8 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                 runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
             }) { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open in Contacts") }
         }
-    }) { pad ->
+    }) {
         if (person == null) {
-            Box(Modifier.padding(pad))
             return@SubScreen
         }
         val tier = tiers.firstOrNull { it.id == person.tierId }
@@ -270,7 +264,6 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
         val toolbarScroll = FloatingToolbarDefaults.exitAlwaysScrollBehavior(exitDirection = FloatingToolbarExitDirection.Bottom)
         Box(
             Modifier
-                .padding(pad)
                 .fillMaxSize()
                 .nestedScroll(toolbarScroll),
         ) {
@@ -778,8 +771,8 @@ fun MatchScreen(vm: AppViewModel) {
     val linked = accounts.filter { it.personId != null }
     val ignored = accounts.filter { it.ignored && !it.isGroup && it.personId == null }
 
-    SubScreen(vm, "Match accounts") { pad ->
-        LazyColumn(Modifier.padding(pad).consumeWindowInsets(pad).imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
+    SubScreen(vm, "Match accounts") {
+        LazyColumn(Modifier.imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
             if (accounts.isEmpty()) {
                 item {
                     EmptyState(
@@ -1015,14 +1008,13 @@ fun TierEditorScreen(vm: AppViewModel, tierId: Long) {
 
     SubScreen(vm, "Edit tier", actions = {
         TextButton(shapes = ButtonDefaults.shapes(), onClick = { confirmDelete = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-    }) { pad ->
+    }) {
         if (tier == null) {
-            Box(Modifier.padding(pad))
             return@SubScreen
         }
         var name by remember(tierId) { mutableStateOf(tier.name) }
         val members = queueOrder(people.filter { it.tierId == tierId }, now)
-        LazyColumn(Modifier.padding(pad).consumeWindowInsets(pad).imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
+        LazyColumn(Modifier.imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
             item {
                 OutlinedTextField(
                     value = name, onValueChange = { name = it; if (it.isNotBlank()) vm.save(tier.copy(name = it.trim())) },
@@ -1111,8 +1103,8 @@ fun AssignScreen(vm: AppViewModel) {
     // How often you are in touch with each person, worked out again whenever new calls or messages arrive.
     val gaps by produceState(emptyMap<Long, Int>(), latest) { value = runCatching { vm.repo.touchGaps() }.getOrDefault(emptyMap()) }
 
-    SubScreen(vm, "Sort into tiers") { pad ->
-        LazyColumn(Modifier.padding(pad).consumeWindowInsets(pad).imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
+    SubScreen(vm, "Sort into tiers") {
+        LazyColumn(Modifier.imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
             item {
                 SearchPill(q, { q = it }, "Search people", Modifier.fillMaxWidth().padding(bottom = 12.dp))
                 if (shown.isEmpty()) EmptyState(
@@ -1133,7 +1125,7 @@ fun AssignScreen(vm: AppViewModel) {
                     return swipeOn(vm, ctx, a, SwipeTarget(p.id, p, sorting = true, suggested = suggested, picked = picked), label = t?.name ?: a.short)
                 }
                 val (r, l) = vm.swipes(dev.pcrm.SwipeSpot.SORT)
-                SwipeRow(i, shown.size, start = swipe(r, vm.settings.sortTier.first.value), end = swipe(l, vm.settings.sortTier.second.value), modifier = Modifier.animateItem(), distance = vm.settings.swipeDistance.value.fraction, id = p.id) { SegRow(
+                SwipeRow(i, shown.size, start = swipe(r, vm.settings.sortTier.first.value), end = swipe(l, vm.settings.sortTier.second.value), modifier = Modifier.animateItem(), distance = vm.settings.swipeDistance.value.fraction) { SegRow(
                     index = i, count = shown.size, onClick = { vm.open(Screen.Contact(p.id)) },
                     leading = { Avatar(p.name, null, photo = p.photoUri) }, headline = p.name,
                     supporting = (if (last > 0) "In touch ${age(last, now)} ago" else "No calls or messages seen") +

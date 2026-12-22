@@ -143,7 +143,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // Scroll positions live here rather than in the screens, which leave composition when you open another
     // one; going back then finds each page where you left it.
     val homeLists = List(4) { androidx.compose.foundation.lazy.LazyListState() }
-    val settingsScroll = androidx.compose.foundation.ScrollState(0)
     private val contactScrolls = HashMap<Long, androidx.compose.foundation.ScrollState>()
     fun contactScroll(id: Long) = contactScrolls.getOrPut(id) { androidx.compose.foundation.ScrollState(0) }
     var logTarget by mutableStateOf<LogTarget?>(null)

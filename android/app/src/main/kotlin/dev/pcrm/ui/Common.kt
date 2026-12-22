@@ -24,7 +24,6 @@ import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.ui.composed
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -481,8 +480,7 @@ fun HapticSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier:
  * another button may widen in its place. A round ↑ appears above them at the same moment, to go back to the top.
  * A tab with a single button keeps it wide.
  *
- * While [open] (a menu or search grown out of one of the buttons) the ↑ hides, the list behind dims, and tapping
- * it or going back calls [onClose].
+ * While [open] (search grown out of one of the buttons) the ↑ hides, and going back calls [onClose].
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -491,38 +489,27 @@ fun BoxScope.TabPills(
     visible: Boolean = true,
     open: Boolean = false,
     onClose: () -> Unit = {},
-    /** Dim the list while open; a menu does, a search does not, so you can see what it finds. */
-    scrim: Boolean = true,
     content: @Composable RowScope.(scrolled: Boolean) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val scrolled by remember(list) { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 0 } }
     val motion = MaterialTheme.motionScheme
     androidx.activity.compose.BackHandler(enabled = open && visible, onBack = onClose)
-    // Read only while drawing, so the dimming doesn't recompose the buttons on every frame of the menu growing.
-    val dim = animateFloatAsState(if (open && visible && scrim) 0.32f else 0f, motion.defaultEffectsSpec(), label = "dim")
-    val scrimColor = MaterialTheme.colorScheme.scrim
     val imeUp = WindowInsets.isImeVisible
     // Tucked away while scrolling down a short window, unless one of them is open.
     val shown = visible && (open || !LocalTucked.current)
     // A short window has no room for the ↑ on top of the row, so it goes at the row's start instead.
     val short = shortWindow()
-    Box(
-        Modifier
-            .matchParentSize()
-            .drawBehind { if (dim.value > 0f) drawRect(scrimColor.copy(alpha = dim.value)) }
-            .then(if (open && visible && scrim) Modifier.clickable(interactionSource = null, indication = null, onClick = onClose) else Modifier),
-    )
     androidx.compose.animation.AnimatedVisibility(
         visible = shown,
         enter = floatUpIn(),
         exit = sinkDownOut(),
         modifier = Modifier
             .align(Alignment.BottomCenter)
-            // Clear whichever is taller: the floating bar below, or the part of the keyboard over this window. A keyboard
-            // can be open without covering the window at all, as in split screen, and then the bar is still there.
+            // Clear the part of the keyboard over this window. A keyboard can be open without covering the window at all,
+            // as in split screen.
             .imePadding()
-            .padding(start = 11.dp, end = 11.dp, bottom = (if (imeUp) 8.dp else 16.dp) + LocalNavClearance.current),
+            .padding(start = 11.dp, end = 11.dp, bottom = if (imeUp) 8.dp else 16.dp),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val toTop = @Composable { Pill(Icons.Default.ArrowUpward, "Back to the top", { scope.launch { list.animateScrollToItem(0) } }, small = true) }
@@ -540,9 +527,6 @@ fun BoxScope.TabPills(
         }
     }
 }
-
-/** Room a floating bar below takes, so [TabPills] sit above it, or above the keyboard where that reaches higher. */
-val LocalNavClearance = androidx.compose.runtime.staticCompositionLocalOf { 0.dp }
 
 /** Whether the buttons floating over a list are tucked away for now, while scrolling down a short window. */
 val LocalTucked = compositionLocalOf { false }
@@ -602,71 +586,8 @@ fun Pill(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifi
     ) { PillFace(icon, label, expanded, small) }
 }
 
-/** One choice in a [MenuPill]. */
+/** One choice in a header button's menu. */
 class PillChoice(val label: String, val icon: (@Composable () -> Unit)? = null)
-
-/**
- * A floating button that grows into its own menu: the same surface widens and rises into a card listing
- * [choices], with the one in use marked, and shrinks back into the button once you pick or tap away.
- */
-@Composable
-fun MenuPill(
-    icon: ImageVector, label: String, choices: List<PillChoice>, selected: Int, onSelect: (Int) -> Unit,
-    open: Boolean, onOpen: (Boolean) -> Unit, expanded: Boolean, primary: Boolean = false,
-) {
-    val haptic = LocalHapticFeedback.current
-    val motion = MaterialTheme.motionScheme
-    val c = MaterialTheme.colorScheme
-    val (pillBg, pillFg) = pillColors(primary)
-    // The colour is drawn behind rather than handed to the Surface, so it changes without recomposing the menu.
-    val bg = androidx.compose.animation.animateColorAsState(if (open) c.surfaceContainerHigh else pillBg, motion.defaultEffectsSpec(), label = "menuBg")
-    val fg = if (open) c.onSurface else pillFg
-    val spatial = motion.defaultSpatialSpec<androidx.compose.ui.unit.IntSize>()
-    val fadeIn = motion.defaultEffectsSpec<Float>()
-    val fadeOut = motion.fastEffectsSpec<Float>()
-    Surface(shape = RoundedCornerShape(28.dp), shadowElevation = 3.dp, color = Color.Transparent, contentColor = fg) {
-        Box(Modifier.drawBehind { drawRect(bg.value) }) {
-        androidx.compose.animation.AnimatedContent(
-            open,
-            transitionSpec = {
-                (androidx.compose.animation.fadeIn(fadeIn) togetherWith androidx.compose.animation.fadeOut(fadeOut))
-                    .using(androidx.compose.animation.SizeTransform(clip = true) { _, _ -> spatial })
-            },
-            contentAlignment = Alignment.BottomCenter,
-            label = "menuPill",
-        ) { o ->
-            if (!o) Box(Modifier.clickable { haptic.performHapticFeedback(HapticFeedbackType.VirtualKey); onOpen(true) }) {
-                PillFace(icon, label, expanded)
-            }
-            // A fixed width: measuring the widest choice on every frame of the growing made it stutter.
-            // It scrolls when there is less room above the pills than it needs, as in split screen.
-            else Column(
-                Modifier
-                    .width(240.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(8.dp),
-            ) {
-                choices.forEachIndexed { i, ch ->
-                    val on = i == selected
-                    Surface(
-                        onClick = { haptic.performHapticFeedback(HapticFeedbackType.VirtualKey); onSelect(i); onOpen(false) },
-                        shape = RoundedCornerShape(20.dp),
-                        color = if (on) c.secondaryContainer else Color.Transparent,
-                        contentColor = if (on) c.onSecondaryContainer else c.onSurface,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (ch.icon != null) { Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { ch.icon.invoke() }; Spacer(Modifier.width(12.dp)) }
-                            Text(ch.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (on) { Spacer(Modifier.width(12.dp)); Icon(Icons.Default.Check, contentDescription = "In use", Modifier.size(20.dp)) }
-                        }
-                    }
-                }
-            }
-        }
-        }
-    }
-}
 
 /**
  * A Search button that grows into a search bar along the bottom, above the keyboard. Leave it with the ✕ or
@@ -782,9 +703,10 @@ fun LetterIndex(letters: List<String>, modifier: Modifier = Modifier, onPick: (S
 }
 
 /** The rounded panel every screen's content sits in, under the top bar: one shape and one margin, so they all match. */
-fun Modifier.panel(): Modifier = composed {
+@Composable
+fun Modifier.panel(): Modifier {
     val shape = RoundedCornerShape(Corner.xl)
-    this
+    return this
         .padding(horizontal = 4.dp)
         .padding(bottom = 4.dp)
         .clip(shape)
@@ -801,7 +723,7 @@ val ListEnd = 24.dp
  * button at the bottom. Fill it with [MenuItem]s.
  */
 @Composable
-fun MorphMenu(expanded: Boolean, onDismiss: () -> Unit, modifier: Modifier = Modifier, above: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+fun MorphMenu(expanded: Boolean, onDismiss: () -> Unit, above: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val motion = MaterialTheme.motionScheme
     val state = remember { androidx.compose.animation.core.MutableTransitionState(false) }
     state.targetState = expanded
@@ -820,7 +742,7 @@ fun MorphMenu(expanded: Boolean, onDismiss: () -> Unit, modifier: Modifier = Mod
             exit = androidx.compose.animation.scaleOut(motion.fastSpatialSpec(), targetScale = 0.3f, transformOrigin = origin) +
                 androidx.compose.animation.fadeOut(motion.fastEffectsSpec()),
         ) {
-            Surface(shape = RoundedCornerShape(Corner.xl), color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp, modifier = modifier) {
+            Surface(shape = RoundedCornerShape(Corner.xl), color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp) {
                 Column(Modifier.widthIn(min = 200.dp, max = 280.dp).heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(vertical = 8.dp), content = content)
             }
         }
@@ -830,15 +752,15 @@ fun MorphMenu(expanded: Boolean, onDismiss: () -> Unit, modifier: Modifier = Mod
 /** One choice in a [MorphMenu]; the one in use ([selected]) gets the tonal fill and a tick. */
 @Composable
 fun MenuItem(
-    text: @Composable () -> Unit, onClick: () -> Unit, modifier: Modifier = Modifier,
-    leadingIcon: (@Composable () -> Unit)? = null, trailingIcon: (@Composable () -> Unit)? = null, selected: Boolean = false,
+    text: @Composable () -> Unit, onClick: () -> Unit,
+    leadingIcon: (@Composable () -> Unit)? = null, selected: Boolean = false,
 ) {
     val c = MaterialTheme.colorScheme
     DropdownMenuItem(
         text = text, onClick = onClick, leadingIcon = leadingIcon,
-        trailingIcon = trailingIcon ?: if (selected) ({ Icon(Icons.Default.Check, contentDescription = "In use", Modifier.size(20.dp)) }) else null,
+        trailingIcon = if (selected) ({ Icon(Icons.Default.Check, contentDescription = "In use", Modifier.size(20.dp)) }) else null,
         colors = MenuDefaults.itemColors(textColor = if (selected) c.onSecondaryContainer else c.onSurface),
-        modifier = modifier
+        modifier = Modifier
             .padding(horizontal = 8.dp)
             .clip(RoundedCornerShape(Corner.lgPlus))
             .background(if (selected) c.secondaryContainer else Color.Transparent),
@@ -979,6 +901,7 @@ fun SegRow(
     // A row that opens takes taps on its header only: a ripple across the whole row is sized when it starts,
     // so it hangs as a round blob over the part that opens.
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val markedSupporting = remember(supporting, highlight) { marked(supporting.orEmpty(), highlight) }
     val headOnly = onClick != null && (opens || below != null)
     val click = onClick?.let { Modifier.combinedClickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = it, onLongClick = onLongClick) } ?: Modifier
     val body: @Composable () -> Unit = {
@@ -992,9 +915,9 @@ fun SegRow(
                     Text(headline, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (supportingLead != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         CompositionLocalProvider(LocalContentColor provides supportingColor) { supportingLead() }
-                        if (!supporting.isNullOrEmpty()) Text(marked(supporting, highlight), style = MaterialTheme.typography.bodyMedium, color = supportingColor, maxLines = supportingLines, overflow = TextOverflow.Ellipsis)
+                        if (!supporting.isNullOrEmpty()) Text(markedSupporting, style = MaterialTheme.typography.bodyMedium, color = supportingColor, maxLines = supportingLines, overflow = TextOverflow.Ellipsis)
                     } else if (supporting != null) {
-                        Text(marked(supporting, highlight), style = MaterialTheme.typography.bodyMedium, color = supportingColor, maxLines = supportingLines, overflow = TextOverflow.Ellipsis)
+                        Text(markedSupporting, style = MaterialTheme.typography.bodyMedium, color = supportingColor, maxLines = supportingLines, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (trailing != null) {
@@ -1105,7 +1028,6 @@ fun PersonPickerDialog(
                 Column(Modifier.fillMaxSize()) {
                     // One small row in a short window, as in split screen, so the matches keep the room.
                     AdaptiveTopAppBar(
-                        shortWindow(),
                         title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         subtitle = {
                             val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
@@ -1134,7 +1056,6 @@ fun PersonPickerDialog(
                         actions = {
                             if (many && added.isNotEmpty()) Button(shapes = ButtonDefaults.shapes(), onClick = onDismiss, modifier = Modifier.padding(end = 8.dp)) { Text("Done") }
                         },
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                     )
                     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val extraShown = extra(q)
@@ -1412,18 +1333,14 @@ fun shortWindow(): Boolean {
 
 /**
  * A page's title bar, as in the Claude app: the title on the left in a plain row, the actions as one rounded pill of
- * buttons on the right, and the back button as a round chip. [compact] and [scrollBehavior] are kept so callers
- * don't change; the bar is one fixed height whatever the window.
+ * buttons on the right, and the back button as a round chip. The bar is one fixed height whatever the window.
  */
 @Composable
 fun AdaptiveTopAppBar(
-    compact: Boolean,
     title: @Composable () -> Unit,
     subtitle: (@Composable () -> Unit)? = null,
     navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
-    scrollBehavior: TopAppBarScrollBehavior? = null,
-    colors: TopAppBarColors = TopAppBarDefaults.topAppBarColors(),
 ) {
     val c = MaterialTheme.colorScheme
     Row(
@@ -1461,10 +1378,6 @@ fun BarButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Comp
         modifier = modifier.size(width = 48.dp, height = 44.dp),
     ) { Box(contentAlignment = Alignment.Center) { content() } }
 }
-
-/** Kept for callers: the bar no longer collapses, so scrolling never moves it. */
-@Composable
-fun adaptiveBarScroll(compact: Boolean): TopAppBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
 /** How a bar or buttons floating over the bottom of a page come in: rising from the bottom edge. */
 @Composable

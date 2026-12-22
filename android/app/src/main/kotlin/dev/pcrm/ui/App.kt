@@ -42,7 +42,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
-import androidx.compose.animation.animateContentSize
 import androidx.compose.runtime.CompositionLocalProvider
 import dev.pcrm.data.PlanKind
 import dev.pcrm.data.Plan
@@ -280,9 +279,6 @@ private val dests = listOf(
     Dest("People", Icons.Filled.People, Icons.Outlined.People),
 )
 
-/** The docked tab bar sits under the content panel, so nothing floats over the list any more. */
-private val NavClearance = 0.dp
-
 /**
  * The tabs as a bar docked at the bottom, as in the Claude app: icons only, the tab you are on in a rounded chip.
  * Tap a tab, or drag a finger along the bar to move between them.
@@ -312,14 +308,14 @@ private fun DockedTabs(tab: Int, badge: Int, go: (Int) -> Unit, modifier: Modifi
     ) {
         dests.forEachIndexed { i, d ->
             val selected = tab == i
-            val bg by androidx.compose.animation.animateColorAsState(if (selected) c.surfaceContainerHigh else Color.Transparent, motion.defaultEffectsSpec(), label = "tabBg")
+            val bg = androidx.compose.animation.animateColorAsState(if (selected) c.surfaceContainerHigh else Color.Transparent, motion.defaultEffectsSpec(), label = "tabBg")
             Box(
                 Modifier
                     .weight(1f)
                     .widthIn(max = 80.dp)
                     .height(50.dp)
                     .clip(CircleShape)
-                    .background(bg)
+                    .drawBehind { drawRect(bg.value) }
                     .clickable(role = Role.Tab) { go(i) }
                     .semantics { this.selected = selected },
                 contentAlignment = Alignment.Center,
@@ -350,7 +346,6 @@ private fun HomeScreen(vm: AppViewModel) {
     val scope = rememberCoroutineScope()
     // In a short window, as in split screen, the bar stays one small row so the tab keeps the room.
     val short = shortWindow()
-    val bar = adaptiveBarScroll(short)
     // There the tabs and buttons floating over the list would cover most of it, so they tuck away as you scroll down
     // and come back as you scroll up. Not while the keyboard is open, since you are typing into one of them.
     var scrolledDown by remember { mutableStateOf(false) }
@@ -375,11 +370,9 @@ private fun HomeScreen(vm: AppViewModel) {
         else vm.tab = i
     }
     Scaffold(
-        modifier = Modifier.nestedScroll(bar.nestedScrollConnection),
         topBar = {
             // The same bar on every tab, so each one starts at the same place and Settings never moves.
             AdaptiveTopAppBar(
-                short,
                 title = { FadeText(dests[vm.tab].title) },
                 // Every tab has a line under its title, so the bar is the same height and lists start at the same place.
                 subtitle = {
@@ -410,7 +403,7 @@ private fun HomeScreen(vm: AppViewModel) {
                             BarButton(onClick = { vm.newTier() }) { Icon(Icons.Default.Add, contentDescription = "New tier") }
                         }
                         3 -> {
-                            val labels = listOf("All tiers") + tiers.map { it.name } + listOf("No tier", "Skipped")
+                            val labels = peopleFilterLabels(tiers)
                             HeaderMenu(
                                 Icons.Default.FilterList, "Tier: ${labels[vm.peopleFilter.coerceIn(0, labels.lastIndex)]}",
                                 labels.mapIndexed { i, label ->
@@ -432,7 +425,6 @@ private fun HomeScreen(vm: AppViewModel) {
                         Icon(Icons.Outlined.Settings, contentDescription = "Settings")
                     }
                 },
-                scrollBehavior = bar,
             )
         },
         bottomBar = { DockedTabs(vm.tab, pending.size, ::go) },
@@ -452,9 +444,7 @@ private fun HomeScreen(vm: AppViewModel) {
                 .panel()
                 .then(if (short) Modifier.nestedScroll(tuck) else Modifier),
         ) {
-          // The tabs float as one pill over the bottom of the page, and the tab buttons sit above it. While the tabs
-          // are tucked away there is nothing to clear, so a menu left open drops to the bottom with them.
-          CompositionLocalProvider(LocalNavClearance provides NavClearance, LocalTucked provides tucked) {
+          CompositionLocalProvider(LocalTucked provides tucked) {
             // Fade through between tabs: the old one sinks away quickly, the new one rises in.
             AnimatedContent(
                 targetState = vm.tab,
@@ -482,6 +472,9 @@ private fun HomeScreen(vm: AppViewModel) {
     }
     linkFor?.let { p -> LinkEventDialog(vm, p) { linkFor = null } }
 }
+
+/** The People filters, in the order `vm.peopleFilter` counts them: all, one per tier, then no tier and skipped. */
+private fun peopleFilterLabels(tiers: List<Tier>): List<String> = listOf("All tiers") + tiers.map { it.name } + listOf("No tier", "Skipped")
 
 /** A header button that opens a menu of [choices], the one in use marked. */
 @Composable
@@ -654,7 +647,7 @@ private fun ChoosingToolbar(
         visible = visible,
         enter = floatUpIn(),
         exit = sinkDownOut(),
-        modifier = modifier.padding(bottom = 16.dp + LocalNavClearance.current),
+        modifier = modifier.padding(bottom = 16.dp),
     ) {
         HorizontalFloatingToolbar(expanded = true) {
             IconButton(shapes = IconButtonDefaults.shapes(), onClick = onClear) { Icon(Icons.Default.Close, contentDescription = "Stop choosing") }
@@ -752,7 +745,6 @@ private fun RecentTab(vm: AppViewModel, list: LazyListState) {
                     index = i, count = list.size, modifier = Modifier.animateItem(), distance = vm.settings.swipeDistance.value.fraction,
                     start = null,
                     end = if (pick.choosing || ids == null) null else Swipe("Remove", Icons.Default.Delete, leaves = true, tone = SwipeTone.REMOVE) { vm.removeEntries(ids) },
-                    id = r.id,
                 ) { SegRow(
                     index = i, count = list.size,
                     onClick = { if (r.personId != null) vm.open(Screen.Contact(r.personId, from = "r${r.id}")) else vm.open(Screen.Match) },
@@ -1208,13 +1200,13 @@ private fun PlannedSection(vm: AppViewModel, now: Long) {
     val folded = vm.collapsed["planned"] == true
     Column {
         PinnedHeader("Planned", planned.size, collapsed = folded, onToggle = { vm.collapsed["planned"] = !folded })
-        if (!folded) planned.forEachIndexed { i, plan ->
+        if (!folded) planned.forEachIndexed { i, plan -> key(planKey(plan)) {
             val p = byId[plan.personId]
             // What each way does is set in Settings: by default right says it happened, left cancels it.
             val (r, l) = vm.swipes(dev.pcrm.SwipeSpot.PLANNED)
             val pick = vm.homeChosen.pick(planKey(plan))
             SwipeRow(
-                index = i, count = planned.size, distance = vm.settings.swipeDistance.value.fraction, id = planKey(plan),
+                index = i, count = planned.size, distance = vm.settings.swipeDistance.value.fraction,
                 start = if (pick.choosing) null else planSwipe(vm, ctx, r, plan, ask = false), end = if (pick.choosing) null else planSwipe(vm, ctx, l, plan, ask = false),
             ) { SegRow(
                 index = i, count = planned.size, onClick = { vm.open(Screen.Contact(plan.personId)) }, pick = pick,
@@ -1222,7 +1214,7 @@ private fun PlannedSection(vm: AppViewModel, now: Long) {
                 headline = p?.name ?: plan.title,
                 supporting = "${plan.title} · ${planWhen(plan.at, now)}" + if (p == null || p.nextTime.isBlank()) "" else "\nNext time: ${p.nextTime}",
             ) }
-        }
+        } }
     }
 }
 
@@ -1245,11 +1237,7 @@ private fun RemindersSection(vm: AppViewModel, now: Long) {
                 leading = { Avatar(p?.name ?: "?", tiers.firstOrNull { it.id == p?.tierId }?.color, photo = p?.photoUri) },
                 headline = p?.name ?: n.kind.label,
                 supporting = "${n.kind.label} · ${planWhen(n.at, now)}" + if (n.note.isBlank()) "" else "\n${n.note}",
-                trailing = {
-                    IconButton(onClick = { vm.deleteNudge(n) }, shapes = IconButtonDefaults.shapes()) {
-                        Icon(Icons.Default.Close, contentDescription = "Remove this reminder")
-                    }
-                },
+                trailing = { RemoveNudgeButton(vm, n) },
             )
         }
     }
@@ -1269,7 +1257,7 @@ private fun PendingRow(vm: AppViewModel, item: PendingItem, i: Int, count: Int, 
     if (plan != null) {
         val (askR, askL) = vm.swipes(dev.pcrm.SwipeSpot.ASK)
         return SwipeRow(
-        index = i, count = count, modifier = modifier, distance = vm.settings.swipeDistance.value.fraction, id = planKey(plan),
+        index = i, count = count, modifier = modifier, distance = vm.settings.swipeDistance.value.fraction,
         start = if (choosing) null else planSwipe(vm, ctx, askR, plan, ask = true),
         end = if (choosing) null else planSwipe(vm, ctx, askL, plan, ask = true),
     ) {
@@ -1299,7 +1287,7 @@ private fun PendingRow(vm: AppViewModel, item: PendingItem, i: Int, count: Int, 
     val number = numbers[item.person.id]
     val (r, l) = vm.swipes(dev.pcrm.SwipeSpot.of(item.kind))
     SwipeRow(
-        index = i, count = count, modifier = modifier, distance = vm.settings.swipeDistance.value.fraction, id = pendingKey(item),
+        index = i, count = count, modifier = modifier, distance = vm.settings.swipeDistance.value.fraction,
         // What each way does is set in Settings, for each kind of row.
         start = if (choosing) null else swipeFor(vm, ctx, r, item, number),
         end = if (choosing) null else swipeFor(vm, ctx, l, item, number),
@@ -1504,12 +1492,11 @@ private fun SwipeIcon(s: Swipe, modifier: Modifier = Modifier, tint: Color = Loc
  * that distance decides: letting go short of it springs back, however fast the flick.
  */
 @Composable
-internal fun SwipeRow(index: Int, count: Int, start: Swipe?, end: Swipe?, modifier: Modifier = Modifier, distance: Float = 0.35f, id: Any? = null, content: @Composable () -> Unit) {
+internal fun SwipeRow(index: Int, count: Int, start: Swipe?, end: Swipe?, modifier: Modifier = Modifier, distance: Float = 0.35f, content: @Composable () -> Unit) {
     val haptic = LocalHapticFeedback.current
     val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     var width by remember { mutableFloatStateOf(0f) }
-    // Keyed on the row's identity, so a row that takes over this slot when another one leaves starts at rest.
-    var dx by remember(id) { mutableFloatStateOf(0f) }
+    var dx by remember { mutableFloatStateOf(0f) }
     val fromStart = dx > 0f
     val s = if (fromStart) start else if (dx < 0f) end else null
     val armed = s != null && width > 0f && kotlin.math.abs(dx) >= width * distance
@@ -1690,15 +1677,13 @@ private fun PeopleTab(vm: AppViewModel, q: String, onQ: (String) -> Unit, list: 
     val people by vm.people.collectAsState()
     val tiers by vm.tiers.collectAsState()
     val now by vm.now.collectAsState()
-    val filter = vm.peopleFilter
-    // Everyone in a tier, one per tier, then "No tier" and "Skipped".
-    val labels = listOf("All tiers") + tiers.map { it.name } + listOf("No tier", "Skipped")
-    val index = filter.coerceIn(0, labels.lastIndex)
-    val nudgeNotes by vm.nudges.collectAsState()
-    val shown = remember(people, tiers, q, index, nudgeNotes) {
-        val notes = nudgeNotes.filter { !it.done && it.note.isNotBlank() }.groupBy({ it.personId }, { it.note })
+    val index = vm.peopleFilter.coerceIn(0, peopleFilterLabels(tiers).lastIndex)
+    // Reminder notes are searched too.
+    val nudges by vm.nudges.collectAsState()
+    val remindersOf = remember(nudges) { nudges.filter { !it.done && it.note.isNotBlank() }.groupBy({ it.personId }, { it.note }) }
+    val shown = remember(people, tiers, q, index, remindersOf) {
         people.filter { p ->
-            searchHit(p, q, notes[p.id].orEmpty()) != null && when {
+            searchHit(p, q, remindersOf[p.id].orEmpty()) != null && when {
                 // A search looks through everyone; otherwise "All tiers" is only people you put in one.
                 index == 0 -> q.isNotBlank() || p.tierId != null
                 index <= tiers.size -> p.tierId == tiers[index - 1].id
@@ -1712,8 +1697,6 @@ private fun PeopleTab(vm: AppViewModel, q: String, onQ: (String) -> Unit, list: 
         shown.groupBy { p -> p.name.firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() }?.toString() ?: "#" }
     }
     val tierById = remember(tiers) { tiers.associateBy { it.id } }
-    val nudges by vm.nudges.collectAsState()
-    val remindersOf = remember(nudges) { nudges.filter { !it.done && it.note.isNotBlank() }.groupBy({ it.personId }, { it.note }) }
     // Long-press a row to start choosing several people; then tapping rows adds or removes them.
     val selection = rememberSelection<Long>()
     val choosing = selection.active
@@ -1745,7 +1728,7 @@ private fun PeopleTab(vm: AppViewModel, q: String, onQ: (String) -> Unit, list: 
                 // Rows slide into place as you type, without fading in and out on every keystroke.
                 SwipeRow(
                     i, group.size, start = swipe(swipeR), end = swipe(swipeL), distance = vm.settings.swipeDistance.value.fraction,
-                    modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null), id = p.id,
+                    modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                 ) { SegRow(
                     index = i, count = group.size,
                     onClick = { vm.open(Screen.Contact(p.id)) }, pick = pick,
@@ -1761,15 +1744,15 @@ private fun PeopleTab(vm: AppViewModel, q: String, onQ: (String) -> Unit, list: 
     // The first letters down the edge, to jump along a long list. Not while searching, when the list is short.
     if (!choosing && !searching && q.isBlank() && byLetter.size > 3) {
         val scope = rememberCoroutineScope()
-        val starts = remember(byLetter, shown) {
-            var at = if (shown.isEmpty()) 1 else 0
+        val starts = remember(byLetter) {
+            var at = 0
             byLetter.entries.associate { (letter, group) -> letter to at.also { at += 1 + group.size } }
         }
         LetterIndex(byLetter.keys.toList(), Modifier.align(Alignment.CenterEnd)) { letter -> starts[letter]?.let { scope.launch { list.scrollToItem(it) } } }
     }
     // At the top the tier filter is the wide one; scrolled down Search widens instead.
     TabPills(
-        list, visible = !choosing, open = searching, scrim = !searching,
+        list, visible = !choosing, open = searching,
         onClose = { closeSearch() },
     ) { scrolled ->
         PillSlot(true, if (searching) Modifier.weight(1f) else Modifier) {

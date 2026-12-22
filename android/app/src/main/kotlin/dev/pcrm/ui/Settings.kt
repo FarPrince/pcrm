@@ -94,8 +94,9 @@ fun SettingsScreen(vm: AppViewModel) {
     // Settings is a short list of groups; each opens its own page, and back returns to the list.
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     androidx.activity.compose.BackHandler(enabled = page != null) { page = null }
-    LaunchedEffect(page) { vm.settingsScroll.scrollTo(0) }
-    SubScreen(vm, settingsPages.firstOrNull { it.id == page }?.title ?: "Settings", onBack = if (page != null) ({ page = null }) else null) { pad ->
+    val scroll = rememberScrollState()
+    LaunchedEffect(page) { scroll.scrollTo(0) }
+    SubScreen(vm, settingsPages.firstOrNull { it.id == page }?.title ?: "Settings", onBack = if (page != null) ({ page = null }) else null) {
         val motion = MaterialTheme.motionScheme
         // A page slides in from the right over the list, and back out to the right going back.
         androidx.compose.animation.AnimatedContent(
@@ -110,8 +111,7 @@ fun SettingsScreen(vm: AppViewModel) {
         ) { shownPage ->
         Column(
             Modifier
-                .padding(pad)
-                .verticalScroll(vm.settingsScroll)
+                .verticalScroll(scroll)
                 .padding(horizontal = 16.dp)
                 .padding(top = 16.dp, bottom = 24.dp),
         ) {
@@ -120,7 +120,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     SegRow(
                         index = i, count = settingsPages.size, onClick = { page = pg.id },
                         leading = { Icon(pg.icon, contentDescription = null) },
-                        headline = pg.title, supporting = pg.about, supportingLines = 2,
+                        headline = pg.title, supporting = pg.about,
                         trailing = { Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
                     )
                 }
@@ -142,7 +142,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 } else rows.forEachIndexed { i, (title, why, ok) ->
                     val listener = title == "Notification access"
                     val perm = (perms + extra).firstOrNull { it.first == title }?.third
-                    SegRow(supportingLines = 2,
+                    SegRow(
                         index = i, count = rows.size, headline = title, supporting = why,
                         trailing = {
                             if (ok) Text(if (listener) "On" else "Allowed", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
@@ -166,7 +166,7 @@ fun SettingsScreen(vm: AppViewModel) {
 
             if (shownPage == "alerts") {
             SectionTitle("Detection")
-            SegRow(supportingLines = 2,
+            SegRow(
                 index = 0, count = 1, headline = "Detect messages",
                 supporting = if (vm.settings.detectMessages.value) "Messages are logged by themselves"
                 else "Off: only calls are logged by themselves, from the phone, WhatsApp and Instagram",
@@ -176,7 +176,7 @@ fun SettingsScreen(vm: AppViewModel) {
             }
             if (shownPage == "home") {
             SectionTitle("Home")
-            SegRow(supportingLines = 2, 
+            SegRow(
                 index = 0, count = 1, headline = "Only people in a tier",
                 supporting = "Others show up only when you add \"I need to reply\" or a plan",
                 trailing = { HapticSwitch(checked = vm.settings.tieredOnly.value, onCheckedChange = { vm.settings.tieredOnly.value = it }) },
@@ -184,7 +184,7 @@ fun SettingsScreen(vm: AppViewModel) {
 
             SectionTitle("Swipes")
             dev.pcrm.SwipeSpot.entries.forEachIndexed { i, spot -> SwipeSetting(vm, spot, i, dev.pcrm.SwipeSpot.entries.size + 1) }
-            SegRow(supportingLines = 2,
+            SegRow(
                 index = dev.pcrm.SwipeSpot.entries.size, count = dev.pcrm.SwipeSpot.entries.size + 1, headline = "How far to swipe",
                 supporting = "For every row above, and the Due soon cards",
                 below = {
@@ -200,7 +200,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 val canNotify = granted(Manifest.permission.POST_NOTIFICATIONS)
                 @Composable
                 fun group(rows: List<Triple<String, String, String>>) = rows.forEachIndexed { i, (key, title, why) ->
-                    SegRow(supportingLines = 2,
+                    SegRow(
                         index = i, count = rows.size, headline = title, supporting = why,
                         trailing = { HapticSwitch(checked = canNotify && vm.reminders[key] == true, enabled = canNotify, onCheckedChange = { vm.setReminder(key, it) }) },
                     )
@@ -226,7 +226,7 @@ fun SettingsScreen(vm: AppViewModel) {
             }
             if (shownPage == "look") {
             SectionTitle("Appearance")
-            SegRow(supportingLines = 2, 
+            SegRow(
                 index = 0, count = 1, headline = "Pure black in dark mode",
                 supporting = "For black themes and OLED screens",
                 trailing = { HapticSwitch(checked = vm.settings.pureBlack.value, onCheckedChange = { vm.settings.pureBlack.value = it }) },
@@ -235,7 +235,7 @@ fun SettingsScreen(vm: AppViewModel) {
             }
             if (shownPage == "access") {
             SectionTitle("Protection")
-            SegRow(supportingLines = 2, 
+            SegRow(
                 index = 0, count = 1, headline = "Lock the app",
                 supporting = "Fingerprint, face or screen lock when you open it",
                 trailing = { HapticSwitch(checked = vm.settings.lock.value, onCheckedChange = { vm.settings.lock.value = it }) },
@@ -250,7 +250,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 val calendars = remember(on, vm.calendarTick) { cal.calendars() }
                 val target = remember(calendars, vm.calendarTick) { cal.target() }
                 var menu by remember { mutableStateOf(false) }
-                SegRow(supportingLines = 2, 
+                SegRow(
                     index = 0, count = if (on) 3 else 1, headline = "Calendar access",
                     supporting = "Plans go to your calendar; its events show up here",
                     trailing = {
@@ -259,7 +259,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     },
                 )
                 if (on) {
-                    SegRow(supportingLines = 2, 
+                    SegRow(
                         index = 1, count = 3, headline = "Add plans to",
                         supporting = target?.let { "${it.name}${if (it.account.isBlank() || it.account == it.name) "" else " · ${it.account}"}" } ?: "No calendar on this phone can be written to",
                         trailing = {
@@ -277,7 +277,7 @@ fun SettingsScreen(vm: AppViewModel) {
                             }
                         },
                     )
-                    SegRow(supportingLines = 2, 
+                    SegRow(
                         index = 2, count = 3, headline = "Pick up my own events",
                         supporting = "A name in the title, or one guest in a tier",
                         trailing = { HapticSwitch(checked = cal.pickUp, onCheckedChange = { cal.pickUp = it; vm.calendarChanged() }) },
@@ -297,7 +297,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 supporting = vm.importStatus.ifBlank { "Read when calls or SMS change, and each time the app opens" },
                 trailing = { FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { vm.refresh() }) { Text("Read now") } },
             )
-            SegRow(supportingLines = 2, 
+            SegRow(
                 index = 1, count = 2, onClick = { vm.open(Screen.Match) },
                 leading = { Icon(Icons.Default.Person, contentDescription = null) },
                 headline = "Match accounts", supporting = "WhatsApp and Instagram senders",
@@ -307,7 +307,7 @@ fun SettingsScreen(vm: AppViewModel) {
             if (shownPage == "sync") {
             SectionTitle("Sync with your computer")
             if (sync.folder == null) {
-                SegRow(supportingLines = 2, 
+                SegRow(
                     index = 0, count = 1, headline = "Not set up",
                     supporting = "Choose the folder Syncthing shares",
                     trailing = { FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { pickFolder.launch(null) }) { Text("Choose") } },
@@ -327,12 +327,12 @@ fun SettingsScreen(vm: AppViewModel) {
                     supportingColor = if (sync.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     trailing = { FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { vm.syncNow() }) { Text("Sync now") } },
                 )
-                SegRow(supportingLines = 2, 
+                SegRow(
                     index = 1, count = 3,
                     headline = if (sync.otherDevices.isEmpty()) "No other device seen yet" else "Also in this folder: ${sync.otherDevices.joinToString()}",
                     supporting = "This phone writes changes-${vm.repo.sync.device}.jsonl",
                 )
-                SegRow(supportingLines = 2, 
+                SegRow(
                     index = 2, count = 3, headline = "Folder",
                     trailing = {
                         TextButton(shapes = ButtonDefaults.shapes(), onClick = { pickFolder.launch(null) }) { Text("Change") }
@@ -345,7 +345,7 @@ fun SettingsScreen(vm: AppViewModel) {
             val gh = sync.github
             var setup by remember { mutableStateOf(false) }
             if (gh.repo == null) {
-                SegRow(supportingLines = 2, 
+                SegRow(
                     index = 0, count = 1, headline = "Not set up",
                     supporting = "A private repository of yours, encrypted",
                     trailing = { FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { vm.gitHubError = null; setup = true }) { Text("Set up") } },
@@ -366,7 +366,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     supportingColor = if (gh.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     trailing = { FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { vm.syncNow() }) { Text("Sync now") } },
                 )
-                SegRow(supportingLines = 2, 
+                SegRow(
                     index = 1, count = 2, headline = "Encrypted with your passphrase",
                     trailing = {
                         TextButton(shapes = ButtonDefaults.shapes(), onClick = { vm.gitHubError = null; setup = true }) { Text("Change") }
@@ -379,7 +379,7 @@ fun SettingsScreen(vm: AppViewModel) {
             }
             if (shownPage == "data") {
             SectionTitle("Backup")
-            SegRow(supportingLines = 2, 
+            SegRow(
                 index = 0, count = 3, headline = "Back up everything",
                 supporting = "Everything in one file. Not encrypted, so keep it private.",
                 trailing = {
@@ -469,7 +469,7 @@ private fun SwipeSetting(vm: dev.pcrm.AppViewModel, spot: dev.pcrm.SwipeSpot, in
         else -> a.short
     }
     SegRow(
-        index = index, count = count, headline = spot.title, onClick = { open = !open }, supportingLines = 2, opens = true,
+        index = index, count = count, headline = spot.title, onClick = { open = !open }, opens = true,
         supporting = "Right: ${name(right.value, tierR.value)} · Left: ${name(left.value, tierL.value)}",
         trailing = {
             val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "turn")
