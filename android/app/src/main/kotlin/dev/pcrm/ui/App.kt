@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.runtime.CompositionLocalProvider
 import dev.pcrm.data.PlanKind
 import dev.pcrm.data.Plan
@@ -333,6 +334,7 @@ private fun DockedTabs(tab: Int, badge: Int, go: (Int) -> Unit, modifier: Modifi
     ) {
         if (placed) Box(
             Modifier
+                .align(Alignment.CenterStart)
                 .offset { IntOffset(chipLeft.value.roundToInt(), 0) }
                 .width(with(density) { chipWidth.value.toDp() })
                 .height(50.dp)
@@ -685,7 +687,7 @@ private fun HomeChoosing(vm: AppViewModel, pending: List<PendingItem>, modifier:
     ) {
         Box {
             // Plans have a time of their own, so only the other rows snooze.
-            IconToggleButton(checked = snoozeMenu, onCheckedChange = { snoozeMenu = it }, enabled = chosen.isNotEmpty(), shapes = IconButtonDefaults.toggleableShapes(), colors = IconButtonDefaults.iconToggleButtonColors(checkedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest, checkedContentColor = MaterialTheme.colorScheme.onSurface)) { Icon(Icons.Default.Snooze, contentDescription = "Snooze") }
+            IconToggleButton(checked = snoozeMenu, onCheckedChange = { snoozeMenu = it }, enabled = chosen.isNotEmpty(), modifier = Modifier.semantics { role = Role.Button; stateDescription = if (snoozeMenu) "Menu open" else "Menu closed" }, shapes = IconButtonDefaults.toggleableShapes(), colors = IconButtonDefaults.iconToggleButtonColors(checkedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest, checkedContentColor = MaterialTheme.colorScheme.onSurface)) { Icon(Icons.Default.Snooze, contentDescription = "Snooze") }
             MorphMenu(snoozeMenu, { snoozeMenu = false }, above = true) {
                 snoozeOptions(System.currentTimeMillis()).forEach { (label, until) ->
                     MenuItem(text = { Text(label) }, onClick = { snoozeMenu = false; finish { items, _ -> vm.snoozeAll(items, until) } })

@@ -761,7 +761,8 @@ fun MorphMenu(expanded: Boolean, onDismiss: () -> Unit, above: Boolean = false, 
                 val up = above || anchorBounds.center.y > windowSize.height / 2
                 val x = (if (end) anchorBounds.right - popupContentSize.width else anchorBounds.left)
                     .coerceIn(margin, (windowSize.width - margin - popupContentSize.width).coerceAtLeast(margin))
-                val y = (if (up) anchorBounds.top - gap - popupContentSize.height else anchorBounds.bottom + gap).coerceAtLeast(margin)
+                val y = (if (up) anchorBounds.top - gap - popupContentSize.height else anchorBounds.bottom + gap)
+                    .coerceAtMost(windowSize.height - margin - popupContentSize.height).coerceAtLeast(margin)
                 origin.value = androidx.compose.ui.graphics.TransformOrigin(if (end) 1f else 0f, if (up) 1f else 0f)
                 return androidx.compose.ui.unit.IntOffset(x, y)
             }
@@ -1411,8 +1412,11 @@ fun AdaptiveTopAppBar(
 
 /** The shape a dropdown's button takes while its menu is out: a rounded square, instead of a pill. */
 @Composable
-fun menuShapes(open: Boolean): ButtonShapes =
-    if (open) ButtonDefaults.shapes(shape = RoundedCornerShape(14.dp)) else ButtonDefaults.shapes()
+fun menuShapes(open: Boolean): ButtonShapes {
+    // A radius larger than half the height is a pill, so the corners move smoothly from a pill to a rounded square.
+    val corner by animateDpAsState(if (open) 14.dp else 28.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "menuCorner")
+    return ButtonDefaults.shapes(shape = RoundedCornerShape(corner.coerceAtLeast(0.dp)))
+}
 
 /** A text button's fill: none at rest, a lighter tile while its menu is out. */
 @Composable
