@@ -92,11 +92,9 @@ fun SettingsScreen(vm: AppViewModel) {
     val listenerOn = Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners")?.contains(ctx.packageName) == true
 
     // Settings is a short list of groups; each opens its own page, and back returns to the list.
-    var page by rememberSaveable { mutableStateOf<String?>(null) }
-    androidx.activity.compose.BackHandler(enabled = page != null) { page = null }
-    val scroll = rememberScrollState()
-    LaunchedEffect(page) { scroll.scrollTo(0) }
-    SubScreen(vm, settingsPages.firstOrNull { it.id == page }?.title ?: "Settings", onBack = if (page != null) ({ page = null }) else null) {
+    val page = vm.settingsPage
+    androidx.activity.compose.BackHandler(enabled = page != null) { vm.settingsPage = null }
+    SubScreen(vm, settingsPages.firstOrNull { it.id == page }?.title ?: "Settings", onBack = if (page != null) ({ vm.settingsPage = null }) else null) {
         val motion = MaterialTheme.motionScheme
         // A page slides in from the right over the list, and back out to the right going back.
         androidx.compose.animation.AnimatedContent(
@@ -111,14 +109,15 @@ fun SettingsScreen(vm: AppViewModel) {
         ) { shownPage ->
         Column(
             Modifier
-                .verticalScroll(scroll)
+                // Its own for each page, so the one sliding out stays where it was.
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(top = 16.dp, bottom = 24.dp),
         ) {
             if (shownPage == null) {
                 settingsPages.forEachIndexed { i, pg ->
                     SegRow(
-                        index = i, count = settingsPages.size, onClick = { page = pg.id },
+                        index = i, count = settingsPages.size, onClick = { vm.settingsPage = pg.id },
                         leading = { Icon(pg.icon, contentDescription = null) },
                         headline = pg.title, supporting = pg.about,
                         trailing = { Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },

@@ -129,6 +129,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.pcrm.AppViewModel
+import dev.pcrm.FILTER_ALL
+import dev.pcrm.FILTER_NO_TIER
+import dev.pcrm.FILTER_SKIPPED
 import dev.pcrm.LogTarget
 import dev.pcrm.Screen
 import dev.pcrm.SwipeAction
@@ -239,7 +242,8 @@ fun PcrmRoot(vm: AppViewModel) {
         // Above the tab bar and the pills over it on Home, and above the floating toolbar on a contact's page.
         val lift by androidx.compose.animation.core.animateDpAsState(
             when (vm.stack.last()) {
-                Screen.Home -> 78.dp  // the 70dp tab bar and a little air
+                // The 70dp tab bar and a little air, and on Home and People the row of buttons above it.
+                Screen.Home -> if (vm.tab == 0 || vm.tab == 3) 146.dp else 78.dp
                 is Screen.Contact -> 96.dp
                 else -> 16.dp
             },
@@ -298,9 +302,12 @@ private fun DockedTabs(tab: Int, badge: Int, go: (Int) -> Unit, modifier: Modifi
             .padding(horizontal = 8.dp, vertical = 8.dp)
             .onSizeChanged { width = maxOf(it.width, 1) }
             .pointerInput(Unit) {
-                detectDragGestures { change, _ ->
+                // Followed here, not from `tab`: two moves can arrive before it updates, and the second would count
+                // as tapping the tab you are on, which scrolls it to the top.
+                var at = 0
+                detectDragGestures(onDragStart = { at = current }) { change, _ ->
                     val i = (change.position.x / width * dests.size).toInt().coerceIn(0, dests.size - 1)
-                    if (i != current) goTo(i)
+                    if (i != at) { at = i; goTo(i) }
                 }
             },
         horizontalArrangement = Arrangement.SpaceAround,
@@ -357,7 +364,10 @@ private fun HomeScreen(vm: AppViewModel) {
             }
         }
     }
-    LaunchedEffect(vm.tab) { scrolledDown = false }
+    LaunchedEffect(vm.tab) {
+        scrolledDown = false
+        if (vm.tab != 2) vm.tiersReordering = false
+    }
     val tucked = short && scrolledDown && !WindowInsets.isImeVisible
     var q by rememberSaveable { mutableStateOf("") }
     var planPick by remember { mutableStateOf(false) }
@@ -403,9 +413,11 @@ private fun HomeScreen(vm: AppViewModel) {
                             BarButton(onClick = { vm.newTier() }) { Icon(Icons.Default.Add, contentDescription = "New tier") }
                         }
                         3 -> {
-                            val labels = peopleFilterLabels(tiers)
+                            val filters = peopleFilters(tiers)
+                            val labels = listOf("All tiers") + tiers.map { it.name } + listOf("No tier", "Skipped")
+                            val index = filters.indexOf(vm.peopleFilter).coerceAtLeast(0)
                             HeaderMenu(
-                                Icons.Default.FilterList, "Tier: ${labels[vm.peopleFilter.coerceIn(0, labels.lastIndex)]}",
+                                Icons.Default.FilterList, "Tier: ${labels[index]}",
                                 labels.mapIndexed { i, label ->
                                     val t = tiers.getOrNull(i - 1)
                                     PillChoice(label) {
@@ -417,7 +429,7 @@ private fun HomeScreen(vm: AppViewModel) {
                                         }
                                     }
                                 },
-                                vm.peopleFilter, { vm.peopleFilter = it },
+                                index, { vm.peopleFilter = filters[it] },
                             )
                         }
                     }
@@ -473,8 +485,8 @@ private fun HomeScreen(vm: AppViewModel) {
     linkFor?.let { p -> LinkEventDialog(vm, p) { linkFor = null } }
 }
 
-/** The People filters, in the order `vm.peopleFilter` counts them: all, one per tier, then no tier and skipped. */
-private fun peopleFilterLabels(tiers: List<Tier>): List<String> = listOf("All tiers") + tiers.map { it.name } + listOf("No tier", "Skipped")
+/** The People filters in menu order, as values of `vm.peopleFilter`: all, one per tier, then no tier and skipped. */
+private fun peopleFilters(tiers: List<Tier>): List<Long> = listOf(FILTER_ALL) + tiers.map { it.id } + listOf(FILTER_NO_TIER, FILTER_SKIPPED)
 
 /** A header button that opens a menu of [choices], the one in use marked. */
 @Composable
@@ -770,7 +782,7 @@ private fun RecentTab(vm: AppViewModel, list: LazyListState) {
                             if (detail != null) Text(detail, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         // Not matched yet: the tap goes to Match, so say so.
-                        if (r.personId == null) { Spacer(Modifier.width(8.dp)); AssistChip(onClick = { vm.open(Screen.Match) }, label = { Text("Match") }) }
+                        if (r.personId == null) { Spacer(Modifier.width(8.dp)); AssistChip(onClick = { if (pick.choosing) pick.toggle?.invoke() else vm.open(Screen.Match) }, label = { Text("Match") }) }
                     },
                 ) }
             }
@@ -1677,18 +1689,19 @@ private fun PeopleTab(vm: AppViewModel, q: String, onQ: (String) -> Unit, list: 
     val people by vm.people.collectAsState()
     val tiers by vm.tiers.collectAsState()
     val now by vm.now.collectAsState()
-    val index = vm.peopleFilter.coerceIn(0, peopleFilterLabels(tiers).lastIndex)
+    // A filter on a tier since deleted shows everyone in a tier again.
+    val filter = vm.peopleFilter.takeIf { it in peopleFilters(tiers) } ?: FILTER_ALL
     // Reminder notes are searched too.
     val nudges by vm.nudges.collectAsState()
     val remindersOf = remember(nudges) { nudges.filter { !it.done && it.note.isNotBlank() }.groupBy({ it.personId }, { it.note }) }
-    val shown = remember(people, tiers, q, index, remindersOf) {
+    val shown = remember(people, q, filter, remindersOf) {
         people.filter { p ->
             searchHit(p, q, remindersOf[p.id].orEmpty()) != null && when {
                 // A search looks through everyone; otherwise "All tiers" is only people you put in one.
-                index == 0 -> q.isNotBlank() || p.tierId != null
-                index <= tiers.size -> p.tierId == tiers[index - 1].id
-                index == tiers.size + 1 -> p.tierId == null && !p.skipped
-                else -> p.skipped
+                filter == FILTER_ALL -> q.isNotBlank() || p.tierId != null
+                filter == FILTER_NO_TIER -> p.tierId == null && !p.skipped
+                filter == FILTER_SKIPPED -> p.skipped
+                else -> p.tierId == filter
             }
         }
     }

@@ -690,15 +690,22 @@ fun LetterIndex(letters: List<String>, modifier: Modifier = Modifier, onPick: (S
             pick(letter)
         }
     }
-    Column(
-        modifier
-            .onSizeChanged { height = maxOf(it.height, 1) }
-            .pointerInput(letters) { detectTapGestures(onPress = { at(it.y); tryAwaitRelease(); last = null }) }
-            .pointerInput(letters) { detectVerticalDragGestures(onDragStart = { at(it.y) }, onDragEnd = { last = null }, onDragCancel = { last = null }) { change, _ -> at(change.position.y) } }
-            .padding(horizontal = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        letters.forEach { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 1.dp)) }
+    val style = MaterialTheme.typography.labelSmall
+    BoxWithConstraints(modifier) {
+        // In a short window only every second or third letter is written; dragging still reaches them all.
+        val fits = with(LocalDensity.current) { (maxHeight / (style.lineHeight.toDp() + 2.dp)).toInt() }.coerceAtLeast(1)
+        val step = (letters.size + fits - 1) / fits
+        val shown = letters.filterIndexed { i, _ -> i % step.coerceAtLeast(1) == 0 }
+        Column(
+            Modifier
+                .onSizeChanged { height = maxOf(it.height, 1) }
+                .pointerInput(letters) { detectTapGestures(onPress = { at(it.y); tryAwaitRelease(); last = null }) }
+                .pointerInput(letters) { detectVerticalDragGestures(onDragStart = { at(it.y) }, onDragEnd = { last = null }, onDragCancel = { last = null }) { change, _ -> at(change.position.y) } }
+                .padding(horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            shown.forEach { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 1.dp)) }
+        }
     }
 }
 
@@ -1346,7 +1353,8 @@ fun AdaptiveTopAppBar(
     Row(
         Modifier
             .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.statusBars)
+            // The status bar, and at the sides the navigation bar or a camera cutout in landscape.
+            .windowInsetsPadding(TopAppBarDefaults.windowInsets)
             .heightIn(min = 64.dp)
             .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
