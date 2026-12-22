@@ -80,10 +80,17 @@ fun ContactPlanRow(vm: AppViewModel, person: Person) {
     var menu by remember { mutableStateOf(false) }
     Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         @Composable
-        fun RowScope.Action(i: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, extra: @Composable () -> Unit = {}) {
+        fun RowScope.Action(i: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, open: Boolean = false, extra: @Composable () -> Unit = {}) {
             Box(Modifier.weight(1f)) {
+                // While its menu is out the tile squares up like a menu button and its fill turns lighter.
+                val c = MaterialTheme.colorScheme
+                val fill by androidx.compose.animation.animateColorAsState(
+                    if (open) androidx.compose.ui.graphics.lerp(c.secondaryContainer, c.onSecondaryContainer, 0.2f) else c.secondaryContainer,
+                    MaterialTheme.motionScheme.fastEffectsSpec(), label = "planFill",
+                )
                 FilledTonalButton(
-                    onClick = onClick, shapes = connectedShapes(i, 3), contentPadding = PaddingValues(horizontal = 2.dp),
+                    onClick = onClick, shapes = if (open) menuShapes(true) else connectedShapes(i, 3), contentPadding = PaddingValues(horizontal = 2.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = fill),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(64.dp),
@@ -96,7 +103,7 @@ fun ContactPlanRow(vm: AppViewModel, person: Person) {
                 extra()
             }
         }
-        Action(0, Icons.Default.DateRange, "Plan", { menu = true }) {
+        Action(0, Icons.Default.DateRange, "Plan", { menu = true }, open = menu) {
             MorphMenu(menu, { menu = false }) {
                 MenuItem(text = { Text("Plan a call") }, leadingIcon = { Icon(Icons.Default.Call, null) }, onClick = { menu = false; planning = PlanKind.CALL })
                 MenuItem(text = { Text("Plan a hangout") }, leadingIcon = { Icon(Icons.Default.Groups, null) }, onClick = { menu = false; planning = PlanKind.HANGOUT })
