@@ -52,6 +52,8 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
@@ -86,6 +88,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material3.ButtonDefaults
@@ -725,9 +728,10 @@ fun Modifier.panel(): Modifier {
 val ListEnd = 24.dp
 
 /**
- * The one menu the app uses, as the filters have: the card grows out of the button it hangs off, from the button's
- * corner, and shrinks back into it. Place it inside the box that holds the button. [above] opens it upward, for a
- * button at the bottom. Fill it with [MenuItem]s.
+ * The one menu the app uses, as the filters have: the card grows out of the corner nearest the button it hangs off and
+ * shrinks back into it. It sits under the button with a small gap, or above it for a button in the lower half of the
+ * screen (or with [above]), and lines up with the button's right edge when that is on the right of the screen, its
+ * left edge otherwise. Place it inside the box that holds the button. Fill it with [MenuItem]s.
  */
 @Composable
 fun MorphMenu(expanded: Boolean, onDismiss: () -> Unit, above: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
@@ -736,22 +740,47 @@ fun MorphMenu(expanded: Boolean, onDismiss: () -> Unit, above: Boolean = false, 
     state.targetState = expanded
     // Kept on screen until the shrinking has finished.
     if (!state.currentState && !state.targetState) return
-    val origin = androidx.compose.ui.graphics.TransformOrigin(1f, if (above) 1f else 0f)
+    val transition = androidx.compose.animation.core.rememberTransition(state, label = "menu")
+    val grow by transition.animateFloat(
+        transitionSpec = { if (targetState) motion.defaultSpatialSpec() else motion.fastSpatialSpec() }, label = "grow",
+    ) { if (it) 1f else 0f }
+    val fade by transition.animateFloat(
+        transitionSpec = { if (targetState) motion.defaultEffectsSpec() else motion.fastEffectsSpec() }, label = "fade",
+    ) { if (it) 1f else 0f }
+    val origin = remember { mutableStateOf(androidx.compose.ui.graphics.TransformOrigin(1f, 0f)) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val margin = with(density) { 8.dp.roundToPx() }
+    val gap = with(density) { 4.dp.roundToPx() }
+    val place = remember(margin, gap, above) {
+        object : androidx.compose.ui.window.PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize,
+                layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize,
+            ): androidx.compose.ui.unit.IntOffset {
+                val end = anchorBounds.center.x > windowSize.width / 2
+                val up = above || anchorBounds.center.y > windowSize.height / 2
+                val x = (if (end) anchorBounds.right - popupContentSize.width else anchorBounds.left)
+                    .coerceIn(margin, (windowSize.width - margin - popupContentSize.width).coerceAtLeast(margin))
+                val y = (if (up) anchorBounds.top - gap - popupContentSize.height else anchorBounds.bottom + gap).coerceAtLeast(margin)
+                origin.value = androidx.compose.ui.graphics.TransformOrigin(if (end) 1f else 0f, if (up) 1f else 0f)
+                return androidx.compose.ui.unit.IntOffset(x, y)
+            }
+        }
+    }
     androidx.compose.ui.window.Popup(
-        alignment = if (above) Alignment.BottomEnd else Alignment.TopEnd,
-        onDismissRequest = onDismiss,
+        popupPositionProvider = place, onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.PopupProperties(focusable = true),
     ) {
-        androidx.compose.animation.AnimatedVisibility(
-            visibleState = state,
-            enter = androidx.compose.animation.scaleIn(motion.defaultSpatialSpec(), initialScale = 0.3f, transformOrigin = origin) +
-                androidx.compose.animation.fadeIn(motion.defaultEffectsSpec()),
-            exit = androidx.compose.animation.scaleOut(motion.fastSpatialSpec(), targetScale = 0.3f, transformOrigin = origin) +
-                androidx.compose.animation.fadeOut(motion.fastEffectsSpec()),
+        Surface(
+            shape = RoundedCornerShape(Corner.xl), color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp,
+            modifier = Modifier.graphicsLayer {
+                val scale = 0.3f + 0.7f * grow
+                scaleX = scale; scaleY = scale
+                alpha = fade.coerceIn(0f, 1f)
+                transformOrigin = origin.value
+            },
         ) {
-            Surface(shape = RoundedCornerShape(Corner.xl), color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp) {
-                Column(Modifier.widthIn(min = 200.dp, max = 280.dp).heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(vertical = 8.dp), content = content)
-            }
+            Column(Modifier.widthIn(min = 200.dp, max = 280.dp).heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(8.dp), content = content)
         }
     }
 }
@@ -1368,31 +1397,95 @@ fun AdaptiveTopAppBar(
             if (subtitle != null) ProvideTextStyle(MaterialTheme.typography.labelMedium.copy(color = c.onSurfaceVariant)) { subtitle() }
         }
         // As in the mock-up: separate buttons 3dp apart, the outer corners fully round and the inner ones small.
-        Row(
-            Modifier.clip(RoundedCornerShape(22.dp)),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            content = actions,
+        val group = remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+        CompositionLocalProvider(LocalBarGroup provides group) {
+            Row(
+                Modifier.onGloballyPositioned { group.value = it.boundsInWindow() },
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = actions,
+            )
+        }
+    }
+}
+
+/** The shape a dropdown's button takes while its menu is out: a rounded square, instead of a pill. */
+@Composable
+fun menuShapes(open: Boolean): ButtonShapes =
+    if (open) ButtonDefaults.shapes(shape = RoundedCornerShape(14.dp)) else ButtonDefaults.shapes()
+
+/** A text button's fill: none at rest, a lighter tile while its menu is out. */
+@Composable
+fun menuTextColors(open: Boolean): ButtonColors {
+    val c = MaterialTheme.colorScheme
+    val rest = androidx.compose.ui.graphics.lerp(c.surfaceContainerHigh, c.onSurface, 0.2f)
+    val fill by androidx.compose.animation.animateColorAsState(
+        if (open) rest else rest.copy(alpha = 0f), MaterialTheme.motionScheme.fastEffectsSpec(), label = "menuFill",
+    )
+    return ButtonDefaults.textButtonColors(containerColor = fill)
+}
+
+/** Where the page bar's group of buttons sits on screen, so each [BarButton] can tell whether it is at an end of it. */
+val LocalBarGroup = compositionLocalOf<MutableState<androidx.compose.ui.geometry.Rect>?> { null }
+
+/**
+ * A button's corners: round at the ends of its group and small inside it, all four squaring to the same moderate radius
+ * as [morph] goes from 0 to 1 (while it is pressed, or while its menu is out).
+ */
+private class BarShape(val morph: () -> Float, val first: () -> Boolean, val last: () -> Boolean) : Shape {
+    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection, density: androidx.compose.ui.unit.Density): androidx.compose.ui.graphics.Outline {
+        val end = with(density) { 22.dp.toPx() }
+        val inner = with(density) { 6.dp.toPx() }
+        val open = with(density) { 12.dp.toPx() }
+        val k = morph()
+        val limit = size.minDimension / 2
+        fun radius(isEnd: Boolean) = androidx.compose.ui.util.lerp(if (isEnd) end else inner, open, k).coerceIn(0f, limit)
+        val f = first(); val l = last()
+        return androidx.compose.ui.graphics.Outline.Rounded(
+            androidx.compose.ui.geometry.RoundRect(
+                0f, 0f, size.width, size.height,
+                topLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(radius(f)),
+                topRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(radius(l)),
+                bottomRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(radius(l)),
+                bottomLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(radius(f)),
+            ),
         )
     }
 }
 
 /**
- * One button in a page bar's action group: a 48 by 44 chip with small corners, which the group rounds at its ends. Its
- * corners round while it is pressed, and while [checked] (its menu is out), and spring back after.
+ * One button in a page bar's action group: a 48 by 44 chip with round outer ends and small inner corners. While it is
+ * pressed, and while [checked] (its menu is out), all four corners spring to the same radius, and when checked its fill
+ * turns lighter; both spring back after.
  */
 @Composable
 fun BarButton(onClick: () -> Unit, modifier: Modifier = Modifier, checked: Boolean = false, content: @Composable () -> Unit) {
     val c = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val corner by animateDpAsState(if (pressed || checked) 20.dp else 6.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "barCorner")
+    val group = LocalBarGroup.current
+    var mine by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val morph = animateFloatAsState(if (pressed || checked) 1f else 0f, motion.fastSpatialSpec(), label = "barMorph")
+    val fill by androidx.compose.animation.animateColorAsState(
+        if (checked) androidx.compose.ui.graphics.lerp(c.surfaceContainerHigh, c.onSurface, 0.2f) else c.surfaceContainerHigh,
+        motion.fastEffectsSpec(), label = "barFill",
+    )
+    val shape = remember(group) {
+        BarShape(
+            morph = { morph.value },
+            first = { group != null && mine.left - group.value.left < 2f },
+            last = { group != null && group.value.right - mine.right < 2f },
+        )
+    }
     Surface(
-        onClick = onClick, interactionSource = interaction, shape = RoundedCornerShape(corner.coerceAtLeast(0.dp)),
-        color = if (checked) c.surfaceContainerHighest else c.surfaceContainerHigh, contentColor = c.onSurface,
-        modifier = modifier.size(width = 48.dp, height = 44.dp),
+        onClick = onClick, interactionSource = interaction, shape = shape, color = fill, contentColor = c.onSurface,
+        modifier = modifier.size(width = 48.dp, height = 44.dp).trackBounds { mine = it },
     ) { Box(contentAlignment = Alignment.Center) { content() } }
 }
+
+private fun Modifier.trackBounds(set: (androidx.compose.ui.geometry.Rect) -> Unit): Modifier =
+    this.onGloballyPositioned { set(it.boundsInWindow()) }
 
 /** How a bar or buttons floating over the bottom of a page come in: rising from the bottom edge. */
 @Composable

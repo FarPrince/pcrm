@@ -261,7 +261,7 @@ fun SettingsScreen(vm: AppViewModel) {
                         supporting = target?.let { "${it.name}${if (it.account.isBlank() || it.account == it.name) "" else " · ${it.account}"}" } ?: "No calendar on this phone can be written to",
                         trailing = {
                             Box {
-                                TextButton(shapes = ButtonDefaults.shapes(), enabled = calendars.size > 1, onClick = { menu = true }) { Text("Change") }
+                                TextButton(shapes = menuShapes(menu), colors = menuTextColors(menu), enabled = calendars.size > 1, onClick = { menu = true }) { Text("Change") }
                                 MorphMenu(menu, { menu = false }) {
                                     calendars.forEach { c ->
                                         MenuItem(text = { Text(if (c.account.isBlank() || c.account == c.name) c.name else "${c.name} · ${c.account}") }, onClick = {

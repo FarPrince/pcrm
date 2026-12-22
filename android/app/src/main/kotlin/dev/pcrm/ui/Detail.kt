@@ -343,7 +343,7 @@ fun ContactScreen(vm: AppViewModel, id: Long, from: String? = null) {
                     if (paused) TextButton(shapes = ButtonDefaults.shapes(), onClick = { vm.edit(id) { it.copy(pausedUntil = 0) } }) { Text("Resume") }
                     else Box {
                         var menu by remember { mutableStateOf(false) }
-                        TextButton(shapes = ButtonDefaults.shapes(), onClick = { menu = true }) { Text("Pause") }
+                        TextButton(shapes = menuShapes(menu), colors = menuTextColors(menu), onClick = { menu = true }) { Text("Pause") }
                         MorphMenu(menu, { menu = false }) {
                             listOf("1 week" to 7, "1 month" to 30, "3 months" to 90).forEach { (label, days) ->
                                 MenuItem(text = { Text(label) }, onClick = {
