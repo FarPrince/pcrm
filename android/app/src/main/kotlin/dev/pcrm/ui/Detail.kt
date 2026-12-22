@@ -779,7 +779,7 @@ fun MatchScreen(vm: AppViewModel) {
     val ignored = accounts.filter { it.ignored && !it.isGroup && it.personId == null }
 
     SubScreen(vm, "Match accounts") { pad ->
-        LazyColumn(Modifier.padding(pad).consumeWindowInsets(pad).imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+        LazyColumn(Modifier.padding(pad).consumeWindowInsets(pad).imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
             if (accounts.isEmpty()) {
                 item {
                     EmptyState(
@@ -1022,7 +1022,7 @@ fun TierEditorScreen(vm: AppViewModel, tierId: Long) {
         }
         var name by remember(tierId) { mutableStateOf(tier.name) }
         val members = queueOrder(people.filter { it.tierId == tierId }, now)
-        LazyColumn(Modifier.padding(pad).consumeWindowInsets(pad).imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+        LazyColumn(Modifier.padding(pad).consumeWindowInsets(pad).imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
             item {
                 OutlinedTextField(
                     value = name, onValueChange = { name = it; if (it.isNotBlank()) vm.save(tier.copy(name = it.trim())) },
@@ -1112,7 +1112,7 @@ fun AssignScreen(vm: AppViewModel) {
     val gaps by produceState(emptyMap<Long, Int>(), latest) { value = runCatching { vm.repo.touchGaps() }.getOrDefault(emptyMap()) }
 
     SubScreen(vm, "Sort into tiers") { pad ->
-        LazyColumn(Modifier.padding(pad).consumeWindowInsets(pad).imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+        LazyColumn(Modifier.padding(pad).consumeWindowInsets(pad).imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
             item {
                 SearchPill(q, { q = it }, "Search people", Modifier.fillMaxWidth().padding(bottom = 12.dp))
                 if (shown.isEmpty()) EmptyState(

@@ -379,12 +379,13 @@ fun PinnedHeader(
         shape = RoundedCornerShape(18.dp),
         modifier = modifier
             .fillMaxWidth()
+            .padding(top = 4.dp)
             .then(if (onToggle == null) Modifier else Modifier.clip(RoundedCornerShape(18.dp)).clickable(onClickLabel = if (collapsed == true) "Show" else "Hide") {
                 haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
                 onToggle()
             }),
     ) {
-        Row(Modifier.padding(start = 6.dp, end = 4.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (collapsed != null) {
                 val turn by animateFloatAsState(if (collapsed) -90f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "fold")
                 Icon(Icons.Default.ExpandMore, null, tint = tint, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = turn })
