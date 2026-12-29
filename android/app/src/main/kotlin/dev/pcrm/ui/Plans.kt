@@ -165,15 +165,15 @@ internal fun PlanDialog(person: Person, initial: PlanKind, onPlan: (PlanKind, Lo
 /** Events from the phone's calendar that are not a plan with this person yet; tapping one makes it one. */
 @Composable
 internal fun LinkEventDialog(vm: AppViewModel, person: Person, onDismiss: () -> Unit) {
-    val now = remember { System.currentTimeMillis() }
+    val now = remember(vm.resumeTick, vm.calendarTick) { System.currentTimeMillis() }
     val allowed = remember(vm.calendarTick) { vm.repo.calendar.allowed() }
     suspend fun load(wide: Boolean) = withContext(Dispatchers.IO) { runCatching { vm.repo.calendar.linkable(now, person.id, wide) }.getOrDefault(emptyList()) }
     // The next two weeks straight away; the whole year only once you search, as that is a much bigger read.
     var q by remember { mutableStateOf("") }
     val searching = q.isNotBlank()
-    val events by produceState<List<Pair<CalendarEvent, dev.pcrm.data.Plan?>>?>(null, allowed) { value = load(wide = false) }
+    val events by produceState<List<Pair<CalendarEvent, dev.pcrm.data.Plan?>>?>(null, allowed, vm.resumeTick, vm.calendarTick) { value = load(wide = false) }
     var everything by remember { mutableStateOf<List<Pair<CalendarEvent, dev.pcrm.data.Plan?>>?>(null) }
-    LaunchedEffect(searching, allowed) { if (searching && everything == null) everything = load(wide = true) }
+    LaunchedEffect(searching, allowed, vm.resumeTick, vm.calendarTick) { if (searching) everything = load(wide = true) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("With ${firstName(person.name)}") },

@@ -129,16 +129,16 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
             .map { ev -> ev to mine.firstOrNull { it.state == PlanState.NO && it.isFor(ev) } }
     }
 
-    private class Stored(val begin: Long, val end: Long, val recurring: Boolean, val allDay: Boolean)
+    private class Stored(val begin: Long, val end: Long, val recurring: Boolean, val allDay: Boolean, val title: String)
 
     /** The event as stored, or null if it has been deleted. */
     private fun stored(eventId: Long): Stored? = cr.query(
         ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId),
-        arrayOf(CalendarContract.Events.DTSTART, CalendarContract.Events.DTEND, CalendarContract.Events.RRULE, CalendarContract.Events.DELETED, CalendarContract.Events.ALL_DAY),
+        arrayOf(CalendarContract.Events.DTSTART, CalendarContract.Events.DTEND, CalendarContract.Events.RRULE, CalendarContract.Events.DELETED, CalendarContract.Events.ALL_DAY, CalendarContract.Events.TITLE),
         null, null, null,
     )?.use { c ->
         if (!c.moveToFirst() || c.getInt(3) == 1) null
-        else Stored(c.getLong(0), if (c.isNull(1)) c.getLong(0) else c.getLong(1), !c.getString(2).isNullOrEmpty(), c.getInt(4) == 1)
+        else Stored(c.getLong(0), if (c.isNull(1)) c.getLong(0) else c.getLong(1), !c.getString(2).isNullOrEmpty(), c.getInt(4) == 1, c.getString(5)?.trim().orEmpty())
     }
 
     /** Which people each event's guests are, by email address, and how many guests it has. */
@@ -229,6 +229,9 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
                     // Moved in the calendar: the plan follows.
                     plan.state == PlanState.OPEN && !ev.recurring && !ev.allDay && (ev.begin != plan.at || ev.end != plan.endAt) ->
                         dao.update(plan.copy(at = ev.begin, endAt = maxOf(ev.end, ev.begin)))
+                    // Renamed in the calendar: a plan the app did not write follows the new title.
+                    plan.state == PlanState.OPEN && !plan.ours && ev.title.isNotEmpty() && ev.title != plan.title ->
+                        dao.update(plan.copy(title = ev.title))
                 }
             } else if (plan.state == PlanState.OPEN && plan.endAt > now) {
                 // No event on this phone yet: one that matches (after a reinstall, say) is linked, otherwise the app's own plans get one.
