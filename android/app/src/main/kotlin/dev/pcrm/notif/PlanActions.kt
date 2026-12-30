@@ -22,17 +22,20 @@ class PlanActions : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val repo = Repo.get(ctx)
-                val first = ids.firstOrNull()?.let { repo.dao.planNow(it) }
-                repo.closePlans(ids.toList(), happened)
-                // The person picked for an unclear name, at the event's time.
                 val q = dev.pcrm.data.EventAsks.all(ctx)[key]
+                // Answered elsewhere, or cancelled with its event, while the notification was still showing: nothing left to answer.
+                val open = ids.toList().mapNotNull { repo.dao.planNow(it) }.filter { it.state == dev.pcrm.data.PlanState.OPEN }
+                if (open.isEmpty() && q == null) { Reminders.clearPlan(ctx, key); return@launch }
+                val first = open.firstOrNull()
+                repo.closePlans(open.map { it.id }, happened)
+                // The person picked for an unclear name, at the event's time.
                 if (happened && also > 0) {
                     val kind = first?.kind ?: q?.kind
                     val at = first?.at ?: q?.at ?: System.currentTimeMillis()
                     repo.logContact(also, if (kind == dev.pcrm.data.PlanKind.CALL) dev.pcrm.data.Channel.CALL else dev.pcrm.data.Channel.IN_PERSON,
                         minOf(at, System.currentTimeMillis()), dev.pcrm.data.Source.MANUAL)
                 }
-                dev.pcrm.data.EventAsks.remove(ctx, key)
+                dev.pcrm.data.EventAsks.answer(ctx, key)
                 Reminders.clearPlan(ctx, key)
             } finally {
                 done.finish()

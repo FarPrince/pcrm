@@ -304,10 +304,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun readPhone() {
         val app = getApplication<Application>()
         dev.pcrm.notif.ImportJob.schedule(app) // no-op if already set; needed after permissions are first granted
-        runCatching { repo.calendar.run() }
         runCatching { repo.importAll().also { repo.endedCalls(System.currentTimeMillis()).forEach { c -> Reminders.afterCall(app, c.person) } } }
             .onSuccess { repo.requestSync(); importStatus = "${it.contacts} contacts read; ${it.calls} new calls and ${it.sms} new SMS matched" }
             .onFailure { importStatus = "Import failed: ${it.message}" }
+        repo.followCalendar() // after the import, so a planned call just made is not asked about
     }
 
     fun logContact(
@@ -455,7 +455,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         for (id in added.distinct()) if (plans.none { it.personId == id }) {
             repo.logContact(id, channel, minOf(at, System.currentTimeMillis()), dev.pcrm.data.Source.MANUAL, durationSec = q?.durationSec)
         }
-        dev.pcrm.data.EventAsks.remove(getApplication(), key)
+        dev.pcrm.data.EventAsks.answer(getApplication(), key)
     }
 
     // ---- Reminders you set ----
@@ -482,7 +482,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun calendarChanged() {
         calendarTick++
         dev.pcrm.notif.ImportJob.schedule(getApplication(), force = true) // start watching the calendar for changes
-        viewModelScope.launch(Dispatchers.IO) { runCatching { repo.calendar.run() } }
+        viewModelScope.launch(Dispatchers.IO) { repo.followCalendar() }
     }
 
     /** Carries out a typed phrase such as "called Hana yesterday" for the person chosen. */

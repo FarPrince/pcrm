@@ -301,8 +301,8 @@ With calendar access (Settings > Calendar), PCRM also:
 
 - adds each plan to the calendar you choose as "Call Hana" (30 min) or "Hang w/ Hana" (2 h), with a
   15-minute reminder, and removes it if you cancel;
-- follows the event if you move it in the calendar, and cancels the plan if you delete the event
-  before it starts;
+- follows the event if you move or rename it in the calendar, and cancels the plan if you delete the event
+  before you have answered **Did it happen?**; a notification already showing is corrected or taken away;
 - with "Pick up my own events" on (default), turns events from the last two days and next two weeks
   into plans when it can tell who they are with: the title holds one contact's full name, or starts
   with "Call", "Hang w/", "Lunch with" and the like plus a first name only one contact has, or the only

@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Bundle
 import dev.pcrm.LogActivity
 import dev.pcrm.MainActivity
 import dev.pcrm.R
@@ -16,6 +17,8 @@ import dev.pcrm.data.PendingKind
 import dev.pcrm.data.Person
 import dev.pcrm.data.Repo
 import dev.pcrm.data.dateLine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -45,6 +48,7 @@ object Reminders {
     /** The newest automatically logged entry you have confirmed (or that came before this check existed). */
     private const val AUTO_SEEN = "n_auto_seen"
     private const val PLANS_ASKED = "n_plans_asked"
+    private const val PLAN_ABOUT = "dev.pcrm.about"
 
     private const val DAY_DONE = "n_day"
     private const val MORNING_HOUR = 8
@@ -205,6 +209,9 @@ object Reminders {
         nm.notify(MORNING_TAG, 1, b.build())
     }
 
+    /** So two callers at once cannot ask about the same event twice. */
+    private val planLock = Mutex()
+
     /** One calendar event's open plans share a key, so the people at one dinner get one question. */
     fun planKey(plan: dev.pcrm.data.Plan): String = plan.eventId?.let { "e$it:${plan.at}" } ?: "p${plan.uid}"
 
@@ -213,9 +220,13 @@ object Reminders {
      * name the event left unclear as a question ("Which Aditi: Gunnia or Purohit?", "Who's Abi?"). With
      * nothing to ask: Yes logs everyone, No logs no one. With one name to settle between two people, those
      * two are the buttons (each also says yes for everyone else). Who came? opens a sheet for the rest.
-     * Each event is asked about once; the notification goes away when it is answered anywhere.
+     * Each event is asked about once; the notification goes away when it is answered anywhere, or the event is
+     * deleted or put off, and one still showing is redrawn when the event changes. Read the calendar first
+     * ([Repo.followCalendar] does both).
      */
-    suspend fun planCheck(ctx: Context, now: Long = System.currentTimeMillis()) {
+    suspend fun planCheck(ctx: Context, now: Long = System.currentTimeMillis()) = planLock.withLock { checkPlans(ctx, now) }
+
+    private suspend fun checkPlans(ctx: Context, now: Long) {
         if (!allowed(ctx)) return
         val repo = Repo.get(ctx)
         val people = repo.dao.peopleNow().associateBy { it.id }
@@ -226,11 +237,12 @@ object Reminders {
         val open = plans.keys + questions.keys
         val nm = manager(ctx)
         // Answered in the app or on the computer: take the question away.
-        nm.activeNotifications.filter { it.tag?.startsWith("plan:") == true && it.tag!!.removePrefix("plan:") !in open }.forEach { nm.cancel(it.tag, it.id) }
+        val shown = nm.activeNotifications.filter { it.tag?.startsWith("plan:") == true }.associateBy { it.tag!!.removePrefix("plan:") }
+        shown.filterKeys { it !in open }.values.forEach { nm.cancel(it.tag, it.id) }
         val asked = prefs(ctx).getStringSet(PLANS_ASKED, emptySet())!!.filter { it in open }.toMutableSet()
         if (isOn(ctx, PLANS)) for (key in open) {
             // Already asked: only look again to correct a question still showing (the event was renamed, say).
-            val showing = nm.activeNotifications.firstOrNull { it.tag == "plan:$key" }?.notification
+            val showing = shown[key]?.notification
             if (key in asked && showing == null) continue
             val group = plans[key].orEmpty()
             val q = questions[key]
@@ -252,17 +264,15 @@ object Reminders {
                 (if (names.isEmpty()) "" else "With " + names.joinToString(", ") + " · ") + dev.pcrm.ui.planWhen(at, now) + length,
                 if (q?.group != null) "Who was on it?" else null,
             ).plus(lines).joinToString("\n")
+            // Everything the notification says and its buttons act on. The same as is showing: leave it.
+            val about = listOf(title, text, ids.toList(), asks.map { it.candidates }).toString()
+            if (showing?.extras?.getString(PLAN_ABOUT) == about) continue
             val sheet = activity(ctx, LogActivity.planIntent(ctx, key, ids))
             val b = builder(ctx, PLANS, if (q?.group != null) title else "Did \u201c$title\u201d happen?", text)
                 .setContentIntent(sheet)
                 .setAutoCancel(false)
-            if (showing != null) {
-                // Same question as is showing: leave it. A changed one replaces it without alerting again.
-                if (showing.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == (if (q?.group != null) title else "Did \u201c$title\u201d happen?") &&
-                    showing.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString() == text
-                ) continue
-                b.setOnlyAlertOnce(true)
-            }
+                .setOnlyAlertOnce(true) // a changed question replaces the one showing without alerting again
+                .addExtras(Bundle().apply { putString(PLAN_ABOUT, about) })
             val only = asks.singleOrNull()?.candidates?.mapNotNull { people[it] }
             when {
                 asks.isEmpty() && q?.group == null -> {

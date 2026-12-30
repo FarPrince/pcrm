@@ -61,11 +61,17 @@ class Repo private constructor(private val ctx: Context) {
             for (signal in changed) {
                 delay(1500) // let a burst of changes settle
                 runCatching { recomputeRhythms() }
-                runCatching { calendar.run() }
+                followCalendar()
                 runCatching { onDataChanged?.invoke() }
                 runCatching { sync.run() } // an error must not end this loop, or no later change would ever be synced
             }
         }
+    }
+
+    /** Reads the phone's calendar, then puts the "Did it happen?" notifications right by it, so none is sent or left showing for an event as it used to be. */
+    suspend fun followCalendar() {
+        runCatching { calendar.run() }
+        runCatching { dev.pcrm.notif.Reminders.planCheck(ctx) }
     }
 
     fun requestSync() {
