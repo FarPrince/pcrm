@@ -534,9 +534,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun save(t: Tier) = viewModelScope.launch(edits) { dao.upsert(t) }
 
+    /** Reads the stored tier first, like [edit], so a change made from stale UI state cannot overwrite a newer name, cadence or colour. */
+    fun editTier(id: Long, change: (Tier) -> Tier) = viewModelScope.launch(edits) {
+        dao.tiersNow().firstOrNull { it.id == id }?.let { dao.upsert(change(it)) }
+    }
+
     /** Puts the tiers in the order of [ids], top first. */
     fun reorderTiers(ids: List<Long>) = viewModelScope.launch(edits) {
-        tiers.value.forEach { t ->
+        dao.tiersNow().forEach { t ->
             val i = ids.indexOf(t.id)
             if (i >= 0 && t.sort != i) dao.upsert(t.copy(sort = i))
         }
@@ -596,9 +601,4 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val e164 = runCatching { PhoneNumberUtils.formatNumberToE164(number, iso) }.getOrNull()
         return (e164 ?: number).filter { it.isDigit() }
     }
-
-    fun tierOf(p: Person, tiers: List<Tier>): Tier? = tiers.firstOrNull { it.id == p.tierId }
-
-    @Suppress("unused")
-    val pendingKinds = PendingKind.entries
 }

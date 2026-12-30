@@ -1017,13 +1017,13 @@ fun TierEditorScreen(vm: AppViewModel, tierId: Long) {
         LazyColumn(Modifier.imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)) {
             item {
                 OutlinedTextField(
-                    value = name, onValueChange = { name = it; if (it.isNotBlank()) vm.save(tier.copy(name = it.trim())) },
+                    value = name, onValueChange = { name = it; if (it.isNotBlank()) vm.editTier(tierId) { t -> t.copy(name = it.trim()) } },
                     label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Corner.lg),
                 )
                 SectionTitle("Contact every")
-                CadencePicker(tier.cadenceDays) { vm.save(tier.copy(cadenceDays = it)) }
+                CadencePicker(tier.cadenceDays) { vm.editTier(tierId) { t -> t.copy(cadenceDays = it) } }
                 SectionTitle("Colour")
-                TierColorPicker(tier.color, tier.name) { vm.save(tier.copy(color = it)) }
+                TierColorPicker(tier.color, tier.name) { vm.editTier(tierId) { t -> t.copy(color = it) } }
                 SectionTitle("Queue · ${members.size}")
                 // At the top, so it is one tap away however long the queue is.
                 FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { adding = true }, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
