@@ -16,7 +16,6 @@ import dev.pcrm.data.PendingMark
 import dev.pcrm.data.Person
 import dev.pcrm.data.Tier
 import dev.pcrm.data.daysLate
-import dev.pcrm.data.isOccasion
 import dev.pcrm.data.isOverdue
 import dev.pcrm.data.matchEvent
 import dev.pcrm.data.looksLikeNumber
@@ -195,13 +194,11 @@ class LogicTest {
     }
 
     @Test
-    fun birthdaysInTheCalendarAreNotPlans() {
-        val hana = person(1, "Hana Sato", 3)
-        assertTrue(isOccasion("Hana Sato's birthday"))
-        assertTrue(isOccasion("🎂 Hana Sato"))
-        assertFalse(isOccasion("Dinner with Hana Sato"))
-        assertEquals(null, matchEvent("Hana Sato's birthday", emptyList(), 0, listOf(hana)))
-        assertEquals("Hana Sato", matchEvent("Dinner with Hana Sato", emptyList(), 0, listOf(hana))?.person?.name)
+    fun birthdayPartyWithPeopleIsAPlan() {
+        val all = listOf(person(1, "Hana Sato", 3), person(2, "Sam Ito", 3))
+        // The title alone no longer rules an event out; birthday calendars are left out when events are read.
+        assertEquals(listOf(1L, 2L), eventPeople("Birthday party", "w/ Hana, Sam", emptyList(), 0, all)?.people?.map { it.id })
+        assertEquals(null, eventPeople("Birthday party", "", emptyList(), 0, all))
     }
 
     @Test
