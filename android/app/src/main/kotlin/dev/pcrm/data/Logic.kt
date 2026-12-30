@@ -363,13 +363,7 @@ private val eventLead = Regex(
  *  3. the only other guest is someone in a tier ([guests]: people whose email is on the guest list).
  * Anything else, e.g. "Dinner" or a meeting with many guests, is left alone.
  */
-/** Birthdays and anniversaries that calendars add from your contacts: dates, not plans to meet. */
-private val occasion = Regex("""\b(birthday|bday|b-day|anniversary|geburtstag|cumpleaños|anniversaire|compleanno|verjaardag)\b|🎂|🎉""")
-
-fun isOccasion(title: String): Boolean = occasion.containsMatchIn(title.lowercase())
-
 fun matchEvent(title: String, guests: List<Long>, guestCount: Int, people: List<Person>): EventMatch? {
-    if (isOccasion(title)) return null
     val t = title.trim().lowercase()
     val kind = if (Regex("""\b(call|phone|ring)\b""").containsMatchIn(t)) PlanKind.CALL else PlanKind.HANGOUT
     val pool = people.filter { !it.skipped }
@@ -427,10 +421,9 @@ fun personNamed(name: String, people: List<Person>): Person? =
  * ("w/ Aditi, Sandhya, Prithvi", in the title or description), and guests who are in a tier.
  * A name that fits exactly one person counts. Any other is asked about when the event is over: one that
  * fits several people, a guess ending in "?", and a name in a "w/" list that fits nobody (a name after
- * "Visit" that fits nobody is taken to be a place). Null when there is nobody and nothing to ask, or for a birthday.
+ * "Visit" that fits nobody is taken to be a place). Null when there is nobody and nothing to ask.
  */
 fun eventPeople(title: String, description: String, guests: List<Long>, guestCount: Int, people: List<Person>): EventPeople? {
-    if (isOccasion(title)) return null
     val t = title.trim().lowercase()
     val kind = if (callWords.containsMatchIn(t)) PlanKind.CALL else PlanKind.HANGOUT
     val found = LinkedHashMap<Long, Person>()

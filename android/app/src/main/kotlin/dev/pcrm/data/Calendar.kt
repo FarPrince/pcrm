@@ -87,8 +87,10 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
                     CalendarContract.Instances.TITLE, CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.RRULE,
                     CalendarContract.Instances.DISPLAY_COLOR, CalendarContract.Instances.DESCRIPTION,
                 ),
-                // Not Google's birthdays calendar, filled from your contacts; other birthday events are caught by their titles.
-                "${CalendarContract.Instances.VISIBLE} = 1 AND IFNULL(${CalendarContract.Instances.OWNER_ACCOUNT}, '') NOT LIKE '%#contacts@group.v.calendar.google.com'",
+                // Not the birthdays calendars (Google's, filled from your contacts, or any named Birthdays), whatever their
+                // events are called; a "Birthday party" you made yourself, with people in it, is a plan like any other.
+                "${CalendarContract.Instances.VISIBLE} = 1 AND IFNULL(${CalendarContract.Instances.OWNER_ACCOUNT}, '') NOT LIKE '%#contacts@group.v.calendar.google.com'" +
+                    " AND IFNULL(${CalendarContract.Calendars.CALENDAR_DISPLAY_NAME}, '') NOT LIKE '%birthday%'",
                 null, CalendarContract.Instances.BEGIN,
             )?.use { c ->
                 while (c.moveToNext()) {
@@ -208,10 +210,6 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
             ) dao.update(plan.copy(state = PlanState.DONE))
         }
         if (!allowed()) return@withLock
-        // Birthdays picked up from the calendar by earlier versions were never plans; the Pending list shows them as dates.
-        for (plan in dao.plansNow()) {
-            if (plan.state == PlanState.OPEN && !plan.ours && isOccasion(plan.title)) dao.update(plan.copy(state = PlanState.NO))
-        }
         val events = events(now)
 
         for (plan in dao.plansNow()) {
