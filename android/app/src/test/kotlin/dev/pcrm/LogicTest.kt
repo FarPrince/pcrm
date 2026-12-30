@@ -1,6 +1,7 @@
 package dev.pcrm
 
 import dev.pcrm.data.Channel
+import dev.pcrm.data.eventPeople
 import dev.pcrm.data.igHandleOf
 import dev.pcrm.data.morning
 import dev.pcrm.data.PendingItem
