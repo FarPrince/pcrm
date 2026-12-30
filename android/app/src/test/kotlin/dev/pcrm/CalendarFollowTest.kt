@@ -9,6 +9,7 @@ import dev.pcrm.data.PlanKind
 import dev.pcrm.data.follow
 import dev.pcrm.data.isFor
 import dev.pcrm.data.localDay
+import dev.pcrm.data.occurrenceFor
 import dev.pcrm.data.sameTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -61,6 +62,15 @@ class CalendarFollowTest {
     }
 
     @Test
+    fun aTimeOfARepeatingEventIsFoundAgainWhenEveryTimeOfItMoved() {
+        fun daily(shift: Long) = (-1..1).map { six + it * DAY_MS + shift to eight + it * DAY_MS + shift }
+        assertEquals(agreed, occurrenceFor(six, daily(0), allDay = false))
+        assertEquals(six + hour to eight + hour, occurrenceFor(six, daily(hour), allDay = false))
+        // Deleted: the days before and after are not it.
+        assertNull(occurrenceFor(six, daily(0) - agreed, allDay = false))
+    }
+
+    @Test
     fun allDayEventsStartOnTheLocalDay() {
         val utc = LocalDateTime.parse("2026-11-20T00:00:00").toInstant(ZoneOffset.UTC).toEpochMilli()
         val rome = localDay(utc, ZoneId.of("Europe/Rome"))
@@ -84,6 +94,11 @@ class CalendarFollowTest {
         val earlier = same.copy(begin = six - hour, title = "Lunch w/ Aditi")
         assertEquals(q.copy(key = "e5:${six - hour}", at = six - hour, title = "Lunch w/ Aditi"), q.follow(earlier, now))
         assertTrue(q.copy(answered = true).follow(earlier, now).answered)
+        // Answered under the key it was shown with, after the event was moved an hour; not another time of the event.
+        val moved = q.follow(earlier, now)
+        assertEquals(moved, EventAsks.asked(q.key, mapOf(moved.key to moved)))
+        assertNull(EventAsks.asked(EventAsks.key(5, six - 7 * DAY_MS), mapOf(moved.key to moved)))
+        assertNull(EventAsks.asked(EventAsks.key(6, six), mapOf(moved.key to moved)))
         assertFalse(q.copy(answered = true).follow(same.copy(begin = six + DAY_MS, end = eight + DAY_MS), now).answered)
     }
 }

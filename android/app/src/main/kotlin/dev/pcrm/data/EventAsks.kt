@@ -3,6 +3,7 @@ package dev.pcrm.data
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.abs
 
 /**
  * Questions for the "Did it happen?" notification that no plan carries. Names in calendar events the app could not settle alone ("Aditi" when two contacts are called that,
@@ -77,14 +78,22 @@ object EventAsks {
     /** Puts [new] in place of [old] (null: forgets it), unless [old] was answered or changed meanwhile. A question already kept under the new key stays. */
     @Synchronized
     fun replace(ctx: Context, old: Entry, new: Entry?) {
+        if (new == old) return
         val known = known(ctx)
-        if (new == old || known[old.key] != old) return
+        if (known[old.key] != old) return
         val rest = known - old.key
         save(ctx, if (new == null || new.key in rest) rest.values else rest.values + new)
     }
 
+    /** Marks a question answered, also when its event was moved by less than half a day since it was shown. */
     @Synchronized
-    fun answer(ctx: Context, key: String) { known(ctx)[key]?.let { put(ctx, it.copy(answered = true)) } }
+    fun answer(ctx: Context, key: String) { asked(key, known(ctx))?.let { put(ctx, it.copy(answered = true)) } }
+
+    /** The question shown under [key], as it is now. */
+    internal fun asked(key: String, known: Map<String, Entry>): Entry? = known[key] ?: eventId(key)?.let { id ->
+        val at = key.substringAfter(':').toLongOrNull() ?: return null
+        known.values.filter { eventId(it.key) == id && abs(it.at - at) < DAY_MS / 2 }.minByOrNull { abs(it.at - at) }
+    }
 
     /** Forgets questions about events that ended more than [PLAN_ASK_DAYS] ago. */
     @Synchronized

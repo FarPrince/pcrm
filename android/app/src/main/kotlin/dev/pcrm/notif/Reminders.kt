@@ -213,7 +213,7 @@ object Reminders {
     private val planLock = Mutex()
 
     /** One calendar event's open plans share a key, so the people at one dinner get one question. */
-    fun planKey(plan: dev.pcrm.data.Plan): String = plan.eventId?.let { "e$it:${plan.at}" } ?: "p${plan.uid}"
+    fun planKey(plan: dev.pcrm.data.Plan): String = plan.eventId?.let { dev.pcrm.data.EventAsks.key(it, plan.at) } ?: "p${plan.uid}"
 
     /**
      * Once a plan or picked-up calendar event is over: "Did Dinner happen?" with who it was with, and any
@@ -229,21 +229,21 @@ object Reminders {
     private suspend fun checkPlans(ctx: Context, now: Long) {
         if (!allowed(ctx)) return
         val repo = Repo.get(ctx)
-        val people = repo.dao.peopleNow().associateBy { it.id }
         val plans = repo.dao.plansNow().filter {
             it.state == dev.pcrm.data.PlanState.OPEN && it.endAt <= now && it.endAt > now - dev.pcrm.data.PLAN_ASK_DAYS * 24 * 60 * 60_000L
         }.groupBy { planKey(it) }
         val questions = dev.pcrm.data.EventAsks.all(ctx).filterValues { it.end <= now }
         val open = plans.keys + questions.keys
-        val nm = manager(ctx)
+        val nm = ctx.getSystemService(NotificationManager::class.java)
         // Answered in the app or on the computer: take the question away.
         val shown = nm.activeNotifications.filter { it.tag?.startsWith("plan:") == true }.associateBy { it.tag!!.removePrefix("plan:") }
-        shown.filterKeys { it !in open }.values.forEach { nm.cancel(it.tag, it.id) }
+        (shown.keys - open).forEach { clearPlan(ctx, it) }
         val asked = prefs(ctx).getStringSet(PLANS_ASKED, emptySet())!!.filter { it in open }.toMutableSet()
-        if (isOn(ctx, PLANS)) for (key in open) {
-            // Already asked: only look again to correct a question still showing (the event was renamed, say).
+        // Already asked: only look again to correct a question still showing (the event was renamed, say).
+        val due = if (isOn(ctx, PLANS)) open.filter { it !in asked || it in shown } else emptyList()
+        val people = if (due.isEmpty()) emptyMap() else repo.dao.peopleNow().associateBy { it.id }
+        for (key in due) {
             val showing = shown[key]?.notification
-            if (key in asked && showing == null) continue
             val group = plans[key].orEmpty()
             val q = questions[key]
             val title = group.minByOrNull { it.id }?.title ?: q!!.title
@@ -293,7 +293,7 @@ object Reminders {
                     b.addAction(Notification.Action.Builder(null, "No", PlanActions.answer(ctx, key, ids, false)).build())
                 }
             }
-            nm.notify("plan:$key", 1, b.build())
+            manager(ctx).notify("plan:$key", 1, b.build())
             asked += key
         }
         prefs(ctx).edit().putStringSet(PLANS_ASKED, asked).apply()
