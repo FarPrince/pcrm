@@ -229,7 +229,9 @@ object Reminders {
         nm.activeNotifications.filter { it.tag?.startsWith("plan:") == true && it.tag!!.removePrefix("plan:") !in open }.forEach { nm.cancel(it.tag, it.id) }
         val asked = prefs(ctx).getStringSet(PLANS_ASKED, emptySet())!!.filter { it in open }.toMutableSet()
         if (isOn(ctx, PLANS)) for (key in open) {
-            if (key in asked) continue
+            // Already asked: only look again to correct a question still showing (the event was renamed, say).
+            val showing = nm.activeNotifications.firstOrNull { it.tag == "plan:$key" }?.notification
+            if (key in asked && showing == null) continue
             val group = plans[key].orEmpty()
             val q = questions[key]
             val title = group.minByOrNull { it.id }?.title ?: q!!.title
@@ -254,6 +256,13 @@ object Reminders {
             val b = builder(ctx, PLANS, if (q?.group != null) title else "Did \u201c$title\u201d happen?", text)
                 .setContentIntent(sheet)
                 .setAutoCancel(false)
+            if (showing != null) {
+                // Same question as is showing: leave it. A changed one replaces it without alerting again.
+                if (showing.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == (if (q?.group != null) title else "Did \u201c$title\u201d happen?") &&
+                    showing.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString() == text
+                ) continue
+                b.setOnlyAlertOnce(true)
+            }
             val only = asks.singleOrNull()?.candidates?.mapNotNull { people[it] }
             when {
                 asks.isEmpty() && q?.group == null -> {

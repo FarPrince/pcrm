@@ -267,7 +267,7 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
                         dao.update(plan.copy(eventId = null))
                     }
                     // Deleted in the calendar before it began: cancelled.
-                    ev == null -> if (plan.state == PlanState.OPEN && plan.at > now) dao.update(plan.copy(state = PlanState.NO, eventId = null))
+                    ev == null -> if (plan.state == PlanState.OPEN && plan.endAt > now) dao.update(plan.copy(state = PlanState.NO, eventId = null))
                     // Moved in the calendar, or on another device: whichever changed since the two last agreed wins.
                     plan.state == PlanState.OPEN && !ev.recurring && !ev.allDay && (ev.begin != plan.at || ev.end != plan.endAt) ->
                         when (timeWinner(plan.at, plan.endAt, ev.begin, ev.end, baseline(plan), plan.ours)) {
@@ -294,6 +294,7 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
         if (!pickUp) return@withLock
         val plans = dao.plansNow()
         EventAsks.prune(ctx, now)
+        refreshAsks(now)
         val asked = EventAsks.all(ctx)
         val live = events.filter { it.end > now - DAY_MS }
         if (live.isEmpty()) return@withLock
@@ -327,6 +328,23 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
             if (trustGuests && ev.begin > now) {
                 val keep = match?.people?.mapTo(HashSet()) { it.id }.orEmpty() + match?.asks.orEmpty().flatMap { a -> a.candidates.map { it.id } }
                 for (pl in have) if (pl.state == PlanState.OPEN && pickedUp(pl) && pl.personId !in keep) dao.update(pl.copy(state = PlanState.NO))
+            }
+        }
+    }
+
+    /**
+     * Questions kept for events (see [EventAsks]) follow the event: one that was deleted or moved is forgotten (a moved
+     * event is picked up again at its new time), and a renamed or lengthened one is updated. Otherwise "Did it happen?"
+     * is asked about an event as it used to be. Repeating events are left alone, as their stored time is the series'.
+     */
+    private fun refreshAsks(now: Long) {
+        for (q in EventAsks.all(ctx).values) {
+            val id = q.key.takeIf { it.startsWith("e") }?.substring(1)?.substringBefore(':')?.toLongOrNull() ?: continue
+            val ev = runCatching { stored(id) }.getOrElse { continue }
+            when {
+                ev == null || (!ev.recurring && !ev.allDay && ev.begin != q.at) -> EventAsks.remove(ctx, q.key)
+                !ev.recurring && !ev.allDay && (ev.title != q.title || ev.end != q.end) && ev.title.isNotEmpty() ->
+                    EventAsks.put(ctx, q.copy(title = ev.title, end = maxOf(ev.end, ev.begin)))
             }
         }
     }
