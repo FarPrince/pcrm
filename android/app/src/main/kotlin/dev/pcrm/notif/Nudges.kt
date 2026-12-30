@@ -63,12 +63,26 @@ object Nudges {
 
     private fun fire(ctx: Context, id: Long) = broadcast(ctx, FIRE, id)
 
-    /** Shows the notification and marks the reminder sent. */
+    /** What to do with a reminder whose time has come. */
+    internal enum class Fate { SHOW, DROP, WAIT }
+
+    /** Without the person there is nothing to show, so it is finished; without permission it waits, rather than being used up unseen. */
+    internal fun fate(personExists: Boolean, allowed: Boolean): Fate = when {
+        !personExists -> Fate.DROP
+        !allowed -> Fate.WAIT
+        else -> Fate.SHOW
+    }
+
+    /** Shows the notification, then marks the reminder sent; if notifications are off it stays pending and is sent once they are on. */
     private suspend fun send(ctx: Context, n: Nudge) {
         val repo = Repo.get(ctx)
-        repo.dao.upsert(n.copy(done = true))
-        val person = repo.dao.personNow(n.personId) ?: return
-        if (!Reminders.allowed(ctx)) return
+        val person = repo.dao.personNow(n.personId)
+        when (fate(person != null, Reminders.allowed(ctx))) {
+            Fate.DROP -> { repo.dao.upsert(n.copy(done = true)); return }
+            Fate.WAIT -> return
+            Fate.SHOW -> {}
+        }
+        person!!
         val nm = Reminders.manager(ctx)
         // Call dials straight away and logs it; Message opens the sheet with each way to reach them.
         val go = if (n.kind == NudgeKind.CALL) Channel.CALL else null
@@ -82,6 +96,7 @@ object Nudges {
             .addAction(Notification.Action.Builder(null, "In 1 hour", broadcast(ctx, SNOOZE, n.id)).build())
             .build()
         nm.notify(TAG, n.id.toInt(), notif)
+        repo.dao.upsert(n.copy(done = true))
     }
 
     internal const val FIRE = "dev.pcrm.nudge.FIRE"
