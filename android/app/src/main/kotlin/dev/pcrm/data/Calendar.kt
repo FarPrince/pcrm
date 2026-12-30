@@ -18,8 +18,7 @@ import java.util.TimeZone
 /** One of the phone's calendars that events can be added to. */
 data class PhoneCalendar(val id: Long, val name: String, val account: String)
 
-/** One occurrence of an event in the phone's calendar. */
-/** [color] is the colour the calendar app shows it in: the event's own, else its calendar's (ARGB). */
+/** One occurrence of an event in the phone's calendar. [color] is the colour the calendar app shows it in: the event's own, else its calendar's (ARGB). */
 data class CalendarEvent(val id: Long, val begin: Long, val end: Long, val title: String, val recurring: Boolean, val color: Int? = null, val description: String = "")
 
 /**
@@ -133,12 +132,12 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
 
     private class Stored(val begin: Long, val end: Long, val recurring: Boolean, val allDay: Boolean, val title: String)
 
-    /** The event as stored, or null if it has been deleted. */
-    private fun stored(eventId: Long): Stored? = cr.query(
+    /** The event as stored, or null if it has been deleted. Throws if the calendar cannot be asked, which is not the same as deleted. */
+    private fun stored(eventId: Long): Stored? = (cr.query(
         ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId),
         arrayOf(CalendarContract.Events.DTSTART, CalendarContract.Events.DTEND, CalendarContract.Events.RRULE, CalendarContract.Events.DELETED, CalendarContract.Events.ALL_DAY, CalendarContract.Events.TITLE),
         null, null, null,
-    )?.use { c ->
+    ) ?: throw IllegalStateException("The calendar is not available.")).use { c ->
         if (!c.moveToFirst() || c.getInt(3) == 1) null
         else Stored(c.getLong(0), if (c.isNull(1)) c.getLong(0) else c.getLong(1), !c.getString(2).isNullOrEmpty(), c.getInt(4) == 1, c.getString(5)?.trim().orEmpty())
     }

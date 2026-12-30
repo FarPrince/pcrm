@@ -16,8 +16,7 @@ import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
-/** Calls the phone logged as incoming were answered; "I need to reply" entries are typed in, so they never count. */
-/** A call you answered: from the phone's call log, or a WhatsApp or Instagram call seen through its notification. */
+/** A call you answered: from the phone's call log, or a WhatsApp or Instagram call seen through its notification. "I need to reply" entries are typed in, so they never count. */
 const val ANSWERED = "(direction = 'IN' AND channel = 'CALL' AND source IN ('CALL_LOG', 'NOTIFICATION'))"
 
 /** What counts as being in touch: anything outgoing, or a call you answered. It moves the person to the end of the queue. */

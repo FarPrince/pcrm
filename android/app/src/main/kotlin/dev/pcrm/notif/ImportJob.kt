@@ -9,6 +9,7 @@ import android.content.Context
 import android.provider.CalendarContract
 import android.provider.CallLog
 import android.provider.Telephony
+import dev.pcrm.data.ImportResult
 import dev.pcrm.data.Repo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,7 +20,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Reads new calls and SMS while the app is closed, so widgets and Pending stay right, and sends the
- * app's reminders. Android starts it when the call log or SMS store changes, and about once an hour.
+ * app's reminders. Android starts it when the call log or SMS store changes, and about once a day.
  */
 class ImportJob : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -43,7 +44,7 @@ class ImportJob : JobService() {
 
     companion object {
         private const val WATCH = 1
-        private const val HOURLY = 2
+        private const val DAILY = 2
         private const val SOON = 3
         private const val DAY_MS = 24 * 60 * 60_000L
 
@@ -51,7 +52,8 @@ class ImportJob : JobService() {
         suspend fun work(ctx: Context) {
             val repo = Repo.get(ctx)
             runCatching { repo.calendar.run() }
-            val result = repo.importAll()
+            // A failed import (the contacts store busy, say) must not stop the reminders below.
+            val result = runCatching { repo.importAll() }.getOrDefault(ImportResult(0, 0, 0))
             repo.endedCalls(System.currentTimeMillis()).forEach { Reminders.afterCall(ctx, it.person) }
             Reminders.daily(ctx)
             runCatching { Reminders.planCheck(ctx) }
@@ -82,7 +84,7 @@ class ImportJob : JobService() {
             // Calendar access can also be given or taken away in Android's own settings; re-register when the watch disagrees.
             val watchesCalendar = pending?.triggerContentUris?.any { it.uri == CalendarContract.CONTENT_URI } == true
             if (force || pending == null || watchesCalendar != Repo.get(ctx).calendar.allowed()) runCatching { watch(ctx) }
-            if (js.getPendingJob(HOURLY)?.intervalMillis != DAY_MS) runCatching { js.schedule(builder(ctx, HOURLY).setPeriodic(DAY_MS).build()) }
+            if (js.getPendingJob(DAILY)?.intervalMillis != DAY_MS) runCatching { js.schedule(builder(ctx, DAILY).setPeriodic(DAY_MS).build()) }
         }
 
         /** A few seconds from now, e.g. when a call has just ended and the phone is still writing its log. */
