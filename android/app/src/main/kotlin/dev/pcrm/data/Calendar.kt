@@ -1,11 +1,14 @@
 package dev.pcrm.data
 
 import android.Manifest
+import android.accounts.Account
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.os.Bundle
 import android.provider.CalendarContract
 import android.provider.ContactsContract
 import kotlinx.coroutines.sync.Mutex
@@ -62,6 +65,31 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
             }
         }
         return out.sortedByDescending { it.second }.map { it.first }
+    }
+
+    /**
+     * Asks Android to sync each calendar account with its server (Google, say), so edits made elsewhere reach the phone's
+     * copy. It only asks: the sync runs in the background, and the change watcher re-reads the calendar when it lands.
+     * The accounts are read from the calendars themselves, so no accounts permission is needed.
+     */
+    fun requestSync() {
+        if (!allowed()) return
+        val accounts = HashSet<Pair<String, String>>()
+        runCatching {
+            cr.query(CalendarContract.Calendars.CONTENT_URI, arrayOf(CalendarContract.Calendars.ACCOUNT_NAME, CalendarContract.Calendars.ACCOUNT_TYPE), null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val name = c.getString(0) ?: continue
+                    val type = c.getString(1) ?: continue
+                    // Calendars kept only on the phone have no server to sync with.
+                    if (type != CalendarContract.ACCOUNT_TYPE_LOCAL) accounts += name to type
+                }
+            }
+        }
+        val extras = Bundle().apply {
+            putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true)
+            putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true)
+        }
+        for ((name, type) in accounts) runCatching { ContentResolver.requestSync(Account(name, type), CalendarContract.AUTHORITY, extras) }
     }
 
     /** The calendar new events go into: the one you chose, else the first. */

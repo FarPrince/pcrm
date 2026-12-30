@@ -469,6 +469,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun linkEvent(person: Person, ev: CalendarEvent) = viewModelScope.launch(Dispatchers.IO) { repo.linkEvent(person.id, ev) }
 
+    /** Settings > Calendar > Refresh: read the phone's calendar now, and ask it to sync with the server first, so edits made elsewhere follow within moments. */
+    fun refreshCalendar() {
+        viewModelScope.launch(Dispatchers.IO) { repo.calendar.requestSync() }
+        calendarChanged()
+    }
+
     fun calendarChanged() {
         calendarTick++
         dev.pcrm.notif.ImportJob.schedule(getApplication(), force = true) // start watching the calendar for changes

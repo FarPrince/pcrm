@@ -281,8 +281,8 @@ fun SettingsScreen(vm: AppViewModel) {
                     )
                     SegRow(
                         index = 3, count = 4, headline = "Refresh now",
-                        supporting = "Checked daily, when the calendar changes, and each time the app opens",
-                        trailing = { FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { vm.calendarChanged() }) { Text("Refresh") } },
+                        supporting = "Also asks your calendar to sync. Checked daily, when the calendar changes, and each time the app opens",
+                        trailing = { FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { vm.refreshCalendar() }) { Text("Refresh") } },
                     )
                 }
                 Footnote(
