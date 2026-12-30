@@ -36,6 +36,14 @@ class SyncTest {
     }
 
     @Test
+    fun partlyWrittenFileIsRepairedOnceAfterUpdating() {
+        // 708 bytes: exists and is not empty, so only the one-time repair (not yet done = folderChosen) rewrites it.
+        assertTrue(needsFullWrite(hasData = true, folderChosen = true, fileExists = true, fileBytes = 708))
+        // Once repaired, a file of that size is left alone.
+        assertFalse(needsFullWrite(hasData = true, folderChosen = false, fileExists = true, fileBytes = 708))
+    }
+
+    @Test
     fun snapshotRestoresEverythingIntoAnEmptyState() {
         val st = SyncState()
         listOf(
