@@ -45,6 +45,7 @@ class ImportJob : JobService() {
         private const val WATCH = 1
         private const val HOURLY = 2
         private const val SOON = 3
+        private const val DAY_MS = 24 * 60 * 60_000L
 
         /** Import, then the reminders that depend on what was imported. */
         suspend fun work(ctx: Context) {
@@ -70,7 +71,7 @@ class ImportJob : JobService() {
                 .setTriggerContentUpdateDelay(2000)
                 .setTriggerContentMaxDelay(10_000)
             // Only once calendar access is given, so that asking for it cannot stop the watch on calls and SMS.
-            if (Repo.get(ctx).calendar.allowed()) job.addTriggerContentUri(JobInfo.TriggerContentUri(CalendarContract.Events.CONTENT_URI, flag))
+            if (Repo.get(ctx).calendar.allowed()) job.addTriggerContentUri(JobInfo.TriggerContentUri(CalendarContract.CONTENT_URI, flag))
             ctx.getSystemService(JobScheduler::class.java).schedule(job.build())
         }
 
@@ -79,9 +80,9 @@ class ImportJob : JobService() {
             val js = ctx.getSystemService(JobScheduler::class.java)
             val pending = js.getPendingJob(WATCH)
             // Calendar access can also be given or taken away in Android's own settings; re-register when the watch disagrees.
-            val watchesCalendar = pending?.triggerContentUris?.any { it.uri == CalendarContract.Events.CONTENT_URI } == true
+            val watchesCalendar = pending?.triggerContentUris?.any { it.uri == CalendarContract.CONTENT_URI } == true
             if (force || pending == null || watchesCalendar != Repo.get(ctx).calendar.allowed()) runCatching { watch(ctx) }
-            if (js.getPendingJob(HOURLY) == null) runCatching { js.schedule(builder(ctx, HOURLY).setPeriodic(60 * 60_000L).build()) }
+            if (js.getPendingJob(HOURLY)?.intervalMillis != DAY_MS) runCatching { js.schedule(builder(ctx, HOURLY).setPeriodic(DAY_MS).build()) }
         }
 
         /** A few seconds from now, e.g. when a call has just ended and the phone is still writing its log. */

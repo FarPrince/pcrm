@@ -248,7 +248,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 val target = remember(calendars, vm.calendarTick) { cal.target() }
                 var menu by remember { mutableStateOf(false) }
                 SegRow(
-                    index = 0, count = if (on) 3 else 1, headline = "Calendar access",
+                    index = 0, count = if (on) 4 else 1, headline = "Calendar access",
                     supporting = "Plans go to your calendar; its events show up here",
                     trailing = {
                         if (on) Text("Allowed", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
@@ -257,7 +257,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 )
                 if (on) {
                     SegRow(
-                        index = 1, count = 3, headline = "Add plans to",
+                        index = 1, count = 4, headline = "Add plans to",
                         supporting = target?.let { "${it.name}${if (it.account.isBlank() || it.account == it.name) "" else " · ${it.account}"}" } ?: "No calendar on this phone can be written to",
                         trailing = {
                             Box {
@@ -275,9 +275,14 @@ fun SettingsScreen(vm: AppViewModel) {
                         },
                     )
                     SegRow(
-                        index = 2, count = 3, headline = "Pick up my own events",
+                        index = 2, count = 4, headline = "Pick up my own events",
                         supporting = "A name in the title, or one guest in a tier",
                         trailing = { HapticSwitch(checked = cal.pickUp, onCheckedChange = { cal.pickUp = it; vm.calendarChanged() }) },
+                    )
+                    SegRow(
+                        index = 3, count = 4, headline = "Refresh now",
+                        supporting = "Checked daily, when the calendar changes, and each time the app opens",
+                        trailing = { FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { vm.calendarChanged() }) { Text("Refresh") } },
                     )
                 }
                 Footnote(
