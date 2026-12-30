@@ -159,7 +159,7 @@ class SyncState {
 
 /**
  * Whether this device's file in the sync folder must be written in full: something is known to sync, and the folder was
- * just chosen, or has no file of ours, or an empty one (the folder was emptied or replaced).
+ * just chosen or not yet written in full by this version (an older version could leave a partial file), or has no file of ours, or an empty one (the folder was emptied or replaced).
  */
 fun needsFullWrite(hasData: Boolean, folderChosen: Boolean, fileExists: Boolean, fileBytes: Long): Boolean =
     hasData && (folderChosen || !fileExists || fileBytes == 0L)

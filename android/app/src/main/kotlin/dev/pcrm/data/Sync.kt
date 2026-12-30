@@ -177,9 +177,9 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
             var ownFile = files.firstOrNull { it.name == own }
             // The folder is also a backup, so it must hold everything, not only later changes. That is so when a folder
             // was just chosen, and when this device's file is missing or empty (the folder was emptied or replaced).
-            if (dir != null && needsFullWrite(st.entities.isNotEmpty(), prefs.getBoolean(KEY_FOLDER_FULL, false), ownFile != null, ownFile?.length() ?: 0)) {
+            if (dir != null && needsFullWrite(st.entities.isNotEmpty(), prefs.getBoolean(KEY_FOLDER_FULL, false) || !prefs.getBoolean(KEY_FOLDER_REPAIRED, false), ownFile != null, ownFile?.length() ?: 0)) {
                 ownFile = writeAll(st, dir, ownFile, own)
-                prefs.edit().remove(KEY_FOLDER_FULL).apply()
+                prefs.edit().remove(KEY_FOLDER_FULL).putBoolean(KEY_FOLDER_REPAIRED, true).apply()
             }
             sent = push(st, dir, ownFile, own, repo != null)
             // Trimming is housekeeping: if it cannot be done now, the sync itself has still worked.
@@ -843,6 +843,9 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
         private const val KEY_GH_LAST = "gh_last"
         private const val KEY_GH_FULL = "gh_full"
         private const val KEY_FOLDER_FULL = "folder_full"
+        // Set once the folder has had a full write by a version that does it. A folder filled by an older version can hold
+        // a partial file, which looks fine by size, so one full write is made after updating.
+        private const val KEY_FOLDER_REPAIRED = "folder_repaired"
         private const val KEY_MERGED = "sync_merged"
     }
 }
