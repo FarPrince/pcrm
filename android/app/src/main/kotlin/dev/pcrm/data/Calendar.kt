@@ -117,44 +117,37 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
     fun events(now: Long, back: Long = 2 * DAY_MS, ahead: Long = 14 * DAY_MS): List<CalendarEvent> {
         if (!allowed()) return emptyList()
         val out = ArrayList<CalendarEvent>()
-        val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
-            ContentUris.appendId(it, now - back)
-            ContentUris.appendId(it, now + ahead)
-        }.build()
         val columns = arrayOf(
             CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END,
             CalendarContract.Instances.TITLE, CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.RRULE,
             CalendarContract.Instances.DISPLAY_COLOR, CalendarContract.Instances.DESCRIPTION,
         )
         // Without the second set if a phone's calendar store refuses it: losing track of changed occurrences beats seeing no events.
-        fun read(changes: Boolean) {
+        fun load(changes: Boolean) {
             out.clear()
-            cr.query(
-                uri,
+            read(
+                occurrences(now - back, now + ahead),
                 if (changes) columns + arrayOf(CalendarContract.Instances.ORIGINAL_ID, CalendarContract.Instances.ORIGINAL_INSTANCE_TIME) else columns,
                 // Not the birthdays calendars (Google's, filled from your contacts, or any named Birthdays), whatever their
                 // events are called; a "Birthday party" you made yourself, with people in it, is a plan like any other.
                 "${CalendarContract.Instances.VISIBLE} = 1 AND IFNULL(${CalendarContract.Instances.OWNER_ACCOUNT}, '') NOT LIKE '%#contacts@group.v.calendar.google.com'" +
                     " AND IFNULL(${CalendarContract.Calendars.CALENDAR_DISPLAY_NAME}, '') NOT LIKE '%birthday%'" +
                     if (changes) " AND IFNULL(${CalendarContract.Instances.STATUS}, ${CalendarContract.Events.STATUS_CONFIRMED}) != ${CalendarContract.Events.STATUS_CANCELED}" else "",
-                null, CalendarContract.Instances.BEGIN,
-            )?.use { c ->
+                CalendarContract.Instances.BEGIN,
+            ) { c ->
                 while (c.moveToNext()) {
                     val title = c.getString(3)?.trim().orEmpty()
                     if (title.isEmpty()) continue
-                    var begin = c.getLong(1)
-                    var end = c.getLong(2)
-                    var original = if (!changes || c.isNull(8) || c.isNull(9)) null else c.getLong(8) to c.getLong(9)
-                    if (c.getInt(4) == 1) {
-                        begin = localDay(begin)
-                        end = localDay(end)
-                        original = original?.let { (id, at) -> id to localDay(at) }
-                    }
-                    out += CalendarEvent(c.getLong(0), begin, end, title, !c.getString(5).isNullOrEmpty(), if (c.isNull(6)) null else c.getInt(6), c.getString(7).orEmpty(), original)
+                    val allDay = c.getInt(4) == 1
+                    out += CalendarEvent(
+                        c.getLong(0), localTime(c.getLong(1), allDay), localTime(c.getLong(2), allDay), title,
+                        !c.getString(5).isNullOrEmpty(), if (c.isNull(6)) null else c.getInt(6), c.getString(7).orEmpty(),
+                        if (!changes || c.isNull(8) || c.isNull(9)) null else c.getLong(8) to localTime(c.getLong(9), allDay),
+                    )
                 }
             }
         }
-        runCatching { read(changes = true) }.recoverCatching { read(changes = false) }
+        runCatching { load(changes = true) }.recoverCatching { load(changes = false) }
         return out
     }
 
@@ -179,8 +172,14 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
     }
 
     /** Reads something from the calendar or contacts. Throws if they cannot be asked, which is not the same as finding nothing. */
-    private fun <T> read(uri: Uri, columns: Array<String>, where: String? = null, take: (Cursor) -> T): T =
-        (cr.query(uri, columns, where, null, null) ?: throw IllegalStateException("Not available: $uri")).use(take)
+    private inline fun <T> read(uri: Uri, columns: Array<String>, where: String? = null, sort: String? = null, take: (Cursor) -> T): T =
+        (cr.query(uri, columns, where, null, sort) ?: error("Not available: $uri")).use(take)
+
+    /** Where the calendar lists each time events come between [from] and [to]. */
+    private fun occurrences(from: Long, to: Long): Uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
+        ContentUris.appendId(it, from)
+        ContentUris.appendId(it, to)
+    }.build()
 
     private val eventColumns = arrayOf(
         CalendarContract.Events._ID, CalendarContract.Events.DTSTART, CalendarContract.Events.DTEND, CalendarContract.Events.TITLE,
@@ -192,22 +191,21 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
     private fun eventNow(c: Cursor): EventNow? {
         if (!c.isNull(7) && c.getInt(7) == CalendarContract.Events.STATUS_CANCELED) return null
         val allDay = c.getInt(5) == 1
-        fun time(ms: Long) = if (allDay) localDay(ms) else ms
-        val begin = time(c.getLong(1))
+        val begin = localTime(c.getLong(1), allDay)
         return EventNow(
-            c.getLong(0), begin, if (c.isNull(2)) begin else maxOf(time(c.getLong(2)), begin), c.getString(3)?.trim().orEmpty(),
+            c.getLong(0), begin, if (c.isNull(2)) begin else maxOf(localTime(c.getLong(2), allDay), begin), c.getString(3)?.trim().orEmpty(),
             !c.getString(4).isNullOrEmpty(), allDay, c.getLong(6),
         )
     }
 
     /** The event as stored (a repeating one: its first time), or null if it has been deleted. Throws if the calendar cannot be asked, which is not the same as deleted. */
     private fun stored(eventId: Long): EventNow? {
-        val (found, ev) = read(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId), eventColumns, "${CalendarContract.Events.DELETED} = 0") { c ->
-            c.moveToFirst().let { it to if (it) eventNow(c) else null }
+        read(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId), eventColumns, "${CalendarContract.Events.DELETED} = 0") { c ->
+            if (c.moveToFirst()) return eventNow(c)
         }
         // A phone with no calendars at all has had its accounts or its calendar storage cleared; that deletes no event.
-        if (!found && read(CalendarContract.Calendars.CONTENT_URI, arrayOf(CalendarContract.Calendars._ID)) { it.count } == 0) throw IllegalStateException("No calendars.")
-        return ev
+        if (read(CalendarContract.Calendars.CONTENT_URI, arrayOf(CalendarContract.Calendars._ID)) { it.count } == 0) error("No calendars.")
+        return null
     }
 
     /**
@@ -218,36 +216,26 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
     private fun current(eventId: Long, at: Long): EventNow? {
         val ev = stored(eventId) ?: return null
         if (!ev.recurring) return ev
-        fun time(ms: Long) = if (ev.allDay) localDay(ms) else ms
-        val changed = read(
+        read(
             CalendarContract.Events.CONTENT_URI, eventColumns,
             "${CalendarContract.Events.ORIGINAL_ID} = $eventId AND ${CalendarContract.Events.DELETED} = 0" +
                 " AND ${CalendarContract.Events.ORIGINAL_INSTANCE_TIME} BETWEEN ${at - DAY_MS} AND ${at + DAY_MS}",
         ) { c ->
-            var hit: Pair<EventNow?, Boolean>? = null
-            while (hit == null && c.moveToNext()) if (sameTime(at, time(c.getLong(8)), ev.allDay)) hit = eventNow(c) to true
-            hit
+            while (c.moveToNext()) if (sameTime(at, localTime(c.getLong(8), ev.allDay), ev.allDay)) return eventNow(c)
         }
-        if (changed != null) return changed.first
-        val around = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
-            ContentUris.appendId(it, at - DAY_MS)
-            ContentUris.appendId(it, at + DAY_MS)
-        }.build()
-        val kept = read(
-            around, arrayOf(CalendarContract.Instances.BEGIN, CalendarContract.Instances.END),
+        read(
+            occurrences(at - DAY_MS, at + DAY_MS), arrayOf(CalendarContract.Instances.BEGIN, CalendarContract.Instances.END),
             "${CalendarContract.Instances.EVENT_ID} = $eventId",
         ) { c ->
-            var hit: EventNow? = null
-            while (hit == null && c.moveToNext()) {
-                val begin = time(c.getLong(0))
-                if (sameTime(at, begin, ev.allDay)) hit = ev.copy(begin = begin, end = maxOf(time(c.getLong(1)), begin))
+            while (c.moveToNext()) {
+                val begin = localTime(c.getLong(0), ev.allDay)
+                if (sameTime(at, begin, ev.allDay)) return ev.copy(begin = begin, end = maxOf(localTime(c.getLong(1), ev.allDay), begin))
             }
-            hit
         }
-        if (kept != null) return kept
         // Android lists no times at all for a calendar it does not keep in sync, so there a missing one means nothing.
         val synced = read(ContentUris.withAppendedId(CalendarContract.Calendars.CONTENT_URI, ev.calendarId), arrayOf(CalendarContract.Calendars.SYNC_EVENTS)) { it.moveToFirst() && it.getInt(0) == 1 }
-        return if (synced) null else throw IllegalStateException("The calendar is not kept in sync.")
+        if (!synced) error("The calendar is not kept in sync.")
+        return null
     }
 
     /** Which people each event's guests are, by email address, and how many guests it has. Throws if they cannot be read. */
@@ -334,7 +322,7 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
         for (plan in dao.plansNow()) {
             if (plan.state == PlanState.OPEN && plan.kind == PlanKind.CALL && plan.at <= now &&
                 dao.callsBetween(plan.personId, plan.at - 60 * 60_000, plan.endAt + 2 * 60 * 60_000) > 0
-            ) dao.update(plan.copy(state = PlanState.DONE))
+            ) save(plan, plan.copy(state = PlanState.DONE))
         }
         EventAsks.prune(ctx, now)
         if (!allowed()) return@withLock
@@ -347,21 +335,22 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
             // Still ahead, or still being asked about.
             val asking = plan.endAt > now - PLAN_ASK_DAYS * DAY_MS
             if (eventId != null) {
+                // Cancelled here while still ahead: the app's own event is to be taken out. Otherwise an answered plan needs nothing.
+                val remove = plan.state == PlanState.NO && plan.ours && plan.at > now
+                if (plan.state != PlanState.OPEN && !remove) continue
                 val base = baseline(plan)
                 val ev = runCatching {
-                    if (plan.state == PlanState.OPEN && asking) current(eventId, base?.first ?: plan.at) else stored(eventId)
+                    if (!remove && asking) current(eventId, base?.first ?: plan.at) else stored(eventId)
                 }.getOrElse { continue }
                 when {
-                    // Cancelled here: take the app's own event out of the calendar.
-                    plan.state == PlanState.NO -> if (plan.ours && plan.at > now && ev != null) {
+                    remove -> if (ev != null) {
                         runCatching { cr.delete(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId), null, null) }
                         save(plan, plan.copy(eventId = null))
                     }
-                    plan.state != PlanState.OPEN -> {}
                     // Deleted in the calendar, however late the phone hears of it: cancelled, unless the same event is there
                     // under a new id (put back, or a repeating event split in two).
                     ev == null -> if (asking) {
-                        val again = events.firstOrNull { e -> e.begin == plan.at && e.title.equals(plan.title, ignoreCase = true) && all.none { it.personId == plan.personId && it.eventId == e.id && it.isFor(e) } }
+                        val again = events.firstOrNull { e -> e.looksLike(plan.at, plan.title) && all.none { it.personId == plan.personId && it.eventId == e.id && it.isFor(e) } }
                         save(plan, if (again != null) plan.copy(endAt = again.end, eventId = again.id) else plan.copy(state = PlanState.NO, eventId = null))
                     }
                     // Long over, and only a repeating event's first time is known: nothing to compare.
@@ -375,10 +364,11 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
                 }
             } else if (plan.state == PlanState.OPEN && plan.endAt > now) {
                 // No event on this phone yet: one that matches (after a reinstall, say) is linked, otherwise the app's own plans get one.
-                val same = events.firstOrNull { it.begin == plan.at && it.title.equals(plan.title, ignoreCase = true) }
+                val same = events.firstOrNull { it.looksLike(plan.at, plan.title) }
                 val id = same?.id ?: if (plan.ours) target()?.let { runCatching { insert(it.id, plan) }.getOrNull() } else null
                 if (id != null) {
-                    dao.update(plan.copy(eventId = id))
+                    // Onto the plan as it is now: if it was cancelled meanwhile, the next pass takes the event out again.
+                    dao.planNow(plan.id)?.let { dao.update(it.copy(eventId = id)) }
                     setBaseline(plan, plan.at, plan.endAt)
                 }
             }
@@ -388,6 +378,8 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
         for (q in EventAsks.known(ctx).values) {
             val id = EventAsks.eventId(q.key) ?: continue
             val ev = runCatching { current(id, q.at) }.getOrElse { continue }
+                // Gone, but there under a new id: the question goes on there, answered or not.
+                ?: events.firstOrNull { it.looksLike(q.at, q.title) }?.let { EventNow(it.id, it.begin, it.end, it.title) }
             EventAsks.replace(ctx, q, ev?.let { q.follow(it, now) })
         }
 
@@ -411,15 +403,16 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
             // Already answered: not picked up or asked about again.
             if (q?.answered == true) continue
             val (who, count) = guests[ev.id] ?: (emptyList<Long>() to 0)
-            val match = eventPeople(ev.title, ev.description, who, count, people)
+            val match = eventPeople(ev.title, ev.description, who, count, people) ?: EventPeople(emptyList(), PlanKind.HANGOUT)
             val have = plans.filter { it.isFor(ev) }
             // One plan per person, all linked to the same event; people added to the event later get theirs too.
             // Someone who already has a plan for it, answered or cancelled, is left as it is, unless it was
             // cancelled only because the event was deleted, and now the event is back.
-            for (p in match?.people.orEmpty()) {
-                val theirs = have.filter { it.personId == p.id }
+            for (p in match.people) {
+                // An answer holds for the same event under a new id too.
+                val theirs = plans.filter { it.personId == p.id && (it.isFor(ev) || (it.state != PlanState.OPEN && ev.looksLike(it.at, it.title))) }
                 if (theirs.isEmpty()) {
-                    val plan = Plan(personId = p.id, kind = match!!.kind, at = ev.begin, endAt = ev.end, title = ev.title, ours = false, eventId = ev.id)
+                    val plan = Plan(personId = p.id, kind = match.kind, at = ev.begin, endAt = ev.end, title = ev.title, ours = false, eventId = ev.id)
                     markPicked(plan)
                     dao.insert(plan)
                 } else if (theirs.all { it.state == PlanState.NO && it.eventId == null && pickedUp(it) }) {
@@ -427,14 +420,14 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
                 }
             }
             // Names it could not settle are asked about in the same notification, once; the question keeps to the names the event has now.
-            val asks = match?.asks.orEmpty().map { a -> EventAsks.Ask(a.name, a.candidates.map { it.id }) }
+            val asks = match.asks.map { a -> EventAsks.Ask(a.name, a.candidates.map { it.id }) }
             if (q == null) {
-                if (asks.isNotEmpty()) EventAsks.put(ctx, EventAsks.Entry(key, ev.title, ev.begin, ev.end, match!!.kind, asks))
-            } else if (guestsRead.isSuccess) EventAsks.replace(ctx, q, if (asks.isEmpty()) null else q.copy(kind = match!!.kind, asks = asks))
+                if (asks.isNotEmpty()) EventAsks.put(ctx, EventAsks.Entry(key, ev.title, ev.begin, ev.end, match.kind, asks))
+            } else if (guestsRead.isSuccess) EventAsks.replace(ctx, q, if (asks.isEmpty()) null else q.copy(kind = match.kind, asks = asks))
             // Taken off the event since it was picked up: that plan is cancelled, if the app made it and it is not answered yet.
             // People added by hand in the app are never touched.
             if (trustGuests) {
-                val keep = match?.people?.mapTo(HashSet()) { it.id }.orEmpty() + asks.flatMap { it.candidates }
+                val keep = match.people.mapTo(HashSet()) { it.id } + asks.flatMap { it.candidates }
                 for (pl in have) if (pl.state == PlanState.OPEN && pickedUp(pl) && pl.personId !in keep) save(pl, pl.copy(state = PlanState.NO))
             }
         }
@@ -454,11 +447,17 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
 /** True for the plan linked to this event, or to the repeating event it was one time of, and for one that came through sync and plainly is the same thing. */
 internal fun Plan.isFor(ev: CalendarEvent) =
     if (eventId != null) (eventId == ev.id && (!ev.recurring || at == ev.begin)) || ev.original == eventId to at
-    else at == ev.begin && title.equals(ev.title, ignoreCase = true)
+    else ev.looksLike(at, title)
+
+/** Whether this plainly is the event that began [at] under [title], whatever its id. */
+internal fun CalendarEvent.looksLike(at: Long, title: String) = begin == at && this.title.equals(title, ignoreCase = true)
 
 /** All-day events are stored as UTC midnights; this is the start of the same day here. */
 internal fun localDay(utc: Long, zone: ZoneId = ZoneId.systemDefault()): Long =
     Instant.ofEpochMilli(utc).atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+
+/** A time as the calendar stores it, in local time. */
+internal fun localTime(ms: Long, allDay: Boolean): Long = if (allDay) localDay(ms) else ms
 
 /** Whether a time of a repeating event is the one noted as [at]. An all-day one may have been noted in another time zone. */
 internal fun sameTime(at: Long, begin: Long, allDay: Boolean) = if (allDay) abs(at - begin) < 20 * 60 * 60_000L else at == begin
@@ -467,8 +466,8 @@ internal fun sameTime(at: Long, begin: Long, allDay: Boolean) = if (allDay) abs(
 internal fun Plan.follow(ev: EventNow, base: Pair<Long, Long>?): Plan {
     // A repeating or all-day event is never moved from here: that would move every time of it, or give it hours.
     val mayWrite = ours && !ev.recurring && !ev.allDay
-    val keep = (at != ev.begin || endAt != ev.end) && timeWinner(at, endAt, ev.begin, ev.end, base, mayWrite) == TimeWinner.PLAN
-    return copy(eventId = ev.id, at = if (keep) at else ev.begin, endAt = if (keep) endAt else ev.end, title = ev.title.ifEmpty { title })
+    val (begin, end) = if (timeWinner(at, endAt, ev.begin, ev.end, base, mayWrite) == TimeWinner.PLAN) at to endAt else ev.begin to ev.end
+    return copy(eventId = ev.id, at = begin, endAt = end, title = ev.title.ifEmpty { title })
 }
 
 enum class TimeWinner { PLAN, EVENT }

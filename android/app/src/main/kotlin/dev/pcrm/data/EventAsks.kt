@@ -77,8 +77,9 @@ object EventAsks {
     /** Puts [new] in place of [old] (null: forgets it), unless [old] was answered or changed meanwhile. A question already kept under the new key stays. */
     @Synchronized
     fun replace(ctx: Context, old: Entry, new: Entry?) {
+        if (new == old) return
         val known = known(ctx)
-        if (new == old || known[old.key] != old) return
+        if (known[old.key] != old) return
         val rest = known - old.key
         save(ctx, if (new == null || new.key in rest) rest.values else rest.values + new)
     }

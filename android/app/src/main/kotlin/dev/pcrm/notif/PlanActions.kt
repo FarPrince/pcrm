@@ -25,13 +25,12 @@ class PlanActions : BroadcastReceiver() {
                 val q = dev.pcrm.data.EventAsks.all(ctx)[key]
                 // Answered elsewhere, or cancelled with its event, while the notification was still showing: nothing left to answer.
                 val open = ids.toList().mapNotNull { repo.dao.planNow(it) }.filter { it.state == dev.pcrm.data.PlanState.OPEN }
-                if (open.isEmpty() && q == null) { Reminders.clearPlan(ctx, key); return@launch }
                 val first = open.firstOrNull()
                 repo.closePlans(open.map { it.id }, happened)
                 // The person picked for an unclear name, at the event's time.
-                if (happened && also > 0) {
+                val at = first?.at ?: q?.at
+                if (happened && also > 0 && at != null) {
                     val kind = first?.kind ?: q?.kind
-                    val at = first?.at ?: q?.at ?: System.currentTimeMillis()
                     repo.logContact(also, if (kind == dev.pcrm.data.PlanKind.CALL) dev.pcrm.data.Channel.CALL else dev.pcrm.data.Channel.IN_PERSON,
                         minOf(at, System.currentTimeMillis()), dev.pcrm.data.Source.MANUAL)
                 }
