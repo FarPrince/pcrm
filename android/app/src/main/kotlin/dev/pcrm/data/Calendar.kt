@@ -18,8 +18,7 @@ import java.util.TimeZone
 /** One of the phone's calendars that events can be added to. */
 data class PhoneCalendar(val id: Long, val name: String, val account: String)
 
-/** One occurrence of an event in the phone's calendar. */
-/** [color] is the colour the calendar app shows it in: the event's own, else its calendar's (ARGB). */
+/** One occurrence of an event in the phone's calendar. [color] is the colour the calendar app shows it in: the event's own, else its calendar's (ARGB). */
 data class CalendarEvent(val id: Long, val begin: Long, val end: Long, val title: String, val recurring: Boolean, val color: Int? = null, val description: String = "")
 
 /**
@@ -133,12 +132,12 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
 
     private class Stored(val begin: Long, val end: Long, val recurring: Boolean, val allDay: Boolean, val title: String)
 
-    /** The event as stored, or null if it has been deleted. */
-    private fun stored(eventId: Long): Stored? = cr.query(
+    /** The event as stored, or null if it has been deleted. Throws if the calendar cannot be asked, which is not the same as deleted. */
+    private fun stored(eventId: Long): Stored? = (cr.query(
         ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId),
         arrayOf(CalendarContract.Events.DTSTART, CalendarContract.Events.DTEND, CalendarContract.Events.RRULE, CalendarContract.Events.DELETED, CalendarContract.Events.ALL_DAY, CalendarContract.Events.TITLE),
         null, null, null,
-    )?.use { c ->
+    ) ?: throw IllegalStateException("The calendar is not available.")).use { c ->
         if (!c.moveToFirst() || c.getInt(3) == 1) null
         else Stored(c.getLong(0), if (c.isNull(1)) c.getLong(0) else c.getLong(1), !c.getString(2).isNullOrEmpty(), c.getInt(4) == 1, c.getString(5)?.trim().orEmpty())
     }
@@ -174,6 +173,23 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
         }
         return counts.mapValues { (id, n) -> people[id].orEmpty() to n }
     }
+
+    // The times plan and event last agreed on, kept on this phone only (event ids are not shared between devices).
+    private fun baseline(plan: Plan): Pair<Long, Long>? =
+        prefs.getString(BASE + plan.uid, null)?.split(',')?.takeIf { it.size == 2 }?.let { (a, b) -> (a.toLongOrNull() ?: return null) to (b.toLongOrNull() ?: return null) }
+
+    private fun setBaseline(plan: Plan, at: Long, end: Long) {
+        val v = "$at,$end"
+        if (prefs.getString(BASE + plan.uid, null) != v) prefs.edit().putString(BASE + plan.uid, v).apply()
+    }
+
+    /** Moves the event to the plan's time. False if the calendar refused, so it is tried again next time. */
+    private fun writeTime(eventId: Long, at: Long, end: Long): Boolean = runCatching {
+        cr.update(
+            ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId),
+            ContentValues().apply { put(CalendarContract.Events.DTSTART, at); put(CalendarContract.Events.DTEND, end) }, null, null,
+        ) > 0
+    }.getOrDefault(false)
 
     private fun insert(calendarId: Long, plan: Plan): Long? {
         val uri = cr.insert(
@@ -224,18 +240,26 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
                     }
                     // Deleted in the calendar before it began: cancelled.
                     ev == null -> if (plan.state == PlanState.OPEN && plan.at > now) dao.update(plan.copy(state = PlanState.NO, eventId = null))
-                    // Moved in the calendar: the plan follows.
+                    // Moved in the calendar, or on another device: whichever changed since the two last agreed wins.
                     plan.state == PlanState.OPEN && !ev.recurring && !ev.allDay && (ev.begin != plan.at || ev.end != plan.endAt) ->
-                        dao.update(plan.copy(at = ev.begin, endAt = maxOf(ev.end, ev.begin)))
+                        when (timeWinner(plan.at, plan.endAt, ev.begin, ev.end, baseline(plan), plan.ours)) {
+                            TimeWinner.EVENT -> dao.update(plan.copy(at = ev.begin, endAt = maxOf(ev.end, ev.begin))).also { setBaseline(plan, ev.begin, ev.end) }
+                            TimeWinner.PLAN -> if (writeTime(eventId, plan.at, plan.endAt)) setBaseline(plan, plan.at, plan.endAt)
+                        }
                     // Renamed in the calendar: a plan the app did not write follows the new title.
                     plan.state == PlanState.OPEN && !plan.ours && ev.title.isNotEmpty() && ev.title != plan.title ->
                         dao.update(plan.copy(title = ev.title))
+                    // Plan and event agree: remember it, so a later change can be told apart.
+                    !ev.recurring && !ev.allDay && ev.begin == plan.at && ev.end == plan.endAt -> setBaseline(plan, ev.begin, ev.end)
                 }
             } else if (plan.state == PlanState.OPEN && plan.endAt > now) {
                 // No event on this phone yet: one that matches (after a reinstall, say) is linked, otherwise the app's own plans get one.
                 val same = events.firstOrNull { it.begin == plan.at && it.title.equals(plan.title, ignoreCase = true) }
                 val id = same?.id ?: if (plan.ours) target()?.let { runCatching { insert(it.id, plan) }.getOrNull() } else null
-                if (id != null) dao.update(plan.copy(eventId = id))
+                if (id != null) {
+                    dao.update(plan.copy(eventId = id))
+                    setBaseline(plan, plan.at, plan.endAt)
+                }
             }
         }
 
@@ -263,9 +287,25 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
     companion object {
         private const val KEY_CALENDAR = "cal_id"
         const val REMINDER_MINUTES = 15
+        private const val BASE = "cal_base_"
     }
 }
 
 /** True for the plan linked to this event, and for one that came through sync and plainly is the same thing. */
 internal fun Plan.isFor(ev: CalendarEvent) =
     if (eventId != null) eventId == ev.id && (!ev.recurring || at == ev.begin) else at == ev.begin && title.equals(ev.title, ignoreCase = true)
+
+enum class TimeWinner { PLAN, EVENT }
+
+/**
+ * Which side's time to keep when a plan and its calendar event differ. [base] is the time they last agreed on (null if
+ * never recorded). A change on only one side since then wins: the event's, or the plan's (from another device) when
+ * the app may write to the event. If both moved, or the app may not write, or nothing is recorded, the calendar wins:
+ * a calendar edit is the user's explicit, latest action, and the calendar keeps no edit time to compare with.
+ */
+fun timeWinner(planAt: Long, planEnd: Long, evBegin: Long, evEnd: Long, base: Pair<Long, Long>?, mayWrite: Boolean): TimeWinner {
+    if (base == null || !mayWrite) return TimeWinner.EVENT
+    val planMoved = planAt != base.first || planEnd != base.second
+    val eventMoved = evBegin != base.first || evEnd != base.second
+    return if (planMoved && !eventMoved) TimeWinner.PLAN else TimeWinner.EVENT
+}

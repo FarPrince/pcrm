@@ -237,11 +237,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun stopGitHub() = viewModelScope.launch(Dispatchers.IO) { repo.sync.clearGitHub() }
 
-    fun syncNow() = viewModelScope.launch(Dispatchers.IO) { repo.sync.run() }
+    fun syncNow() = viewModelScope.launch(Dispatchers.IO) { runCatching { repo.sync.run() } }
 
     fun export(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
         exportStatus = runCatching {
-            getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(dao.exportCsv().toByteArray()) }
+            val csv = dao.exportCsv().toByteArray() // read first: opening the file empties it
+            getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(csv) }
             "Spreadsheet saved"
         }.getOrElse { "Export failed: ${it.message}" }
     }

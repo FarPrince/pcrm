@@ -127,7 +127,8 @@ def scheme(seed, dark):
 
 def accent():
     try:
-        sys.path.insert(0, str(HERE))
+        if str(HERE) not in sys.path:
+            sys.path.insert(0, str(HERE))
         from pcrm_desktop import desktop_accent
         return desktop_accent()
     except Exception:
@@ -260,6 +261,8 @@ class Backend(QObject):
         if repo and not REPO.fullmatch(repo):
             return "Write the repository as owner/name."
         folder = folder.strip().removeprefix("file://")
+        if "\n" in folder or "\r" in folder:
+            return "The folder cannot contain a line break."
         self._repo, self._folder = repo, folder
         write_env(repo, folder)
         systemctl("reset-failed", UNIT)
@@ -296,7 +299,10 @@ class Backend(QObject):
         write_env(self._repo, self._folder)
         was_enabled = systemctl("is-enabled", UNIT)[1] == "enabled"
         systemctl("disable", "--now", UNIT)
-        OLD_UNIT.rename(OLD_UNIT.with_name(UNIT + ".old"))
+        try:
+            OLD_UNIT.rename(OLD_UNIT.with_name(UNIT + ".old"))
+        except FileNotFoundError:
+            pass
         systemctl("daemon-reload")
         if was_enabled:
             systemctl("enable", UNIT)

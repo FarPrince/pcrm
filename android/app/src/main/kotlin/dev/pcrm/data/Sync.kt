@@ -96,7 +96,7 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
             lock.withLock {
                 dao.clearOutbox()
                 prefs.edit().putString(KEY_GH_REPO, name).putString(KEY_GH_TOKEN, DbKey.seal(token.trim().toByteArray()))
-                    .putString(KEY_GH_KEY, DbKey.seal(key)).remove(KEY_GH_SEEN).remove(KEY_GH_LAST).putBoolean(KEY_GH_FULL, true).apply()
+                    .putString(KEY_GH_KEY, DbKey.seal(key)).remove(KEY_GH_SEEN).remove(KEY_GH_LAST).remove(KEY_GH_TIDY_AT).putBoolean(KEY_GH_FULL, true).apply()
                 status.value = status.value.copy(github = GitHubStatus(repo = name))
             }
         } catch (e: Exception) {
@@ -107,7 +107,7 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
     }
 
     suspend fun clearGitHub() = lock.withLock {
-        prefs.edit().remove(KEY_GH_REPO).remove(KEY_GH_TOKEN).remove(KEY_GH_KEY).remove(KEY_GH_SEEN).remove(KEY_GH_LAST).remove(KEY_GH_FULL).apply()
+        prefs.edit().remove(KEY_GH_REPO).remove(KEY_GH_TOKEN).remove(KEY_GH_KEY).remove(KEY_GH_SEEN).remove(KEY_GH_LAST).remove(KEY_GH_FULL).remove(KEY_GH_TIDY_AT).apply()
         dao.clearOutbox()
         status.value = status.value.copy(github = GitHubStatus())
     }
@@ -231,14 +231,29 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
         val mine = "changes/$device/"
         val fresh = files.filter { it.path !in seen && !it.path.startsWith(mine) }
         var changed = 0
-        for (batch in fresh.chunked(20)) {
-            val ops = ArrayList<Op>()
-            for (f in batch) {
-                String(SyncCrypto.open(remote.key, remote.api.read(f))).split('\n').forEach { line -> Op.parse(line)?.let { ops += it } }
+        val touched = LinkedHashSet<String>()
+        var batches = 0
+        try {
+            for (batch in fresh.chunked(20)) {
+                val ops = ArrayList<Op>()
+                for (f in batch) {
+                    String(SyncCrypto.open(remote.key, remote.api.read(f))).split('\n').forEach { line -> Op.parse(line)?.let { ops += it } }
+                }
+                val applied = mergeOps(st, ops)
+                val ids = applied.mapTo(HashSet()) { it.id }
+                changed += ids.size
+                touched += ids
+                batches++
+                seen += batch.map { it.path }
+                prefs.edit().putStringSet(KEY_GH_SEEN, seen.toSet()).apply()
             }
-            changed += merge(st, ops)
-            seen += batch.map { it.path }
-            prefs.edit().putStringSet(KEY_GH_SEEN, seen.toSet()).apply()
+        } finally {
+            // A record can point at one that came in a later batch (a person at their tier) and was stored without it.
+            // The next push would then publish the missing link as an edit, so write those records again now that all is here.
+            if (batches > 1 && touched.isNotEmpty()) db.withTransaction {
+                materializeAll(st, touched)
+                if (touched.any { it.startsWith("i:") }) dao.recomputeAllLast()
+            }
         }
         return changed
     }
@@ -349,8 +364,8 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
         }.isSuccess
         if (!appended) {
             // Some storage providers cannot append; rewrite the file with the new lines added.
-            val old = ctx.contentResolver.openInputStream(file.uri)?.use { it.readBytes() } ?: ByteArray(0)
-            ctx.contentResolver.openOutputStream(file.uri, "wt")!!.use { it.write(old + text) }
+            val old = ctx.contentResolver.openInputStream(file.uri)?.use { it.readBytes() }
+            ctx.contentResolver.openOutputStream(file.uri, "wt")!!.use { it.write(rewrittenWith(old, text, name)) }
         }
     }
 
@@ -372,13 +387,13 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
         for (p in people) {
             val numbers = JSONArray()
             phones[p.id].orEmpty().sortedBy { it.number }.forEach { numbers.put(JSONArray().put(it.number).put(it.label)) }
-            out["p:${p.uid}"] = mapOf(
+            val fields = mapOf<String, Any?>(
                 "name" to p.name, "nick" to p.nickname, "lookup" to p.lookupKey, "phones" to numbers.toString(),
                 "tier" to p.tierId?.let { tierUid[it] }, "ig" to p.igUsername,
                 "note" to p.note, "nextTime" to p.nextTime, "birthday" to p.birthday, "dates" to p.dates,
                 "cadence" to p.cadenceDays?.toLong(), "pausedUntil" to p.pausedUntil, "skip" to p.skipped, "tieredAt" to p.tieredAt,
-                "photo" to p.lookupKey?.let { photos[it] },
             )
+            out["p:${p.uid}"] = withPhoto(fields, photos, p.lookupKey)
         }
         for (a in accounts) out["a:${a.uid}"] = mapOf(
             "channel" to a.channel.name, "name" to a.displayName, "person" to a.personId?.let { personUid[it] },
@@ -415,12 +430,13 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
 
     /**
      * Each phone contact's photo, as a small JPEG in base64, by lookup key, for the computer to show. Only the
-     * photo's id is read each time; a photo is decoded and shrunk once, when it is new or changed.
+     * photo's id is read each time; a photo is decoded and shrunk once, when it is new or changed. Null when the contacts
+     * cannot be read.
      */
-    private fun contactPhotos(): Map<String, String> {
-        if (ctx.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return emptyMap()
+    private fun contactPhotos(): Map<String, String>? {
+        if (ctx.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return null
         val out = HashMap<String, String>()
-        runCatching {
+        val read = runCatching {
             ctx.contentResolver.query(
                 android.provider.ContactsContract.Contacts.CONTENT_URI,
                 arrayOf(android.provider.ContactsContract.Contacts.LOOKUP_KEY, android.provider.ContactsContract.Contacts.PHOTO_ID,
@@ -435,7 +451,7 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
                 }
             }
         }
-        return out
+        return if (read.isSuccess) out else null
     }
 
     private fun shrink(uri: Uri): String? = runCatching {
@@ -461,11 +477,8 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
             val epoch = lines.firstOrNull()?.let(::epochOf)
             val sameEpoch = prefs.getString(key + EPOCH, null) == epoch
             val done = if (!sameEpoch) 0 else prefs.getInt(key, 0).let { if (it > lines.size) 0 else it }
-            var read = done
-            for (line in lines.drop(done)) {
-                if (epochOf(line) == null) ops += Op.parse(line) ?: break // a half-written last line is picked up next time
-                read++
-            }
+            val (fresh, read) = readNewOps(lines, done)
+            ops += fresh
             counters[key] = read
             epochs[key + EPOCH] = epoch
         }
@@ -487,15 +500,19 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
         val changed = applied.mapTo(LinkedHashSet()) { it.id }
         if (changed.isNotEmpty()) {
             db.withTransaction {
-                // Tiers before people before accounts before interactions, so references resolve.
-                for (kind in listOf("t", "p", "a", "i", "m", "e", "s")) {
-                    changed.filter { it.startsWith("$kind:") }.forEach { id -> st.entities[id]?.let { materialize(st, id, it) } }
-                }
+                materializeAll(st, changed)
                 if (changed.any { it.startsWith("i:") }) dao.recomputeAllLast()
                 save(st, changed)
             }
         }
         return applied
+    }
+
+    /** Writes the records [ids] into the app's own tables: tiers before people before accounts before interactions, so references resolve. Call inside a transaction. */
+    private suspend fun materializeAll(st: SyncState, ids: Set<String>) {
+        for (kind in MATERIALIZE_ORDER) {
+            ids.filter { it.startsWith("$kind:") }.forEach { id -> st.entities[id]?.let { materialize(st, id, it) } }
+        }
     }
 
     /**

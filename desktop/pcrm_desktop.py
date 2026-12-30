@@ -361,8 +361,14 @@ class State:
     def reload(self):
         """Re-reads the folder if any change file is new or different."""
         with self.lock:
-            files = sorted(self.folder.glob("changes-*.jsonl"))
-            sig = {f.name: (f.stat().st_size, f.stat().st_mtime_ns) for f in files}
+            files, sig = [], {}
+            for f in sorted(self.folder.glob("changes-*.jsonl")):
+                try:
+                    st = f.stat()
+                except OSError:
+                    continue  # replaced by the sync program just now; seen on the next read
+                files.append(f)
+                sig[f.name] = (st.st_size, st.st_mtime_ns)
             if self.github:
                 sig["github"] = tuple(self.github.names())
             if sig == self.seen:
@@ -377,19 +383,23 @@ class State:
                         d["mtime"] = max(d["mtime"], op["ts"])
             for f in files:
                 lines = 0
-                with open(f, encoding="utf-8", errors="replace") as fh:
-                    for line in fh:
-                        try:
-                            op = json.loads(line)
-                            if not isinstance(op.get("ts"), int) or not isinstance(op.get("dev"), str) or not isinstance(op.get("id"), str):
-                                continue
-                        except (ValueError, AttributeError):
-                            continue  # blank or half-written line
-                        self.apply(op)
-                        lines += 1
+                try:
+                    with open(f, encoding="utf-8", errors="replace") as fh:
+                        for line in fh:
+                            try:
+                                op = json.loads(line)
+                                if not isinstance(op.get("ts"), int) or not isinstance(op.get("dev"), str) or not isinstance(op.get("id"), str):
+                                    continue
+                            except (ValueError, AttributeError):
+                                continue  # blank or half-written line
+                            self.apply(op)
+                            lines += 1
+                except OSError:
+                    sig.pop(f.name, None)  # unreadable for now: not marked as seen, so it is read again next time
+                    continue
                 name = f.name[len("changes-"):-len(".jsonl")]
                 seen = self.devices.get(name, {"lines": 0, "mtime": 0})
-                self.devices[name] = {"lines": max(lines, seen["lines"]), "mtime": max(seen["mtime"], f.stat().st_mtime_ns // 1_000_000)}
+                self.devices[name] = {"lines": max(lines, seen["lines"]), "mtime": max(seen["mtime"], sig[f.name][1] // 1_000_000)}
             self.seen = sig
             self.version += 1
 
@@ -411,12 +421,16 @@ class State:
                 lines.append(json.dumps(op, ensure_ascii=False, separators=(",", ":")))
                 self.apply(op)
             if lines:
-                self.folder.mkdir(parents=True, exist_ok=True)
                 path = self.folder / f"changes-{DEVICE}.jsonl"
-                with open(path, "a", encoding="utf-8") as fh:
-                    fh.write("\n".join(lines) + "\n")
-                    fh.flush()
-                    os.fsync(fh.fileno())
+                try:
+                    self.folder.mkdir(parents=True, exist_ok=True)
+                    with open(path, "a", encoding="utf-8") as fh:
+                        fh.write("\n".join(lines) + "\n")
+                        fh.flush()
+                        os.fsync(fh.fileno())
+                except OSError:
+                    self.seen = {}  # not stored, so forget the changes applied above: read the folder again
+                    raise
                 if self.github:
                     self.github.publish(lines)
                 self.seen.pop(path.name, None)  # count the new lines on the next read
@@ -1008,8 +1022,10 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("That file is too large to be a backup.")
                 n = self.state.restore(parse_backup(self.rfile.read(length)))
                 return self.send(200, {"restored": n})
-            except (ValueError, OSError) as e:
+            except ValueError as e:
                 return self.send(400, {"error": str(e)})
+            except (OSError, RuntimeError) as e:
+                return self.send(500, {"error": "Could not save: " + str(e)})
         try:
             length = int(self.headers.get("Content-Length") or 0)
             if length > 2_000_000:
@@ -1019,8 +1035,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.state.reload()
                 self.state.write(check(self.state, body.get("ops")))
             self.send(200, self.state.view())
-        except (ValueError, AttributeError, KeyError) as e:
+        except (ValueError, AttributeError, KeyError, TypeError) as e:
             self.send(400, {"error": str(e)})
+        except (OSError, RuntimeError) as e:
+            self.send(500, {"error": "Could not save: " + str(e)})
 
 
 _accent = {"sig": None, "hex": None, "icon": False, "gen": 0}

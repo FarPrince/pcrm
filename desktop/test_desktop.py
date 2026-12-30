@@ -297,6 +297,20 @@ class DesktopTest(unittest.TestCase):
             fh.write('{"ts": 300, "dev": "phone-a1b2", "id": "p:hana", "f": {"note": "cut o')
         self.assertEqual("", self.state.view()["people"][0]["note"])
 
+    def test_a_failed_write_is_not_kept_in_memory(self):
+        from unittest import mock
+        self.state.view()
+        real_open = open
+
+        def refuse(path, mode="r", *a, **kw):
+            if "a" in mode and str(path).endswith("changes-desktop.jsonl"):
+                raise OSError("disk full")
+            return real_open(path, mode, *a, **kw)
+        with mock.patch("builtins.open", refuse):
+            with self.assertRaises(OSError):
+                self.state.write([{"id": "p:hana", "f": {"note": "lost"}}])
+        self.assertEqual("", self.state.view()["people"][0]["note"])
+
     def test_birthdays_ages_and_other_dates(self):
         today = d.dt.date.today()
         soon = today + d.dt.timedelta(days=2)

@@ -1,6 +1,10 @@
 package dev.pcrm
 
 import dev.pcrm.data.Op
+import dev.pcrm.data.MATERIALIZE_ORDER
+import dev.pcrm.data.readNewOps
+import dev.pcrm.data.rewrittenWith
+import dev.pcrm.data.withPhoto
 import dev.pcrm.data.Person
 import dev.pcrm.data.PendingKind
 import dev.pcrm.data.SyncEntity
@@ -231,5 +235,71 @@ class SyncTest {
         val dismissed = mapOf(dev.pcrm.data.MarkKey(1L, PendingKind.BIRTHDAY) to dev.pcrm.data.PendingMark(1, PendingKind.BIRTHDAY, dismissedAt = at("2026-04-15")))
         assertEquals(emptyList<PendingKind>(), kinds("2026-04-16", dismissed))
         assertEquals(listOf(PendingKind.BIRTHDAY), kinds("2027-04-16", dismissed))
+    }
+}
+
+class SyncDataLossTest {
+    private fun line(n: Int) = Op(n.toLong(), "d", "p:$n", mapOf("name" to "n$n")).toJson()
+
+    @Test
+    fun unreadableMiddleLineDoesNotBlockLaterLines() {
+        val (ops, read) = readNewOps(listOf(line(1), "{garbage", line(3)), 0)
+        assertEquals(listOf("p:1", "p:3"), ops.map { it.id })
+        assertEquals(3, read)
+    }
+
+    @Test
+    fun halfWrittenLastLineIsRetried() {
+        val (ops, read) = readNewOps(listOf(line(1), line(2).dropLast(5)), 0)
+        assertEquals(1, ops.size)
+        assertEquals(1, read)
+        val (more, read2) = readNewOps(listOf(line(1), line(2)), read)
+        assertEquals(listOf("p:2"), more.map { it.id })
+        assertEquals(2, read2)
+    }
+
+    @Test
+    fun epochLinesAreSkippedButCounted() {
+        val (ops, read) = readNewOps(listOf(epochLine("e1"), line(1)), 0)
+        assertEquals(1, ops.size)
+        assertEquals(2, read)
+    }
+
+    @Test
+    fun failedReadNeverTruncatesTheFile() {
+        val text = "new\n".toByteArray()
+        assertEquals("old\nnew\n", String(rewrittenWith("old\n".toByteArray(), text, "x")))
+        try {
+            rewrittenWith(null, text, "x")
+            org.junit.Assert.fail("must throw")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message!!.contains("x"))
+        }
+    }
+
+    @Test
+    fun unreadablePhotosAreLeftOutNotNull() {
+        val f = mapOf<String, Any?>("name" to "Hana")
+        assertFalse(withPhoto(f, null, "k").containsKey("photo"))
+        assertTrue(withPhoto(f, emptyMap(), "k").containsKey("photo")) // readable but gone: published as removed
+        assertEquals("abc", withPhoto(f, mapOf("k" to "abc"), "k")["photo"])
+    }
+
+    @Test
+    fun remindersMaterializeAfterTheirPeopleAndEveryKindIsCovered() {
+        val order = MATERIALIZE_ORDER
+        assertTrue(order.indexOf("t") < order.indexOf("p"))
+        assertTrue(order.indexOf("p") < order.indexOf("r"))
+        assertTrue(order.indexOf("p") < order.indexOf("e"))
+        assertEquals(setOf("t", "p", "a", "i", "m", "e", "r", "s"), order.toSet())
+    }
+
+    @Test
+    fun linkSurvivesWhenRecordsArriveInDifferentBatches() {
+        val st = SyncState()
+        st.apply(Op(5, "o", "p:1", mapOf("name" to "Hana", "tier" to "t1")))
+        st.apply(Op(6, "o", "t:t1", mapOf("name" to "Friends")))
+        val published = st.diff(mapOf("p:1" to mapOf("name" to "Hana", "tier" to "t1"), "t:t1" to mapOf("name" to "Friends")), 10, "me") { false }
+        assertTrue(published.isEmpty())
     }
 }

@@ -53,10 +53,7 @@ class NotifListener : NotificationListenerService() {
             Channel.INSTAGRAM -> messaging || n.channelId?.contains("direct", ignoreCase = true) == true
             else -> messaging || n.category == Notification.CATEGORY_MESSAGE
         }
-        if (!isMessage) {
-            // Once per kind of notification, so a run of likes does not fill the log.
-            return
-        }
+        if (!isMessage) return
 
         // Message detection turned off in Settings: calls above still count, chats don't.
         if (!dev.pcrm.data.Settings.get(this).detectMessages.value) return
@@ -105,8 +102,8 @@ class NotifListener : NotificationListenerService() {
         val now = System.currentTimeMillis()
         val p = calls
         // Forget calls whose end was never seen (the listener was stopped mid-call).
-        p.all.filter { (k, v) -> k.startsWith("live:") && (v as? String)?.split('|')?.getOrNull(1)?.toLongOrNull()?.let { now - it > 6 * 60 * 60_000L } == true }
-            .forEach { (k, _) -> p.edit().remove(k).apply() }
+        val stale = p.all.filter { (k, v) -> k.startsWith("live:") && (v as? String)?.split('|')?.getOrNull(1)?.toLongOrNull()?.let { now - it > 6 * 60 * 60_000L } == true }.keys
+        if (stale.isNotEmpty()) p.edit().apply { stale.forEach { remove(it) } }.apply()
         when (note) {
             CallNote.RINGING -> p.edit().putLong("ring:${app.name}:$name", now).apply()
             CallNote.CALLING -> {}

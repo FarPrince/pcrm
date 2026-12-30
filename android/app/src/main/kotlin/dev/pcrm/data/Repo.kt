@@ -63,13 +63,13 @@ class Repo private constructor(private val ctx: Context) {
                 runCatching { recomputeRhythms() }
                 runCatching { calendar.run() }
                 runCatching { onDataChanged?.invoke() }
-                sync.run()
+                runCatching { sync.run() } // an error must not end this loop, or no later change would ever be synced
             }
         }
     }
 
     fun requestSync() {
-        scope.launch { sync.run() }
+        scope.launch { runCatching { sync.run() } }
     }
 
     private fun has(permission: String) =
