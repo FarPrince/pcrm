@@ -163,3 +163,34 @@ class SyncState {
  */
 fun needsFullWrite(hasData: Boolean, folderChosen: Boolean, fileExists: Boolean, fileBytes: Long): Boolean =
     hasData && (folderChosen || !fileExists || fileBytes == 0L)
+
+/** Every kind of record the app stores, the ones others point at first (tiers before people before their reminders, and so on). */
+val MATERIALIZE_ORDER = listOf("t", "p", "a", "i", "m", "e", "r", "s")
+
+/**
+ * The ops in a change file's [lines] after the first [done] already read, and how many lines are now read.
+ * A half-written last line is left for next time; an unreadable line before the last never gets better, so it is
+ * skipped rather than holding up every line after it.
+ */
+fun readNewOps(lines: List<String>, done: Int): Pair<List<Op>, Int> {
+    val ops = ArrayList<Op>()
+    var read = done
+    val rest = lines.drop(done)
+    for ((n, line) in rest.withIndex()) {
+        if (epochOf(line) == null) {
+            val op = Op.parse(line)
+            if (op != null) ops += op
+            else if (n == rest.lastIndex) break
+        }
+        read++
+    }
+    return ops to read
+}
+
+/** The file's new content when it cannot be appended to. Throws if the old content could not be read: rewriting without it would drop it. */
+fun rewrittenWith(old: ByteArray?, text: ByteArray, name: String): ByteArray =
+    (old ?: throw IllegalStateException("Could not read $name in the sync folder.")) + text
+
+/** A person's record with their photo, or without the field at all when photos could not be read ([photos] null), so no removal is published. */
+fun withPhoto(fields: Map<String, Any?>, photos: Map<String, String>?, lookupKey: String?): Map<String, Any?> =
+    if (photos == null) fields else fields + ("photo" to lookupKey?.let { photos[it] })

@@ -365,8 +365,7 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
         if (!appended) {
             // Some storage providers cannot append; rewrite the file with the new lines added.
             val old = ctx.contentResolver.openInputStream(file.uri)?.use { it.readBytes() }
-                ?: throw IllegalStateException("Could not read $name in the sync folder.") // rewriting without it would drop what it holds
-            ctx.contentResolver.openOutputStream(file.uri, "wt")!!.use { it.write(old + text) }
+            ctx.contentResolver.openOutputStream(file.uri, "wt")!!.use { it.write(rewrittenWith(old, text, name)) }
         }
     }
 
@@ -394,8 +393,7 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
                 "note" to p.note, "nextTime" to p.nextTime, "birthday" to p.birthday, "dates" to p.dates,
                 "cadence" to p.cadenceDays?.toLong(), "pausedUntil" to p.pausedUntil, "skip" to p.skipped, "tieredAt" to p.tieredAt,
             )
-            // Photos that could not be read (no contacts access) are left out, not published as removed.
-            out["p:${p.uid}"] = if (photos == null) fields else fields + ("photo" to p.lookupKey?.let { photos[it] })
+            out["p:${p.uid}"] = withPhoto(fields, photos, p.lookupKey)
         }
         for (a in accounts) out["a:${a.uid}"] = mapOf(
             "channel" to a.channel.name, "name" to a.displayName, "person" to a.personId?.let { personUid[it] },
@@ -479,17 +477,8 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
             val epoch = lines.firstOrNull()?.let(::epochOf)
             val sameEpoch = prefs.getString(key + EPOCH, null) == epoch
             val done = if (!sameEpoch) 0 else prefs.getInt(key, 0).let { if (it > lines.size) 0 else it }
-            var read = done
-            val rest = lines.drop(done)
-            for ((n, line) in rest.withIndex()) {
-                if (epochOf(line) == null) {
-                    val op = Op.parse(line)
-                    if (op != null) ops += op
-                    else if (n == rest.lastIndex) break // a half-written last line is picked up next time
-                    // An unreadable line before the last one never gets better, and would hold up every line after it.
-                }
-                read++
-            }
+            val (fresh, read) = readNewOps(lines, done)
+            ops += fresh
             counters[key] = read
             epochs[key + EPOCH] = epoch
         }
@@ -850,8 +839,6 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
         private val photoCache = HashMap<Long, String>()
         const val BACKUP_FORMAT = "pcrm-backup"
         private const val SETTINGS_ID = "s:settings"
-        /** Every kind [materialize] handles, the ones others point at first (people before their reminders, and so on). */
-        private val MATERIALIZE_ORDER = listOf("t", "p", "a", "i", "m", "e", "r", "s")
         private const val KEY_FOLDER = "sync_folder"
         private const val KEY_DEVICE = "sync_device"
         private const val KEY_LAST = "sync_last"

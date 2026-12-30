@@ -205,3 +205,25 @@ class PlanTest {
         assertEquals("Book club (2020)", dev.pcrm.data.chatName("Book club (2020)"))
     }
 }
+
+class TimeWinnerTest {
+    private val base = 100L to 200L
+
+    @Test
+    fun calendarEditUpdatesThePlan() =
+        assertEquals(dev.pcrm.data.TimeWinner.EVENT, dev.pcrm.data.timeWinner(100, 200, 150, 250, base, true))
+
+    @Test
+    fun planMovedElsewhereMovesTheEventWhenTheAppMayWriteIt() =
+        assertEquals(dev.pcrm.data.TimeWinner.PLAN, dev.pcrm.data.timeWinner(300, 400, 100, 200, base, true))
+
+    @Test
+    fun planMovedElsewhereLosesWhenTheEventIsNotTheApps() =
+        assertEquals(dev.pcrm.data.TimeWinner.EVENT, dev.pcrm.data.timeWinner(300, 400, 100, 200, base, false))
+
+    @Test
+    fun bothMovedOrNothingRecordedLeavesTheCalendarInCharge() {
+        assertEquals(dev.pcrm.data.TimeWinner.EVENT, dev.pcrm.data.timeWinner(300, 400, 150, 250, base, true))
+        assertEquals(dev.pcrm.data.TimeWinner.EVENT, dev.pcrm.data.timeWinner(300, 400, 100, 200, null, true))
+    }
+}
