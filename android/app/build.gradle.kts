@@ -12,8 +12,8 @@ android {
         applicationId = "dev.pcrm"
         minSdk = 33
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.8.3"
+        versionCode = 11
+        versionName = "0.8.4"
     }
 
     signingConfigs {
