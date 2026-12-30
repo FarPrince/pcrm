@@ -45,6 +45,7 @@ class ImportJob : JobService() {
         private const val WATCH = 1
         private const val HOURLY = 2
         private const val SOON = 3
+        private const val DAY_MS = 24 * 60 * 60_000L
 
         /** Import, then the reminders that depend on what was imported. */
         suspend fun work(ctx: Context) {
@@ -81,7 +82,7 @@ class ImportJob : JobService() {
             // Calendar access can also be given or taken away in Android's own settings; re-register when the watch disagrees.
             val watchesCalendar = pending?.triggerContentUris?.any { it.uri == CalendarContract.CONTENT_URI } == true
             if (force || pending == null || watchesCalendar != Repo.get(ctx).calendar.allowed()) runCatching { watch(ctx) }
-            if (js.getPendingJob(HOURLY)?.intervalMillis != 15 * 60_000L) runCatching { js.schedule(builder(ctx, HOURLY).setPeriodic(15 * 60_000L).build()) }
+            if (js.getPendingJob(HOURLY)?.intervalMillis != DAY_MS) runCatching { js.schedule(builder(ctx, HOURLY).setPeriodic(DAY_MS).build()) }
         }
 
         /** A few seconds from now, e.g. when a call has just ended and the phone is still writing its log. */
