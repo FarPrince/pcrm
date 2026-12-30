@@ -177,7 +177,7 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
             var ownFile = files.firstOrNull { it.name == own }
             // The folder is also a backup, so it must hold everything, not only later changes. That is so when a folder
             // was just chosen, and when this device's file is missing or empty (the folder was emptied or replaced).
-            if (dir != null && st.entities.isNotEmpty() && (prefs.getBoolean(KEY_FOLDER_FULL, false) || ownFile == null || ownFile.length() == 0L)) {
+            if (dir != null && needsFullWrite(st.entities.isNotEmpty(), prefs.getBoolean(KEY_FOLDER_FULL, false), ownFile != null, ownFile?.length() ?: 0)) {
                 ownFile = writeAll(st, dir, ownFile, own)
                 prefs.edit().remove(KEY_FOLDER_FULL).apply()
             }
