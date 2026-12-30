@@ -71,6 +71,8 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
         if (uri == null) e.remove(KEY_FOLDER) else e.putString(KEY_FOLDER, uri.toString())
         // A different folder may hold different files, so read everything in it from the start.
         prefs.all.keys.filter { it.startsWith(KEY_LINES) }.forEach { e.remove(it) }
+        // And write everything this device knows into it: what was published to an earlier folder is not in this one.
+        if (uri != null) e.putBoolean(KEY_FOLDER_FULL, true) else e.remove(KEY_FOLDER_FULL)
         e.apply()
         status.value = SyncStatus(folder = folderName(), github = status.value.github)
     }
@@ -172,7 +174,14 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
                 dao.addOutbox(st.snapshot().map { Outbox(line = it.toJson()) })
                 prefs.edit().remove(KEY_GH_FULL).apply()
             }
-            sent = push(st, dir, files.firstOrNull { it.name == own }, own, repo != null)
+            var ownFile = files.firstOrNull { it.name == own }
+            // The folder is also a backup, so it must hold everything, not only later changes. That is so when a folder
+            // was just chosen, and when this device's file is missing or empty (the folder was emptied or replaced).
+            if (dir != null && needsFullWrite(st.entities.isNotEmpty(), prefs.getBoolean(KEY_FOLDER_FULL, false), ownFile != null, ownFile?.length() ?: 0)) {
+                ownFile = writeAll(st, dir, ownFile, own)
+                prefs.edit().remove(KEY_FOLDER_FULL).apply()
+            }
+            sent = push(st, dir, ownFile, own, repo != null)
             // Trimming is housekeeping: if it cannot be done now, the sync itself has still worked.
             if (dir != null) runCatching { compact(st, dir, own) }
             if (uri != null) received += pull(st, others)
@@ -284,6 +293,21 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
             if (file.length() == body.size.toLong()) return
         }
         throw IllegalStateException("Could not rewrite $name in the sync folder.")
+    }
+
+    /**
+     * Writes this device's file as a snapshot of everything known, under a new epoch line so the other devices read
+     * it again from the top. Merging is repeat-safe, so nothing is duplicated where the data is already there.
+     */
+    private fun writeAll(st: SyncState, dir: DocumentFile, existing: DocumentFile?, name: String): DocumentFile {
+        val file = existing ?: dir.createFile("application/octet-stream", name)
+            ?: throw IllegalStateException("Could not create $name in the sync folder.")
+        val body = (epochLine(newUid()) + "\n" + st.snapshot().joinToString("") { it.toJson() + "\n" }).toByteArray()
+        repeat(2) {
+            ctx.contentResolver.openOutputStream(file.uri, "wt")!!.use { it.write(body) }
+            if (file.length() == body.size.toLong()) return file
+        }
+        throw IllegalStateException("Could not write everything to $name in the sync folder.")
     }
 
     private suspend fun load(): SyncState {
@@ -818,6 +842,7 @@ class Sync(private val ctx: Context, private val db: PcrmDb, private val prefs: 
         private const val KEY_GH_SEEN = "gh_seen"
         private const val KEY_GH_LAST = "gh_last"
         private const val KEY_GH_FULL = "gh_full"
+        private const val KEY_FOLDER_FULL = "folder_full"
         private const val KEY_MERGED = "sync_merged"
     }
 }

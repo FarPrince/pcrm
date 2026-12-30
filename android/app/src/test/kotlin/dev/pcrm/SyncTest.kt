@@ -8,6 +8,7 @@ import dev.pcrm.data.SyncState
 import dev.pcrm.data.dateKey
 import dev.pcrm.data.epochLine
 import dev.pcrm.data.epochOf
+import dev.pcrm.data.needsFullWrite
 import dev.pcrm.data.dateLine
 import dev.pcrm.data.dateRowText
 import dev.pcrm.data.encodeDates
@@ -24,6 +25,28 @@ import java.time.ZoneId
 
 class SyncTest {
     private fun values(st: SyncState) = st.entities.mapValues { (_, e) -> e.fields.mapValues { it.value.first } to (e.deleted != null) }
+
+    @Test
+    fun folderGetsEverythingWhenNewOrEmptied() {
+        assertTrue(needsFullWrite(hasData = true, folderChosen = true, fileExists = true, fileBytes = 500))
+        assertTrue(needsFullWrite(hasData = true, folderChosen = false, fileExists = false, fileBytes = 0))
+        assertTrue(needsFullWrite(hasData = true, folderChosen = false, fileExists = true, fileBytes = 0))
+        assertFalse(needsFullWrite(hasData = true, folderChosen = false, fileExists = true, fileBytes = 500))
+        assertFalse(needsFullWrite(hasData = false, folderChosen = true, fileExists = false, fileBytes = 0))
+    }
+
+    @Test
+    fun snapshotRestoresEverythingIntoAnEmptyState() {
+        val st = SyncState()
+        listOf(
+            Op(100, "phone-a", "p:1", mapOf("name" to "Hana", "note" to "x")),
+            Op(200, "phone-a", "p:1", mapOf("note" to "y")),
+            Op(150, "phone-a", "t:1", mapOf("name" to "Friends")),
+            Op(300, "phone-a", "t:2", del = true),
+        ).forEach { st.apply(it) }
+        val restored = SyncState().also { r -> st.snapshot().map { Op.parse(it.toJson())!! }.forEach { r.apply(it) } }
+        assertEquals(values(st), values(restored))
+    }
 
     @Test
     fun newestValueWinsWhateverTheOrder() {
