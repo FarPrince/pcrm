@@ -267,24 +267,47 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
         val plans = dao.plansNow()
         EventAsks.prune(ctx, now)
         val asked = EventAsks.all(ctx)
-        val fresh = events.filter { ev -> ev.end > now - DAY_MS && plans.none { it.isFor(ev) } && EventAsks.key(ev.id, ev.begin) !in asked }
-        if (fresh.isEmpty()) return@withLock
+        val live = events.filter { it.end > now - DAY_MS }
+        if (live.isEmpty()) return@withLock
         val people = dao.peopleNow()
-        val guests = runCatching { guests(fresh.map { it.id }) }.getOrDefault(emptyMap())
-        for (ev in fresh) {
+        val guestsRead = runCatching { guests(live.map { it.id }) }
+        val guests = guestsRead.getOrDefault(emptyMap())
+        // Guest lists are only trusted to drop someone when they were really read.
+        val trustGuests = guestsRead.isSuccess && ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+        for (ev in live) {
             val (who, count) = guests[ev.id] ?: (emptyList<Long>() to 0)
-            val match = eventPeople(ev.title, ev.description, who, count, people) ?: continue
-            // One plan per person, all linked to the same event; the notification asks about them together.
-            for (p in match.people) dao.insert(Plan(personId = p.id, kind = match.kind, at = ev.begin, endAt = ev.end, title = ev.title, ours = false, eventId = ev.id))
-            // Names it could not settle are asked about in the same notification.
-            if (match.asks.isNotEmpty()) EventAsks.put(ctx, EventAsks.Entry(
-                EventAsks.key(ev.id, ev.begin), ev.title, ev.begin, ev.end, match.kind,
-                match.asks.map { a -> EventAsks.Ask(a.name, a.candidates.map { it.id }) },
-            ))
+            val match = eventPeople(ev.title, ev.description, who, count, people)
+            val have = plans.filter { it.isFor(ev) }
+            // An event with no plans whose question is already waiting is not picked up again.
+            if (have.isEmpty() && EventAsks.key(ev.id, ev.begin) in asked) continue
+            if (match != null) {
+                // One plan per person, all linked to the same event; people added to the event later get theirs too.
+                // Someone who already has a plan for it, answered or cancelled, is left as it is.
+                for (p in match.people) if (have.none { it.personId == p.id }) {
+                    val plan = Plan(personId = p.id, kind = match.kind, at = ev.begin, endAt = ev.end, title = ev.title, ours = false, eventId = ev.id)
+                    markPicked(plan)
+                    dao.insert(plan)
+                }
+                // Names it could not settle are asked about in the same notification, once.
+                if (match.asks.isNotEmpty() && EventAsks.key(ev.id, ev.begin) !in asked) EventAsks.put(ctx, EventAsks.Entry(
+                    EventAsks.key(ev.id, ev.begin), ev.title, ev.begin, ev.end, match.kind,
+                    match.asks.map { a -> EventAsks.Ask(a.name, a.candidates.map { it.id }) },
+                ))
+            }
+            // Taken off the event since it was picked up: that plan is cancelled, if the app made it and it has not begun.
+            // People added by hand in the app are never touched.
+            if (trustGuests && ev.begin > now) {
+                val keep = match?.people?.mapTo(HashSet()) { it.id }.orEmpty() + match?.asks.orEmpty().flatMap { a -> a.candidates.map { it.id } }
+                for (pl in have) if (pl.state == PlanState.OPEN && pickedUp(pl) && pl.personId !in keep) dao.update(pl.copy(state = PlanState.NO))
+            }
         }
     }
 
+    private fun markPicked(plan: Plan) = prefs.edit().putBoolean(PICKED + plan.uid, true).apply()
+    private fun pickedUp(plan: Plan) = prefs.getBoolean(PICKED + plan.uid, false)
+
     companion object {
+        private const val PICKED = "cal_picked_"
         private const val KEY_CALENDAR = "cal_id"
         const val REMINDER_MINUTES = 15
         private const val BASE = "cal_base_"
