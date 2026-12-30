@@ -39,10 +39,7 @@ object DbKey {
         val prefs = ctx.getSharedPreferences("pcrm-key", Context.MODE_PRIVATE)
         val stored = prefs.getString(PREF, null)
         if (stored != null) {
-            val blob = Base64.decode(stored, Base64.NO_WRAP)
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, wrappingKey(), GCMParameterSpec(128, blob, 0, 12))
-            return cipher.doFinal(blob, 12, blob.size - 12)
+            return open(stored)
         }
         val pass = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
