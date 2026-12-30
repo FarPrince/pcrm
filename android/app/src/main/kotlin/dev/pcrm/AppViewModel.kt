@@ -596,9 +596,4 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val e164 = runCatching { PhoneNumberUtils.formatNumberToE164(number, iso) }.getOrNull()
         return (e164 ?: number).filter { it.isDigit() }
     }
-
-    fun tierOf(p: Person, tiers: List<Tier>): Tier? = tiers.firstOrNull { it.id == p.tierId }
-
-    @Suppress("unused")
-    val pendingKinds = PendingKind.entries
 }

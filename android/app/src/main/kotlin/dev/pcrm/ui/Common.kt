@@ -172,11 +172,6 @@ private fun ColorScheme.pureBlack(): ColorScheme {
 
 const val TIER_COLOR_COUNT = 5
 
-/**
- * A calendar for picking one day. [allowed] limits which days can be picked. The picker works in UTC midnights;
- * this turns them into plain dates both ways, so no caller has to.
- */
-@OptIn(ExperimentalMaterial3Api::class)
 /** The day and time of a plan or reminder, each a button that opens its picker. */
 @Composable
 fun WhenButtons(at: Long, now: Long, onDay: () -> Unit, onTime: () -> Unit) {
@@ -194,6 +189,10 @@ fun WhenButtons(at: Long, now: Long, onDay: () -> Unit, onTime: () -> Unit) {
     }
 }
 
+/**
+ * A calendar for picking one day. [allowed] limits which days can be picked. The picker works in UTC midnights;
+ * this turns them into plain dates both ways, so no caller has to.
+ */
 @Composable
 fun DayPickerDialog(
     initial: java.time.LocalDate,
@@ -1020,7 +1019,6 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** Search-and-pick dialog used wherever a person has to be chosen. */
 /**
  * Pick a person. With [many], the dialog stays open for the next one: the search clears, the person
  * picked leaves the list, and a check with their name pops up so you can see it worked.
@@ -1260,7 +1258,6 @@ fun cadenceLabel(days: Int): String = when (days) {
     else -> "Every $days days"
 }
 
-/** The search field used on People and in the log sheet: a filled pill with no underline. */
 /** An icon on a 44dp tile shaped like [Avatar], so rows with an icon line up with rows with a person. */
 @Composable
 fun IconBadge(content: @Composable () -> Unit) {
@@ -1270,6 +1267,7 @@ fun IconBadge(content: @Composable () -> Unit) {
     ) { content() }
 }
 
+/** The search field used on People and in the log sheet: a filled pill with no underline. */
 @Composable
 fun SearchPill(
     value: String, onValueChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier,

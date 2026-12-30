@@ -253,9 +253,6 @@ interface PcrmDao {
     @Query("UPDATE Interaction SET personId = :personId WHERE id = :id")
     suspend fun setInteractionPerson(id: Long, personId: Long?)
 
-    @Query("SELECT COUNT(*) FROM Interaction")
-    suspend fun interactionCount(): Int
-
     @Query("UPDATE Interaction SET personId = :personId WHERE accountId = :accountId")
     suspend fun assignAccountInteractions(accountId: Long, personId: Long?)
 
