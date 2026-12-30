@@ -16,7 +16,13 @@ object EventAsks {
         val key: String, val title: String, val at: Long, val end: Long, val kind: PlanKind, val asks: List<Ask>,
         /** A group call: its name, and how long it lasted. */
         val group: String? = null, val durationSec: Long? = null,
-    )
+        /** Answered: kept a while only so the same event is not asked about again. */
+        val answered: Boolean = false,
+    ) {
+        /** The question once its event is [ev]. An answer holds unless the event was put off to a time still ahead. */
+        internal fun follow(ev: EventNow, now: Long) =
+            copy(key = key(ev.id, ev.begin), title = ev.title.ifEmpty { title }, at = ev.begin, end = ev.end, answered = answered && ev.begin <= now)
+    }
     data class Ask(val name: String, val candidates: List<Long>)
 
     private const val PREF = "event_asks"
@@ -24,8 +30,15 @@ object EventAsks {
 
     fun key(eventId: Long, at: Long) = "e$eventId:$at"
 
+    /** The calendar event a question's key names, or null for a group call's. */
+    internal fun eventId(key: String): Long? = if (key.startsWith("e")) key.drop(1).substringBefore(':').toLongOrNull() else null
+
+    /** The questions still to answer. */
+    fun all(ctx: Context): Map<String, Entry> = known(ctx).filterValues { !it.answered }
+
+    /** Every question kept, answered ones too. */
     @Synchronized
-    fun all(ctx: Context): Map<String, Entry> {
+    fun known(ctx: Context): Map<String, Entry> {
         val raw = prefs(ctx).getString(PREF, null) ?: return emptyMap()
         return runCatching {
             val o = JSONObject(raw)
@@ -39,7 +52,7 @@ object EventAsks {
                         val ids = a.getJSONArray("ids")
                         Ask(a.getString("name"), (0 until ids.length()).map { ids.getLong(it) })
                     },
-                    e.optString("group").ifEmpty { null }, if (e.has("dur")) e.getLong("dur") else null,
+                    e.optString("group").ifEmpty { null }, if (e.has("dur")) e.getLong("dur") else null, e.optBoolean("answered"),
                 )
             }
         }.getOrDefault(emptyMap())
@@ -52,21 +65,31 @@ object EventAsks {
             put("title", e.title); put("at", e.at); put("end", e.end); put("kind", e.kind.name)
             e.group?.let { put("group", it) }
             e.durationSec?.let { put("dur", it) }
+            if (e.answered) put("answered", true)
             put("asks", JSONArray(e.asks.map { a -> JSONObject().put("name", a.name).put("ids", JSONArray(a.candidates)) }))
         })
         prefs(ctx).edit().putString(PREF, o.toString()).apply()
     }
 
     @Synchronized
-    fun put(ctx: Context, entry: Entry) = save(ctx, (all(ctx) - entry.key).values + entry)
+    fun put(ctx: Context, entry: Entry) = save(ctx, (known(ctx) - entry.key).values + entry)
+
+    /** Puts [new] in place of [old] (null: forgets it), unless [old] was answered or changed meanwhile. A question already kept under the new key stays. */
+    @Synchronized
+    fun replace(ctx: Context, old: Entry, new: Entry?) {
+        val known = known(ctx)
+        if (new == old || known[old.key] != old) return
+        val rest = known - old.key
+        save(ctx, if (new == null || new.key in rest) rest.values else rest.values + new)
+    }
 
     @Synchronized
-    fun remove(ctx: Context, key: String) { if (key in all(ctx)) save(ctx, (all(ctx) - key).values) }
+    fun answer(ctx: Context, key: String) { known(ctx)[key]?.let { put(ctx, it.copy(answered = true)) } }
 
     /** Forgets questions about events that ended more than [PLAN_ASK_DAYS] ago. */
     @Synchronized
     fun prune(ctx: Context, now: Long) {
-        val all = all(ctx)
+        val all = known(ctx)
         val keep = all.values.filter { it.end > now - PLAN_ASK_DAYS * DAY_MS }
         if (keep.size != all.size) save(ctx, keep)
     }

@@ -51,12 +51,11 @@ class ImportJob : JobService() {
         /** Import, then the reminders that depend on what was imported. */
         suspend fun work(ctx: Context) {
             val repo = Repo.get(ctx)
-            runCatching { repo.calendar.run() }
             // A failed import (the contacts store busy, say) must not stop the reminders below.
             val result = runCatching { repo.importAll() }.getOrDefault(ImportResult(0, 0, 0))
             repo.endedCalls(System.currentTimeMillis()).forEach { Reminders.afterCall(ctx, it.person) }
+            repo.followCalendar() // after the import, so a planned call just made is not asked about
             Reminders.daily(ctx)
-            runCatching { Reminders.planCheck(ctx) }
             runCatching { Reminders.autoCheck(ctx) }
             runCatching { Nudges.schedule(ctx) } // in case an alarm was lost, e.g. after the app was force-stopped
             // Stored changes redraw the widgets and sync a moment later; stay alive for that.

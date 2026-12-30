@@ -151,7 +151,7 @@ class NotifListener : NotificationListenerService() {
                 "g:${app.name}:$start", "$name · ${app.label} group call", start, System.currentTimeMillis(), dev.pcrm.data.PlanKind.CALL,
                 emptyList(), group = name, durationSec = seconds,
             ))
-            runCatching { Reminders.planCheck(this) }
+            repo.followCalendar()
             return
         }
         val direction = if (dir == "IN") Direction.IN else Direction.OUT
