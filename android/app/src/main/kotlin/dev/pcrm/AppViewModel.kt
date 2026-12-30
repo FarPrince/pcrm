@@ -291,10 +291,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var refreshing by mutableStateOf(false)
         private set
 
-    /** Reads new contacts, calls and SMS metadata from the phone. [manual] shows the loading indicator. */
+    /** Reads new contacts, calls and SMS metadata from the phone. [manual] (pulling down) shows the loading indicator and,
+     *  like Settings > Calendar > Refresh, first asks the phone to sync its calendars so fresh edits follow within moments. */
     fun refresh(manual: Boolean = false) = viewModelScope.launch(Dispatchers.IO) {
         if (manual) refreshing = true
-        try { readPhone() } finally { if (manual) refreshing = false }
+        try {
+            if (manual) runCatching { repo.calendar.requestSync() }
+            readPhone()
+        } finally { if (manual) refreshing = false }
     }
 
     private suspend fun readPhone() {
