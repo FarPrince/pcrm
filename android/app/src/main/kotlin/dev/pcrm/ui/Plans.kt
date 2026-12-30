@@ -241,16 +241,17 @@ fun PlanCheckSheet(vm: AppViewModel, key: String, planIds: List<Long>, onClose: 
     val people by vm.people.collectAsState()
     val tiers by vm.tiers.collectAsState()
     val now by vm.now.collectAsState()
-    val plans = all.filter { it.id in planIds }
+    // The event may change while this is open: whoever was taken off it drops out, and whoever was added is listed too.
+    val asked = all.filter { it.id in planIds || (it.state == PlanState.OPEN && dev.pcrm.notif.Reminders.planKey(it) == key) }
+    val plans = asked.filter { it.state == PlanState.OPEN }
     val question = remember(key) { dev.pcrm.data.EventAsks.all(ctx)[key] }
-    var came by remember { mutableStateOf<Set<Long>?>(null) }
+    var away by remember { mutableStateOf(emptySet<Long>()) } // unticked
     val added = remember { mutableStateListOf<Long>() }
     // For each unclear name: who you picked (0 = nobody yet).
     val picked = remember { mutableStateMapOf<Int, Long>() }
     var adding by remember { mutableStateOf<Int?>(null) } // -1: Add someone; else the question being answered
-    LaunchedEffect(plans.isNotEmpty()) { if (came == null && plans.isNotEmpty()) came = plans.map { it.personId }.toSet() }
-    val title = plans.firstOrNull()?.title ?: question?.title
-    val at = plans.firstOrNull()?.at ?: question?.at
+    val title = (plans + asked).firstOrNull()?.title ?: question?.title
+    val at = (plans + asked).firstOrNull()?.at ?: question?.at
     adding?.let { slot ->
         PersonPickerDialog(
             if (slot < 0) (if (question?.group != null) "Who was on it?" else "Who else was there?") else "Who was ${question!!.asks[slot].name}?", people, tiers,
@@ -262,12 +263,12 @@ fun PlanCheckSheet(vm: AppViewModel, key: String, planIds: List<Long>, onClose: 
             Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).then(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (title == null || at == null || (plans.isEmpty() && planIds.isNotEmpty() && question == null)) {
+            if (title == null || at == null || (asked.isEmpty() && planIds.isNotEmpty() && question == null)) {
                 Text("Already answered.", style = MaterialTheme.typography.titleMedium)
                 Button(onClick = onClose, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text("Close") }
                 return@Column
             }
-            if (plans.any { it.state != PlanState.OPEN }) LaunchedEffect(Unit) { onClose() }
+            if (asked.isNotEmpty() && plans.isEmpty()) LaunchedEffect(Unit) { onClose() }
             Text(title, style = MaterialTheme.typography.headlineSmallEmphasized)
             Text(planWhen(at, now) + if (question?.group != null) " · who was on it?" else " · who was there?", color = MaterialTheme.colorScheme.onSurfaceVariant)
             val rows = plans.map { it.personId } + added.filter { id -> plans.none { it.personId == id } }
@@ -278,8 +279,8 @@ fun PlanCheckSheet(vm: AppViewModel, key: String, planIds: List<Long>, onClose: 
                     index = i, count = rows.size, headline = p.name,
                     supporting = if (planned) null else "Added",
                     trailing = {
-                        Checkbox(checked = if (planned) came.orEmpty().contains(id) else true, onCheckedChange = { on ->
-                            if (planned) came = if (on) came.orEmpty() + id else came.orEmpty() - id else if (!on) added.remove(id)
+                        Checkbox(checked = !planned || id !in away, onCheckedChange = { on ->
+                            if (planned) away = if (on) away - id else away + id else if (!on) added.remove(id)
                         })
                     },
                 )
@@ -307,11 +308,11 @@ fun PlanCheckSheet(vm: AppViewModel, key: String, planIds: List<Long>, onClose: 
             if (question?.group != null && rows.isEmpty()) FilledTonalButton(onClick = { adding = -1 }, shapes = ButtonDefaults.shapes()) { Text("Pick who was on it") }
             else TextButton(onClick = { adding = -1 }, shapes = ButtonDefaults.shapes()) { Text("Add someone") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { vm.answerPlans(key, plans, emptySet(), emptyList()); onClose() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(56.dp)) {
+                OutlinedButton(onClick = { vm.answerPlans(key, question, plans, emptySet(), emptyList()); onClose() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(56.dp)) {
                     Text(if (question?.group != null) "Wasn't on it" else "It didn't happen")
                 }
                 Button(onClick = {
-                    vm.answerPlans(key, plans, came.orEmpty(), added.toList() + picked.values.filter { it > 0 })
+                    vm.answerPlans(key, question, plans, plans.map { it.personId }.toSet() - away, added.toList() + picked.values.filter { it > 0 })
                     onClose()
                 }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(56.dp)) {
                     Text("Save")

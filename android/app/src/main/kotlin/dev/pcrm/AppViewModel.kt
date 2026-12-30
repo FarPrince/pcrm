@@ -441,10 +441,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Answers "who was there?" for one event: the plans of people who came count as done (and log the
-     * contact), the rest as not happened, and anyone added is logged at the same time.
+     * contact), the rest as not happened, and anyone added is logged at the same time. [q] is the question as it
+     * was shown: the event may have been moved or deleted since. Not cancelled when the sheet closes.
      */
-    fun answerPlans(key: String, plans: List<Plan>, came: Set<Long>, added: List<Long>) = viewModelScope.launch(Dispatchers.IO) {
-        val q = dev.pcrm.data.EventAsks.all(getApplication())[key]
+    fun answerPlans(key: String, q: dev.pcrm.data.EventAsks.Entry?, plans: List<Plan>, came: Set<Long>, added: List<Long>) = viewModelScope.launch(Dispatchers.IO + NonCancellable) {
+        // First: closing the plans reads the calendar, which can move the question to another key.
+        dev.pcrm.data.EventAsks.answer(getApplication(), key)
         plans.partition { it.personId in came }.let { (yes, no) ->
             repo.closePlans(yes.map { it.id }, happened = true)
             repo.closePlans(no.map { it.id }, happened = false)
@@ -455,7 +457,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         for (id in added.distinct()) if (plans.none { it.personId == id }) {
             repo.logContact(id, channel, minOf(at, System.currentTimeMillis()), dev.pcrm.data.Source.MANUAL, durationSec = q?.durationSec)
         }
-        dev.pcrm.data.EventAsks.answer(getApplication(), key)
     }
 
     // ---- Reminders you set ----

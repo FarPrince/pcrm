@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.CalendarContract
 import android.provider.ContactsContract
+import androidx.room.withTransaction
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
@@ -49,7 +50,7 @@ internal data class EventNow(
  *  - If you move or rename the event, the plan follows; if you delete it before the plan is answered, the plan is cancelled.
  *  - A plan you cancel in the app has its event removed, if the app wrote that event.
  */
-class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: SharedPreferences) {
+class CalendarSync(private val ctx: Context, private val db: PcrmDb, private val prefs: SharedPreferences) {
     private val dao = db.dao()
     private val lock = Mutex()
     private val cr get() = ctx.contentResolver
@@ -227,10 +228,9 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
             occurrences(at - DAY_MS, at + DAY_MS), arrayOf(CalendarContract.Instances.BEGIN, CalendarContract.Instances.END),
             "${CalendarContract.Instances.EVENT_ID} = $eventId",
         ) { c ->
-            while (c.moveToNext()) {
-                val begin = localTime(c.getLong(0), ev.allDay)
-                if (sameTime(at, begin, ev.allDay)) return ev.copy(begin = begin, end = maxOf(localTime(c.getLong(1), ev.allDay), begin))
-            }
+            val times = ArrayList<Pair<Long, Long>>()
+            while (c.moveToNext()) times += localTime(c.getLong(0), ev.allDay) to localTime(c.getLong(1), ev.allDay)
+            occurrenceFor(at, times, ev.allDay)?.let { (begin, end) -> return ev.copy(begin = begin, end = maxOf(end, begin)) }
         }
         // Android lists no times at all for a calendar it does not keep in sync, so there a missing one means nothing.
         val synced = read(ContentUris.withAppendedId(CalendarContract.Calendars.CONTENT_URI, ev.calendarId), arrayOf(CalendarContract.Calendars.SYNC_EVENTS)) { it.moveToFirst() && it.getInt(0) == 1 }
@@ -313,8 +313,9 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
         return id
     }
 
-    /** Saves [next] in place of [plan], unless it was answered or changed while the calendar was being read. */
-    private suspend fun save(plan: Plan, next: Plan) { if (next != plan && dao.planNow(plan.id) == plan) dao.update(next) }
+    /** Saves [next] in place of [plan], unless it was answered or changed while the calendar was being read: then false. */
+    private suspend fun save(plan: Plan, next: Plan): Boolean =
+        next == plan || db.withTransaction { (dao.planNow(plan.id) == plan).also { same -> if (same) dao.update(next) } }
 
     /** One pass over the plans and the calendar. Safe to run often; does nothing without calendar access. */
     suspend fun run(now: Long = System.currentTimeMillis()) = lock.withLock {
@@ -358,8 +359,8 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
                     // Moved in the calendar, or on another device: whichever changed since the two last agreed wins. The title follows the calendar.
                     else -> {
                         val next = plan.follow(ev, base)
-                        save(plan, next)
-                        if ((next.at == ev.begin && next.endAt == ev.end) || writeTime(ev.id, next.at, next.endAt)) setBaseline(plan, next.at, next.endAt)
+                        // Not saved: the two have not agreed on anything yet, so the next pass compares them again.
+                        if (save(plan, next) && ((next.at == ev.begin && next.endAt == ev.end) || writeTime(ev.id, next.at, next.endAt))) setBaseline(plan, next.at, next.endAt)
                     }
                 }
             } else if (plan.state == PlanState.OPEN && plan.endAt > now) {
@@ -368,7 +369,7 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
                 val id = same?.id ?: if (plan.ours) target()?.let { runCatching { insert(it.id, plan) }.getOrNull() } else null
                 if (id != null) {
                     // Onto the plan as it is now: if it was cancelled meanwhile, the next pass takes the event out again.
-                    dao.planNow(plan.id)?.let { dao.update(it.copy(eventId = id)) }
+                    db.withTransaction { dao.planNow(plan.id)?.let { dao.update(it.copy(eventId = id)) } }
                     setBaseline(plan, plan.at, plan.endAt)
                 }
             }
@@ -380,6 +381,8 @@ class CalendarSync(private val ctx: Context, db: PcrmDb, private val prefs: Shar
             val ev = runCatching { current(id, q.at) }.getOrElse { continue }
                 // Gone, but there under a new id: the question goes on there, answered or not.
                 ?: events.firstOrNull { it.looksLike(q.at, q.title) }?.let { EventNow(it.id, it.begin, it.end, it.title) }
+            // An answer outlives its event until it is pruned: the event may yet come back, under this id or a new one.
+            if (ev == null && q.answered) continue
             EventAsks.replace(ctx, q, ev?.let { q.follow(it, now) })
         }
 
@@ -461,6 +464,13 @@ internal fun localTime(ms: Long, allDay: Boolean): Long = if (allDay) localDay(m
 
 /** Whether a time of a repeating event is the one noted as [at]. An all-day one may have been noted in another time zone. */
 internal fun sameTime(at: Long, begin: Long, allDay: Boolean) = if (allDay) abs(at - begin) < 20 * 60 * 60_000L else at == begin
+
+/**
+ * Which of a repeating event's [times] (begin and end) is the one noted as [at]: the same time, else the nearest less
+ * than half a day off, as when every time of it was moved by an hour. Null if that time was deleted.
+ */
+internal fun occurrenceFor(at: Long, times: List<Pair<Long, Long>>, allDay: Boolean): Pair<Long, Long>? =
+    times.firstOrNull { sameTime(at, it.first, allDay) } ?: times.filter { abs(it.first - at) < DAY_MS / 2 }.minByOrNull { abs(it.first - at) }
 
 /** An open plan brought in line with its event as it is now. Only its time can win over the event's, see [timeWinner]. */
 internal fun Plan.follow(ev: EventNow, base: Pair<Long, Long>?): Plan {
